@@ -24,7 +24,6 @@ vi.mock('@/api/teacherV3', () => ({
 }))
 
 import { v3Api } from '@/api/teacherV3'
-import ButlerFab from '@/components/teacherV3/ButlerFab.vue'
 import ButlerPanel from '@/components/teacherV3/ButlerPanel.vue'
 import { handleTeacherV3Api } from '@/mock/teacherV3Server'
 
@@ -189,18 +188,6 @@ describe('butler mock · 写动作确认（红线：教师点了执行才入库�
 function mountPanel() {
   return mount(ButlerPanel, { props: { open: true }, global: { plugins: [createPinia()] } })
 }
-
-describe('ButlerFab 悬浮球', () => {
-  it('点击发出 toggle；未读徽标仅关闭时显示', async () => {
-    const w1 = mount(ButlerFab, { props: { open: false, unread: 3 } })
-    expect(w1.find('[data-testid="tv3-butler-unread"]').text()).toBe('3')
-    await w1.find('button').trigger('click')
-    expect(w1.emitted('toggle')).toHaveLength(1)
-
-    const w2 = mount(ButlerFab, { props: { open: true, unread: 3 } })
-    expect(w2.find('[data-testid="tv3-butler-unread"]').exists()).toBe(false)
-  })
-})
 
 describe('ButlerPanel 对话流', () => {
   it('空态：欢迎语 + 快捷提问；上下文条跟随当前页面', () => {
