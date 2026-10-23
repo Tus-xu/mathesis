@@ -1,13 +1,15 @@
 /**
  * WP-G · 「课件工坊」退役契约测试。
  *
- * 冻结的产品决定：PPT 不再是独立产品线 ——
+ * 产品规则（默认路由退役；兼容编辑器仍 live）：PPT 不再是独立产品线 ——
  *   TeachingSession → TeachingBlueprint → TeachingDeckSpec → PPT Artifact
- * 旧路由 `/teacher-v3/slides`（name `tv3-slides`）只作为**兼容入口**保留：
+ * 兼容路由 `/teacher-v3/slides`（name `tv3-slides`）作为**兼容入口**保留：
  *   - 能映射到 TeachingSession → 该会话的 Artifact Focus；
  *   - 不能映射 → 「我的备课」（`/teacher-v3/prep`）。
  *
- * 本文件只断言上述新行为；legacy `SlidesView.vue` 自身的行为仍由
+ * 默认 `/teacher-v3/slides` 会重定向；`mode=vnext` / `editor=legacy` 仍加载
+ * LIVE compatibility `SlidesView`。删除它前必须先迁移自动进课件，详见
+ * `docs/LIVE_LEGACY_REGISTER.md`。`SlidesView` 自身行为仍由
  * `test/teacher/v3Draw.test.ts` 覆盖（组件未删除、未重构内部）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +44,7 @@ import { PREP_SURFACE_ROUTE_NAMES, registerPrepSurface } from '@/features/teache
 import { useToastStore } from '@/stores/toast'
 import { router as appRouter } from '@/router'
 
-/** legacy 编辑器很重（真实 1400 行 + 全量 API）；逃生舱测试只验证"渲染的是它"，故用 stub。 */
+/** compat 编辑器很重（真实 1400 行 + 全量 API）；逃生舱测试只验证"渲染的是它"，故用 stub。 */
 vi.mock('@/pages/teacher-v3/SlidesView.vue', () => ({
   __esModule: true,
   default: { name: 'SlidesViewStub', template: '<div data-testid="legacy-editor-stub" />' },
@@ -87,7 +89,7 @@ beforeEach(() => {
 
 /* ── 1. 旧路由仍可解析（不得 404），鉴权 meta 不变 ───────────────────────── */
 describe('WP-G · 旧路由只剩兼容身份', () => {
-  it('正式 tv3-slides 路由挂载兼容壳，而不是冻结旧生成器', () => {
+  it('正式 tv3-slides 路由挂载兼容壳，而不是直接挂旧生成器', () => {
     const routerSource = readSrc('router/index.js')
     const slidesRoute = routerSource.match(/\{ path: 'slides'[\s\S]*?\},/)
 
@@ -205,7 +207,7 @@ describe('WP-G · 兼容路由真的会跳转', () => {
     expect(router.currentRoute.value.query.focus).toBe('artifact')
   })
 
-  it('真实 VNext deck 不重定向：只把冻结编辑器作为产物编辑壳加载', async () => {
+  it('真实 VNext deck 不重定向：只把 LIVE compatibility 编辑器作为产物编辑壳加载', async () => {
     const router = freshRouter(true)
     const wrapper = await landOn(router, '/teacher-v3/slides?session=s-1&deck=d-9&mode=vnext')
     expect(router.currentRoute.value.path).toBe(SLIDES_COMPAT_PATH)
@@ -213,7 +215,7 @@ describe('WP-G · 兼容路由真的会跳转', () => {
     expect(wrapper.find('[data-testid="legacy-editor-stub"]').exists()).toBe(true)
   })
 
-  it('?editor=legacy 不跳转：显式使用冻结的 legacy 编辑器（非产品入口）', async () => {
+  it('?editor=legacy 不跳转：显式使用 LIVE compatibility 编辑器（兼容入口，非主产品入口）', async () => {
     const router = freshRouter(true)
     const wrapper = await landOn(router, `/teacher-v3/slides?${LEGACY_EDITOR_QUERY}=${LEGACY_EDITOR_VALUE}&deck=d-1`)
     expect(router.currentRoute.value.path).toBe(SLIDES_COMPAT_PATH)
@@ -297,7 +299,7 @@ describe('WP-G · 课件工坊不再是一级导航 / 深链', () => {
     expect(subs).not.toContain('/teacher-v3/slides')
   })
 
-  it('产品页面/组件/mock 不再把用户导航到旧路由（冻结的 SlidesView 自报路由除外）', () => {
+  it('产品页面/组件/mock 不再把用户导航到旧路由（LIVE compatibility SlidesView 自报路由除外）', () => {
     const offenders: string[] = []
     const scopes = [
       path.join(SRC_ROOT, 'pages', 'teacher-v3'),
@@ -313,7 +315,7 @@ describe('WP-G · 课件工坊不再是一级导航 / 深链', () => {
     for (const scope of scopes) {
       for (const file of walk(scope)) {
         const rel = path.relative(SRC_ROOT, file).replace(/\\/g, '/')
-        // SlidesView.vue 是冻结的 legacy 文件：它向管家上报"自己在哪"，必须如实（不改内部）
+        // SlidesView.vue 是 LIVE compatibility 文件：它向管家上报"自己在哪"，必须如实（不改内部）
         if (rel === 'pages/teacher-v3/SlidesView.vue') continue
         const text = fs.readFileSync(file, 'utf-8')
         for (const sink of navSinks) {

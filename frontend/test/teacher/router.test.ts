@@ -54,16 +54,17 @@ describe('teacher v3 router contract', () => {
     expect(roleHome('teacher')).toBe('/teacher-v3/prep')
   })
 
-  // 2026-09-14 契约更新（hybrid kernel → legacy shell）：/teacher-v3/slides 不再是
+  // 2026-09-14 契约更新（hybrid kernel → compat shell）：/teacher-v3/slides 不再是
   // 「直连 SlidesView」的正式路由，而是**兼容闸门**——只有 query 同时含
-  // mode=vnext ∧ session ∧ deck 时才加载冻结 SlidesView 作为编辑器壳；其余一律
+  // mode=vnext ∧ session ∧ deck 时才加载 LIVE compatibility SlidesView 作为编辑器壳；其余一律
   // canonical 回退。旧断言（slides 直连 SlidesView 且不得含 SlidesCompatRedirect）
-  // 已被该冻结决策推翻，故改为断言闸门形状。细则由 v3SlidesRetired.test.ts 覆盖。
+  // 已被该兼容路由决策推翻，故改为断言闸门形状。细则由 v3SlidesRetired.test.ts 覆盖。
+  // SlidesView 仍有 live 入口，见 docs/LIVE_LEGACY_REGISTER.md。
   it('Checkpoint 9 keeps the prep home route, and gates slides behind the VNext compat shell', () => {
     const prep = router.getRoutes().find((r) => r.path === '/teacher-v3/prep')
     const slides = router.getRoutes().find((r) => r.path === '/teacher-v3/slides')
     expect(prep?.redirect).toBeUndefined()
-    // G2 单实现冻结：/teacher-v3/prep 唯一实现是 teacher-prep-center/PrepHome
+    // G2 单实现约束：/teacher-v3/prep 唯一实现是 teacher-prep-center/PrepHome
     //（旧 AILP 备课页面已退役，不再挂路由）。
     expect(String(prep?.components?.default)).toContain('teacher-prep-center/home/PrepHome.vue')
     expect(String(slides?.components?.default)).toContain('SlidesCompatRedirect.vue')
