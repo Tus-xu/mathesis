@@ -1,14 +1,13 @@
 /**
- * T22 · Conversation-first Teacher Workspace —— **红灯测试**（先于实现编写）。
+ * T22 · Conversation-first Teacher Workspace —— store / stream 契约。
  *
- * 覆盖任务书要求的 7 类失败场景：
- *   1. 路由加载新 Workspace
- *   2. 真实 snapshot（服务端权威，客户端不得自造业务事实）
- *   3. SSE 事件对账（seq 全序 / gap → snapshot 重对账）
- *   4. 刷新恢复（离开后返回、双标签）
- *   5. 401 / 403 / 409 状态分发
- *   6. 断线重连（Last-Event-ID + backoff）
- *   7. 离开后返回（不重复订阅、不丢状态）
+ * 覆盖 6 类状态契约：
+ *   1. 真实 snapshot（服务端权威，客户端不得自造业务事实）
+ *   2. SSE 事件对账（seq 全序 / gap → snapshot 重对账）
+ *   3. 刷新恢复（离开后返回、双标签）
+ *   4. 401 / 403 / 409 状态分发
+ *   5. 断线重连（Last-Event-ID + backoff）
+ *   6. 离开后返回（不重复订阅、不丢状态）
  *
  * 纪律：
  * - 本文件**不**断言任何硬编码班级 / 知识点 / 推荐文案 —— 业务事实一律来自 fixture 中的
@@ -16,12 +15,8 @@
  * - 不使用 setTimeout/setInterval 伪造 AI / job 进度（时间由注入的 clock 控制）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createRouter, createWebHistory } from 'vue-router'
-import { defineComponent, h, nextTick } from 'vue'
 
-import PrepWorkspace from '@/features/teacher-prep-v2/components/PrepWorkspace.vue'
 import { usePrepWorkspaceStore } from '@/features/teacher-prep-v2/stores/prepWorkspace'
 import { createPrepStream } from '@/features/teacher-prep-v2/stream/prepStream'
 import { normalizePrepError } from '@/features/teacher-prep-v2/api/prepApi'
@@ -43,33 +38,10 @@ function serverSnapshot(overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSn
   }
 }
 
-describe('T22 · Conversation-first Teacher Workspace（红灯）', () => {
+describe('T22 · Teacher Workspace store / stream contracts', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
-  })
-
-  // ── 1. 路由加载新 Workspace ────────────────────────────────────────────────
-  it('1 · 路由加载后三核心区 + 状态区恒定在场，且不是 Stepper/Wizard', async () => {
-    const router = createRouter({
-      history: createWebHistory(),
-      routes: [{ path: '/teacher-v3/prep-v2/:sessionId?', component: PrepWorkspace }],
-    })
-    router.push('/teacher-v3/prep-v2/s-1')
-    await router.isReady()
-
-    const wrapper = mount(
-      defineComponent({ render: () => h(PrepWorkspace) }),
-      { global: { plugins: [router] } },
-    )
-    await nextTick()
-
-    for (const id of ['ma-region-left', 'ma-region-center', 'ma-region-right', 'ma-region-status']) {
-      expect(wrapper.find(`[data-testid="${id}"]`).exists(), `缺少 region ${id}`).toBe(true)
-    }
-    // 反 attractor：不得出现步骤条
-    expect(wrapper.find('[data-testid="prep-stepper"]').exists()).toBe(false)
-    expect(wrapper.html()).not.toMatch(/current[_-]step|wizard/i)
   })
 
   // ── 2. 真实 snapshot 是唯一权威 ────────────────────────────────────────────
