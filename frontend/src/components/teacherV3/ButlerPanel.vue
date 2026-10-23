@@ -30,7 +30,7 @@
       <!-- 对话流 -->
       <div ref="flowRef" class="tv3-butler__flow">
         <div v-if="!messages.length" class="tv3-butler__empty">
-          <div class="tv3-butler__empty-title">您好，李老师</div>
+          <div class="tv3-butler__empty-title">您好，{{ teacherName }}</div>
           <div>可以直接吩咐我做：</div>
           <div class="tv3-butler__chips" data-testid="tv3-butler-chips">
             <button v-for="q in quickAsks" :key="q.label" class="tv3-butler__chip" type="button" :data-testid="`tv3-butler-chip-${q.action || 'ask'}`" @click="onQuick(q)">{{ q.label }}</button>
@@ -223,6 +223,7 @@ import { v3Api } from '@/api/teacherV3'
 import { presignUpload } from '@/api/teacherV3Upload'
 import { renderLatex, renderRich } from '@/components/mathx/latex'
 import { useToastStore } from '@/stores/toast'
+import { useAuthStore } from '@/stores/auth'
 import { useTv3Context, contextBelongsTo, logDecision, decisionLog } from '@/stores/teacherContext'
 import type { V3ButlerAction, V3ButlerCard, V3ButlerContext, V3ButlerMessage } from '@/types/teacherV3'
 
@@ -236,6 +237,12 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'activity'): void }>()
 const route = useRoute()
 const router = useRouter()
 const toast = useToastStore()
+const auth = useAuthStore()
+// auth.js 是 JS store，user 的静态推断为 never；运行时形状即 /auth/me 的 user。
+const teacherName = computed(() => {
+  const user = auth.user as unknown as { nickname?: string } | null
+  return user?.nickname || '老师'
+})
 
 const messages = ref<Msg[]>([])
 const input = ref('')

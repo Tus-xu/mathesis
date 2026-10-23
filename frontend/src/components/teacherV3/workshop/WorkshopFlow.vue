@@ -402,7 +402,7 @@ defineProps<{ ws: any }>()
 /* C14：问候语按时段计算（与今日工作台同一口径），不再硬编码「下午好」 */
 const hello = (() => {
   const h = new Date().getHours()
-  return (h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好') + '，李老师 👋'
+  return (h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好') + '，老师 👋'
 })()
 const docInput = ref<HTMLInputElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)

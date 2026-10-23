@@ -192,7 +192,7 @@ function mountPanel() {
 describe('ButlerPanel 对话流', () => {
   it('空态：欢迎语 + 快捷提问；上下文条跟随当前页面', () => {
     const w = mountPanel()
-    expect(w.find('.tv3-butler__empty-title').text()).toContain('李老师')
+    expect(w.find('.tv3-butler__empty-title').text()).toContain('老师')
     expect(w.findAll('.tv3-butler__chip').length).toBe(3) // B6：快捷动作随页面变化（slides=3）
     expect(w.find('[data-testid="tv3-butler-ctx"]').text()).toContain('课件工坊')
   })
