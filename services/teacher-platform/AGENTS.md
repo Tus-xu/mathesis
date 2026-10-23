@@ -13,9 +13,9 @@
   - `uv run alembic upgrade head` 数据库迁移（**生产禁止**；本地如需迁移必须提供 down/rollback 说明）
 - 禁止运行 `make up`、`make seed`、任何会写数据库、触发种子或迁移的构建命令（纯审计场景）
 
-## LEGACY/FROZEN 域（冻结，禁止扩展）
+## LIVE COMPATIBILITY / FROZEN-FOR-EXTENSION 域（仍在使用，不是死代码）
 
-以下均视为 LEGACY/FROZEN，只修复生产阻断或安全漏洞（需单独审批），**不得**把 V2 功能塞回这些模块：
+以下模块不接收新功能，但仍有 live 消费者；禁止按名字或 `legacy` / `frozen` 注释判死。删除前必须查 `docs/LIVE_LEGACY_REGISTER.md` 并完成替代。只修复生产阻断或安全漏洞（需单独审批），**不得**把 V2 功能塞回这些模块：
 
 - `app/domains/generation/`（旧生成器、deck-outline、deck SSE）
 - `app/domains/contents/`（旧 Deck/Plan/slide CRUD、PPTX import/export 语义）
@@ -25,6 +25,8 @@
 - `app/prompts/deck/`
 - 现有 `Deck.slides` JSONB 与 V3 element schema
 - `/api/teacher-v3/generation/*`、`/api/teacher-v3/decks/*` 现有行为
+
+> `app/export/pptx_engine.py` 是 **LIVE LIMITED**：PPT V2 导出仍调用它的 ellipse 几何渲染；不是死代码。只有把该渲染迁入 `app/teacher_prep/specs/math_figures.py` 并验证真实导出后，才可删除。
 
 ## V2 命名空间规则（PPT Studio）
 

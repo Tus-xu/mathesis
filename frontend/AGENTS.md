@@ -24,15 +24,17 @@
 5. **验证门**：任何 UI/行为改动必须通过 `pnpm typecheck` + 相关 `pnpm test`；涉及构建必须 `pnpm build` 通过
 6. **浏览器证据**：涉及 UI 必须以 teacher 身份真实浏览器走完整路径（至少 1440×900），交付截图 + console/network 无新增 error；photo/模板预览不得仅用色块
 
-## LEGACY/FROZEN 域
+## LIVE COMPATIBILITY / FROZEN-FOR-EXTENSION 域（仍在使用，不是死代码）
 
-以下文件/结构为 LEGACY/FROZEN，只修复阻断性问题，禁止重构、格式化、改写接口：
+以下模块仍有 live 入口或消费者。禁止按名字或注释里的 `legacy` / `frozen` 判死；删除前必须查 `docs/LIVE_LEGACY_REGISTER.md` 并完成替代。它们不接收新功能，只修复阻断性/安全问题，禁止重构、格式化、改写接口：
 
-- `src/pages/teacher-v3/SlidesView.vue`
+- `src/pages/teacher-v3/SlidesView.vue` — 兼容课件编辑器；入口 `/teacher-v3/slides?editor=legacy` 或 `?mode=vnext`，`ImmersivePrepSurface` 自动进课件仍会到这里；主线编辑器是 `features/teacher-prep-center/DeckPane.vue`。退役条件见 register。
 - `src/components/teacherV3/SlideCanvasV3.vue`
 - `src/types/teacherV3.ts` 的 V3 deck/slide/element 结构
 - `src/api/teacherV3.ts` 现有 PPT/Plan 方法
-- 旧模板颜色卡 fallback、旧生成 wizard、旧导出交互
+- `src/router/slidesCompat.ts`、`src/pages/teacher-v3/SlidesCompatRedirect.vue` — 兼容路由闸门，保留旧深链。
+- `src/features/ppt-studio-v2/**` — 8200 预览/恢复客户端，唯一消费者是 SlidesView；随 SlidesView 一起退役。
+- 同域仍未逐项建档的旧模板颜色卡 fallback、旧生成 wizard、旧导出交互：先查入口再处置，不得按名字直接删。
 
 ## PPT Studio V2 规则
 

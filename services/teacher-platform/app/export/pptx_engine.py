@@ -1,6 +1,10 @@
 # coding: utf-8
 """PPTX 导出引擎（M2-B 生死 Gate，架构 C-7 定案路线）。
 
+LIVE LIMITED — PPT V2 导出仍调用本模块的 ellipse 几何渲染；不是死代码。
+仅冻结新功能扩展。删除前必须把 ellipse 渲染迁入 specs/math_figures.py 并验证真实导出。
+See docs/LIVE_LEGACY_REGISTER.md.
+
 deck slides JSON（V3Element 形状，1280×720 逻辑坐标）→ python-pptx 16:9 文档：
 - text 元素 → 文本框；$..$ 定界段 → OMML 原生公式段落（混排，导出后仍可编辑）
 - formula 元素 → LaTeX → latex2mathml → mathml2omml → m:oMath 原生公式对象

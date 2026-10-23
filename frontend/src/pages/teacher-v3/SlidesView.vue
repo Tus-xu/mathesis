@@ -285,6 +285,13 @@
 
 <script setup lang="ts">
 /**
+ * LIVE COMPATIBILITY deck editor — NOT dead code.
+ * Primary editor: features/teacher-prep-center/workspace/DeckPane.vue.
+ * Reached via /teacher-v3/slides?editor=legacy or ?mode=vnext (auto-deck from /prep/session/:id).
+ * Consumers: SlidesCompatRedirect, ImmersivePrepSurface, features/ppt-studio-v2.
+ * Retirement requires migrating mode=vnext to /prep/w/:sessionId/ppt with parity.
+ * See docs/LIVE_LEGACY_REGISTER.md.
+ *
  * SlidesView —— 课件工坊（SPEC §5 全链路）
  * 三入口：主题生成（SSE）/ 拍照出课件（SSE，原图锚定）/ 教案直通
  * 五区：顶栏 · 大纲 · 画布 · 属性面板 · 元素坞（公式键盘+绘图工作台入口）

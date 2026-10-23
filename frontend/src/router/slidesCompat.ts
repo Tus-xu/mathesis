@@ -1,11 +1,14 @@
 /**
- * WP-G · 旧「课件工坊」路由（`/teacher-v3/slides` / name `tv3-slides`）的收敛规则。
+ * LIVE COMPATIBILITY · `/teacher-v3/slides`（name `tv3-slides`）兼容路由的收敛规则。
+ * NOT dead code: old deep links and `mode=vnext` auto-deck still resolve here.
  *
- * 产品决定（冻结，不再讨论）：PPT **不是**独立产品线，链路统一收敛为
+ * 产品规则（兼容期，不再新增独立产品线）：PPT **不是**独立产品线，链路统一收敛为
  *   TeachingSession → TeachingBlueprint → TeachingDeckSpec → PPT Artifact
- * 旧路由只保留为**兼容入口**：
+ * 兼容路由只保留为**兼容入口**：
  *   - 能映射到具体 TeachingSession → 进该会话的 Artifact Focus；
  *   - 不能映射 → 回「我的备课」（备课中心）。
+ *
+ * 退役条件见 `docs/LIVE_LEGACY_REGISTER.md`；禁止按“旧/冻结”注释直接删除。
  *
  * 本文件**只放纯函数与常量**，不 import 任何组件、不碰业务状态，便于单测。
  * 唯一允许持久化的是「迁移提示是否已展示过」这一个 UI 偏好标志

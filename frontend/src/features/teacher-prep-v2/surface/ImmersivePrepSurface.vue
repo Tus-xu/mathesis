@@ -436,6 +436,8 @@ const { error: autoFlowError, reset: resetAutoFlow } = useAutoDeckFlow({
   busy,
   run: (action, target, payload) => store.runAction(action, target, payload),
   openDeck: (sessionId, deckId) => {
+    // LIVE COMPAT: auto-open the compat deck editor (SlidesView), not the primary DeckPane.
+    // Retirement requires migrating this push to /prep/w/:sessionId/ppt. See docs/LIVE_LEGACY_REGISTER.md.
     if (globalRouter) {
       void globalRouter.push({ name: 'tv3-slides', query: { session: sessionId, deck: deckId, mode: 'vnext' } })
       return

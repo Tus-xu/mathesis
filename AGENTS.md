@@ -123,6 +123,8 @@ Mathesis 是 Brownfield Repository。
 
 禁止只搜索文件名后直接创建替代实现。
 
+> **判定死代码前必须查 `docs/LIVE_LEGACY_REGISTER.md`。** 文件名或注释里的 `legacy` / `frozen` / `v1` / `v2` 不是删除依据；以入口、路由、import、运行时消费者与测试为准。
+
 ## 2.3 能力映射
 
 每一个准备新增的领域能力，都必须先做 Duplicate Capability Check：

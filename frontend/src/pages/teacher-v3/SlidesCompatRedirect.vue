@@ -1,11 +1,13 @@
 <template>
   <!--
-    WP-G · `/teacher-v3/slides`（旧「课件工坊」）兼容路由壳。
+    LIVE COMPATIBILITY gate — NOT dead code.
 
-    默认**不渲染任何产品页面**：挂载即把 URL 替换成映射目标
-    （TeachingSession 的 Artifact Focus 或「我的备课」），老师不会在这里停留。
-    仅当 URL 显式带 `?editor=legacy` 时才渲染冻结的 legacy 五区编辑器
-    （逃生舱：不进任何导航、不被任何深链指向，物理删除见后续清理包）。
+    `/teacher-v3/slides` 兼容路由壳。默认不渲染产品页面：挂载即把 URL 替换成映射目标
+    （TeachingSession 的 Artifact Focus 或「我的备课」）。
+    显式 `?editor=legacy` 或 `?mode=vnext` 时渲染 live compat 五区编辑器（SlidesView）；
+    `ImmersivePrepSurface` 自动进课件仍会走 `mode=vnext`。主线编辑器是
+    `features/teacher-prep-center/DeckPane.vue`。退役前必须先把 mode=vnext 迁到
+    `/prep/w/:sessionId/ppt` 并验证 parity。详见 docs/LIVE_LEGACY_REGISTER.md。
   -->
   <div v-if="useLegacyEditorShell" class="tv3-slides-legacy" data-testid="tv3-slides-legacy">
     <component :is="legacyEditor" />
