@@ -1,6 +1,6 @@
 # Teacher session surface brief
 
-Mode: Operate. Primary target: `src/features/teacher-prep-v2/surface/ImmersivePrepSurface.vue` and the actual `/teacher-v3/prep-v2` harness route.
+Mode: Operate. Primary target: `src/features/teacher-prep-v2/surface/ImmersivePrepSurface.vue`, served by `/teacher-v3/prep/session/:sessionId` (harness: `/teacher-v3/prep-immersive`).
 
 ## Audience and task
 

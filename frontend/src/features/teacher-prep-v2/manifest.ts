@@ -1,7 +1,7 @@
 /**
  * T22 · teacher-prep-v2 域 manifest —— 通过 **P01 的三条通道**接入平台。
  *
- * 通道 1（布局）：只通过 `WorkspaceLayout` 的 slot（见 `components/PrepWorkspace.vue`）。
+ * 通道 1（布局）：只通过 `WorkspaceLayout` 的 slot（live surface 见 `surface/ImmersivePrepSurface.vue`）。
  * 通道 2（首页）：`registerWorkspaceHome({ workspace: 'teacher', ... })`。
  * 通道 3（组件）：`registerComponent(catalog, entry)`，**由域注册**，平台不内置 Teacher 组件。
  *
@@ -42,9 +42,6 @@ export const SNAKE_TO_CATALOG: Record<ComponentType, string> = {
   run_context_disclosure: 'RunContextDisclosure',
 }
 
-/** 平台共享原语（由 Teacher 复用，非 Teacher 业务组件）。 */
-const PLATFORM_SHARED = ['ProposalCard', 'ConfirmCard', 'EvidenceRail', 'SourceLocatorChip', 'ArtifactCanvas', 'JobStatus', 'ErrorState'] as const
-
 function entry(
   component_type: string,
   component_name: string,
@@ -71,7 +68,14 @@ function entry(
   } as unknown as CatalogEntry
 }
 
-/** Teacher 领域组件目录（版本化）。 */
+/**
+ * Teacher 领域组件目录（版本化）。
+ *
+ * 这是后端 allowlist 的命名桥接，不是组件解析表。部分历史 component_type
+ * （UserText/AssistantText/EvidenceRail/ErrorCard/ProposalCard/ConfirmCard/
+ * ArtifactCanvas/JobStatus/ErrorState）的本地 SFC 已退役；保留条目仅为契约兼容，
+ * 不代表本域仍有同名组件。
+ */
 export const TEACHER_CATALOG_ENTRIES: CatalogEntry[] = [
   entry('UserText', 'UserTextCard', 'article'),
   entry('AssistantText', 'AssistantTextCard', 'article'),
@@ -125,5 +129,3 @@ export function registerTeacherPrepV2(): {
   const { catalog, errors } = createTeacherCatalog()
   return { homeRegistered, catalog, errors }
 }
-
-export { PLATFORM_SHARED }
