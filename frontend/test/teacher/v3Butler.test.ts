@@ -1,6 +1,6 @@
 // AI 管家（butler）契约 + 组件测试：
 //  A. mock 服务端深链路：tools 目录 / chat 意图路由（剧本A预填跳转·剧本B确认入库·联网引用·数学对话）/ voice-formula / confirm 红线
-//  B. 组件：ButlerFab 悬浮球、ButlerPanel 对话流（卡片渲染·确认按钮·拖拽双通道·插入事件）
+//  B. 组件：ButlerPanel 对话流（卡片渲染·确认按钮·拖拽双通道·插入事件）
 // 红线依据：写操作必须教师确认后执行（R2）；识别结果只出可编辑卡片不直接定稿。
 import { describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'

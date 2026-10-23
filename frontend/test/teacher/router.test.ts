@@ -64,7 +64,7 @@ describe('teacher v3 router contract', () => {
     const slides = router.getRoutes().find((r) => r.path === '/teacher-v3/slides')
     expect(prep?.redirect).toBeUndefined()
     // G2 单实现冻结：/teacher-v3/prep 唯一实现是 teacher-prep-center/PrepHome
-    //（旧 pages/teacher-v3/prep/PrepCenterView 仅冻结保留，不再挂路由）。
+    //（旧 AILP 备课页面已退役，不再挂路由）。
     expect(String(prep?.components?.default)).toContain('teacher-prep-center/home/PrepHome.vue')
     expect(String(slides?.components?.default)).toContain('SlidesCompatRedirect.vue')
     expect(String(slides?.components?.default)).not.toContain('SlidesView.vue')

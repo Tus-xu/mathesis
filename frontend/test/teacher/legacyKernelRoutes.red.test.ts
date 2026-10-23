@@ -11,7 +11,7 @@ describe('Checkpoint 9 legacy formal Teacher routes', () => {
     const slides = router.getRoutes().find((route) => route.path === '/teacher-v3/slides')
     expect(prep?.redirect).toBeUndefined()
     // G2 单实现冻结（R1 外框嵌入）：/teacher-v3/prep 唯一实现 = teacher-prep-center/PrepHome，
-    // 且挂在 TeacherV3Layout 之下（旧 pages/teacher-v3/prep/PrepCenterView 冻结保留、不挂路由）。
+    // 且挂在 TeacherV3Layout 之下（旧 AILP 备课页面已退役）。
     expect(String(prep?.components?.default)).toContain('teacher-prep-center/home/PrepHome.vue')
     expect(String(slides?.components?.default)).toContain('SlidesCompatRedirect.vue')
     expect(String(slides?.components?.default)).not.toContain('SlidesView.vue')
