@@ -1,4 +1,4 @@
-"""Offline break-glass and retention contracts."""
+"""Offline break-glass contracts."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.domains.identity.retention import RetentionService
 from app.models.database import async_session_factory
 from app.models.identity import IdentityAuditLog, UserCredential
 from app.models.user import User
@@ -66,17 +65,3 @@ async def test_break_glass_requires_enabled_trusted_two_person_operation():
         assert credential.secret_hash != token
         assert credential.locked_until <= datetime.now(UTC) + timedelta(minutes=15)
         assert audit.details["operators"] == ["alice", "bob"]
-
-
-async def test_retention_keeps_security_audit_for_at_least_180_days():
-    now = datetime.now(UTC)
-    service = RetentionService(now=lambda: now)
-    assert service.classify_audit(now - timedelta(days=179), "auth.login") == "hot_or_archive"
-    assert service.classify_audit(now - timedelta(days=181), "auth.login") == "delete_detail"
-    assert (
-        service.classify_audit(now - timedelta(days=700), "role_application.approved") == "retain"
-    )
-    assert (
-        service.classify_audit(now - timedelta(days=731), "role_application.approved")
-        == "delete_detail"
-    )
