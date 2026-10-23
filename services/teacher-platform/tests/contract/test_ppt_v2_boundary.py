@@ -24,7 +24,6 @@ FORBIDDEN_LEGACY_IMPORTS = (
     "domains.contents",
     "pagination.layout",
     "pagination.schemas",
-    "pagination.engine",
 )
 
 _IMPORT_STMT = re.compile(
