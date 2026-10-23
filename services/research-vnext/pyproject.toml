@@ -3,6 +3,31 @@ name = "research-vnext"
 version = "0.2.0"
 description = "Research VNext Core (8300) — ResearchSession 领域事件模型 / revision / idempotency / 刷新恢复"
 requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy[asyncio]>=2.0",
+    "psycopg[binary]>=3.1",
+    "alembic>=1.13",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "httpx>=0.27",
+    "boto3>=1.34",
+    "pypdfium2>=4.30",
+    "pypdf>=5.0",
+    "python-multipart>=0.0.9",
+    "litellm>=1.57",
+    "redis>=5.0",
+    "structlog>=24.1",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "jsonschema>=4.22",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

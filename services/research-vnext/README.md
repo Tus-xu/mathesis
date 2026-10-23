@@ -31,11 +31,9 @@ docs/            ADR-RV-001（schema 决策）· GO-LIVE-EVIDENCE（上线证据
 ## 运行
 
 ```bash
-# 1) 依赖（本机无 uv，用隔离 venv）
-PY=C:/python13/python.exe            # 任意 >=3.11 解释器即可；本机实测 3.13.5
-$PY -m venv .venv
-.venv/Scripts/python.exe -m pip install fastapi "uvicorn[standard]" "sqlalchemy>=2.0" \
-    "psycopg[binary]>=3.1" alembic pytest httpx pytest-asyncio jsonschema
+# 1) 依赖（uv + lockfile；Python 3.12）
+#    uv.lock 是唯一可复现来源；docling parser 是可选隔离子进程，不在核心 lock 内。
+uv sync --frozen --python 3.12 --group dev
 
 # 2) 环境变量：复制 .env.example 为 .env（.env 已被 gitignore）
 #    .env 由 research_vnext.core.bootstrap_env 自动装载；
@@ -44,15 +42,15 @@ $PY -m venv .venv
 # 3) 迁移（生产唯一建表途径）
 #    schema 由迁移幂等自建（migrations/env.py 的 CREATE SCHEMA IF NOT EXISTS），
 #    全新空库**只需这一条命令**即可到 head，无需手工 CREATE SCHEMA。
-#    当前 head = 0002_rv02_idem_digest（0001 → 0002 为「服务端幂等摘要」增量迁移）
-.venv/Scripts/python.exe -m alembic upgrade head
-.venv/Scripts/python.exe -m alembic heads      # 必须是 0002_rv02_idem_digest (head)
+#    当前 head = 0019_rv18_terminology（以 `alembic heads` 输出为准）
+uv run alembic upgrade head
+uv run alembic heads      # 必须是 0019_rv18_terminology (head)
 
 # 4) 启动（推荐；脚本会做启动前自检且不打印任何密钥）
 powershell -NoProfile -File scripts/run_dev.ps1 -Port 8300
 
 # 4b) 或手工启动
-$env:PYTHONPATH="."; .venv/Scripts/python.exe -m uvicorn research_vnext.core.api.app:app --host 127.0.0.1 --port 8300
+$env:PYTHONPATH="."; uv run uvicorn research_vnext.core.api.app:app --host 127.0.0.1 --port 8300
 ```
 
 > **`run_dev.ps1` 是前景开发脚本，不是服务管理器。**

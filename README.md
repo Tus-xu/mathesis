@@ -105,6 +105,8 @@ PhotoMath 和作业帮到「你看到答案」就结束了。Mathesis 的终点�
 ## 🚀 快速开始
 
 > **前置**：Docker 24+、Python 3.11+、Node 20+、pnpm 9+。LLM API Key 需自备（DeepSeek-V4 / 豆包 Seed / Qwen VL 任选其一）。
+>
+> **Windows / 无 `make` 环境**：按 [docs/LOCAL_DEV.md](docs/LOCAL_DEV.md) 的 `uv`/`pnpm` 命令执行；本页的 `make` 目标不是唯一入口。
 
 <details open>
 <summary><b>方式一：Makefile 一键（推荐）</b></summary>

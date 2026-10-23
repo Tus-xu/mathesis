@@ -218,7 +218,7 @@ GET /projects/{project_id}/history → 最近打开项目/论文/写作/Agent Se
 | LaTeX 镜像 | `math-arena-tex:0.1.0` | 已存在，无需构建 |
 
 **迁移状态（务必先跑）**
-- `research_vnext`：`alembic upgrade head` → 已到 **0016_rv16_project_stream**
+- `research_vnext`：`alembic upgrade head` → 已到 **0019_rv18_terminology**
 - `math_arena`：`cd services/api && DATABASE_URL=... alembic upgrade head` → 已到 **trial_001_feedback**（缺它会 500：`users.phone_verified_at` 不存在、`tasks` 表不存在）
 
 **登录（本地 E2E 用）**：`bash tmp/rw_login.sh 13800138000` → 写 `tmp/.rw_token`。

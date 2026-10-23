@@ -18,8 +18,10 @@ dependencies = [
     "pydantic-settings>=2.3",
     "structlog>=24.1",
     # 队列（TaskIQ + Valkey Stream broker，兼容性由 ValkeyCompatibilityGate 证明）
-    "taskiq>=0.12.0",
-    "taskiq-redis>=0.8",
+    # 0.13 移除 taskiq.compat.model_dump，而 taskiq-redis 1.1.2 仍依赖它；
+    # 锁到本机已验证可启动的版本，避免 uv lock 重新解析到 0.13。
+    "taskiq==0.12.6",
+    "taskiq-redis==1.1.2",
     "redis>=5.0,<7",
     # 对象存储
     "minio>=7.2",
