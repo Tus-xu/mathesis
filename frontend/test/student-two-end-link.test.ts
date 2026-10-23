@@ -31,7 +31,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 /* ---------- 通用 mock：vue-router（push 返回 Promise：ReportView.go() 链了 .catch） ---------- */
-const pushMock = vi.fn(() => Promise.resolve())
+const pushMock = vi.fn<(to: unknown) => Promise<void>>(() => Promise.resolve())
 const replaceMock = vi.fn(() => Promise.resolve())
 
 vi.mock('vue-router', () => ({
