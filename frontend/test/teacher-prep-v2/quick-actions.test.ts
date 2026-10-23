@@ -12,7 +12,7 @@ const props = fs.readFileSync(
   'utf-8',
 )
 const regen = fs.readFileSync(
-  path.join(root, '..', 'math-arena/services/teacher-platform/app/ppt_v2/service/regen.py'),
+  path.join(root, '..', 'services/teacher-platform/app/ppt_v2/service/regen.py'),
   'utf-8',
 )
 
