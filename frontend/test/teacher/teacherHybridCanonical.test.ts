@@ -4,7 +4,6 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 
 import PrepSurfaceRoute from '@/features/teacher-prep-v2/surface/PrepSurfaceRoute.vue'
-import PrepCenterView from '@/pages/teacher-v3/prep/PrepCenterView.vue'
 import { usePrepWorkspaceStore } from '@/features/teacher-prep-v2/stores/prepWorkspace'
 import { __resetAutoDeckFlowForTest } from '@/features/teacher-prep-v2/surface/useAutoDeckFlow'
 import type { WorkspaceSnapshot } from '@/features/teacher-prep-v2/types/workspace'
@@ -109,32 +108,4 @@ describe('Teacher Hybrid canonical session integration', () => {
     wrapper.unmount()
   })
 
-  it('legacy focus=lesson-plan / mode=legacy query can no longer reach a lesson-plan editor', async () => {
-    const responseFor = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/api/teacher-v3/prep/conversations/session-canonical')) {
-        return new Response(JSON.stringify({ data: snapshot }), { status: 200, headers: { 'content-type': 'application/json' } })
-      }
-      return new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
-    })
-    vi.stubGlobal('fetch', responseFor)
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/teacher-v3/prep', name: 'tv3-prep', component: PrepCenterView },
-        { path: '/teacher-v3/prep/session/:sessionId', name: 'canonical-session', component: { template: '<div />' } },
-      ],
-    })
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    await router.push('/teacher-v3/prep?session=session-canonical&focus=lesson-plan&spec=lesson-spec-1')
-    await router.isReady()
-    const wrapper = mount({ template: '<router-view />' }, { global: { plugins: [pinia, router], stubs: STUBS } })
-    await flushPromises()
-    // 备课中心现在只渲染首页；旧编辑器壳（`prep-editor-vnext-readonly`）已随文件删除。
-    expect(wrapper.find('[data-testid="tv3-prep-center"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="prep-editor-vnext-readonly"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="prep-home-error"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
 })

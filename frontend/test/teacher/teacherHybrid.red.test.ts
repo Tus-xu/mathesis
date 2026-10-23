@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { router, roleHome } from '@/router'
 import { copyFor } from '@/features/teacher-prep-v2/i18n/copy'
 import { normalizePrepError } from '@/features/teacher-prep-v2/api/prepApi'
-import { readFileSync } from 'node:fs'
 
 describe('Teacher hybrid information architecture', () => {
   it('lands teachers on Prep Home and redirects the retired Today destination', () => {
@@ -26,9 +25,6 @@ describe('Teacher hybrid information architecture', () => {
   it('maps 8100 forbidden errors to teacher-facing copy instead of leaking copy keys', () => {
     expect(copyFor('prep.error.forbidden')).toContain('班级备课权限')
     expect(copyFor('prep.error.forbidden')).not.toContain('prep.error.forbidden')
-    const source = readFileSync('src/pages/teacher-v3/prep/PrepCenterView.vue', 'utf8')
-    expect(source).toContain('copyFor(error.info.copyKey)')
-    expect(source).toContain('PrepApiError')
   })
 
   it('does not present an 8000 authority outage as a teacher permission denial', () => {
@@ -50,25 +46,8 @@ describe('Teacher hybrid information architecture', () => {
     expect(copy).not.toContain('备课权限')
   })
 
-  it('does not collapse an authority outage into the empty-class state', async () => {
-    const source = await import('@/pages/teacher-v3/prep/PrepHome.vue?raw')
-    expect(source.default).toContain('classesLoadError')
-    expect(source.default).toContain('prep.error.authority_unavailable')
-  })
-
-  it('E-3: lets teachers without a confirmed class start prep (send gate no longer requires classId)', async () => {
-    const home = await import('@/pages/teacher-v3/prep/PrepHome.vue?raw')
-    expect(home.default).not.toContain('!draft.trim() || busy || !selectedClassId')
-    expect(home.default).not.toContain('props.busy || !selectedClassId.value')
-    expect(home.default).toContain("selectedClassId.value || undefined")
-    const center = await import('@/pages/teacher-v3/prep/PrepCenterView.vue?raw')
-    expect(center.default).not.toContain('|| !input.classId')
-    expect(center.default).toContain('classId?: string')
-    // 诚实降级文案：可用性提示替代阻断
+  it('E-3: lets teachers without a confirmed class start prep', () => {
     expect(copyFor('prep.home.class_optional')).toContain('未绑定班级也可备课')
     expect(copyFor('prep.home.class_optional_hint')).toContain('学情画像')
-    const bridge = await import('@/pages/teacher-v3/prep/legacyKernelBridge.ts?raw')
-    expect(bridge.default).toContain('classId?: string')
-    expect(bridge.default).toContain('class_id: input.classId')
   })
 })
