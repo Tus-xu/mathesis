@@ -1,0 +1,8 @@
+{
+  "badgeCount": 1,
+  "badgeText": "《2024新高考I卷_导数真题选编.md》658b8ec6-a59c-4ac7-a27e-bfa1352a0dc3",
+  "label": "📖 来源",
+  "cardType": "soc-cites",
+  "hoverQuote": "“# 2024 新高考 I 卷 · 导数真题选编\n## 题目\r\n已知函数 $f(x)=x^3-3x$。\n1. 求 $f(x)$ 的单调区间；\r\n2. 求 $f(",
+  "assert": "A4 卡面「📖 来源」徽标渲染（SocraticCitations.vue：doc_title/chunk_id 徽标 + quote 展开）"
+}

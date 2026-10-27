@@ -1,0 +1,211 @@
+{
+  "firstCardMs": 3111,
+  "question": "【导数的概念】利用导数的定义，求 f(x)=x² 在 x=1 处的瞬时变化率。",
+  "turnEnds": [
+    {
+      "round": 1,
+      "form": "annotate",
+      "detourCount": 0,
+      "confirmKind": null
+    },
+    {
+      "round": 2,
+      "form": "annotate",
+      "detourCount": 0,
+      "confirmKind": null
+    },
+    {
+      "round": 3,
+      "form": "annotate",
+      "detourCount": 0,
+      "confirmKind": null
+    },
+    {
+      "round": 4,
+      "form": "restate_check",
+      "detourCount": 0,
+      "confirmKind": null
+    },
+    {
+      "round": 5,
+      "form": "binary",
+      "detourCount": 1,
+      "confirmKind": null
+    },
+    {
+      "round": 6,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 7,
+      "form": "expr_input",
+      "detourCount": 1,
+      "confirmKind": null
+    },
+    {
+      "round": 8,
+      "form": "expr_input",
+      "detourCount": 1,
+      "confirmKind": null
+    },
+    {
+      "round": 9,
+      "form": "binary",
+      "detourCount": 2,
+      "confirmKind": null
+    },
+    {
+      "round": 10,
+      "form": "cloze",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 11,
+      "form": "cloze",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 12,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 13,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 14,
+      "form": "expr_input",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 15,
+      "form": "expr_input",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 16,
+      "form": "expr_input",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 17,
+      "form": "expr_input",
+      "detourCount": 3,
+      "confirmKind": null
+    },
+    {
+      "round": 18,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 19,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 20,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 21,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 22,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 23,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 24,
+      "form": "expr_input",
+      "detourCount": 3,
+      "confirmKind": "exit_offer"
+    },
+    {
+      "round": 25,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 26,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 27,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 28,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 29,
+      "form": null,
+      "note": "no-live-card"
+    },
+    {
+      "round": 30,
+      "form": null,
+      "note": "no-live-card"
+    }
+  ],
+  "formsSeen": [
+    "annotate",
+    "restate_check",
+    "binary",
+    "expr_input",
+    "cloze"
+  ],
+  "milestones": {
+    "detour": true,
+    "citations": true,
+    "degraded": true,
+    "transferCard": true,
+    "transferSkip": false,
+    "bridge": true,
+    "twinCandidate": false,
+    "concept": false
+  },
+  "transferInfo": {
+    "form": "cloze",
+    "detourText": "🧭 先补 5 分钟：集合与常用逻辑用语前置缺口补课 ⚠ 未找到教材原文，本讲解由 AI 生成，仅供参考看个最小例子第 1 步：回顾集合的表示与元素已知函数 f(x)=2xf(x)=2^xf(x)=2x，其定义域为 A={x∣x∈R}A=\\{x\\mid x\\in\\mathbb{R}\\}A={x∣x∈R}，值域为 B={y∣y>0}B=\\{y\\mid y>0\\}B={y∣y>0}。第 2 步：用描述法表示集合将 BBB 写成 B={y∣y=2x, x∈R}B=\\{y\\mid y=2^x,\\ x\\in\\mathbb{R",
+    "tail": "M，0∈N0\\in N0∈N 08:36π小题过了！趁热打铁——同款方法换一组数，做对这道就回原题。 读题理解同款方法，换了一组数——来做这道迁移题填空补全已知函数 h(x)=log⁡3xh(x)=\\log_3 xh(x)=log3​x 的定义域为 PPP，值域为 QQQ。判断 999 与 PPP 的关系，以及 111 与 QQQ 的关系（用 ∈\\in∈ 或 ∉\\notin∈/ 表示）。你的答案： 空 1 ▾0/1 空已填填好了改用打字AI 生成· 仅供参考，请核实08:36 · 自由对话我没思路来点提示直接看答案"
+  },
+  "screenshots": [
+    "v41-opening-first-card.png",
+    "v41-a4-degraded-label.png",
+    "v41-detour-probe.png",
+    "v41-bridge-back-to-main.png",
+    "v41-a4-citations.png",
+    "v41-a7-transfer.png"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ],
+  "final": {
+    "form": null,
+    "detourCount": 3,
+    "cites": 1
+  }
+}

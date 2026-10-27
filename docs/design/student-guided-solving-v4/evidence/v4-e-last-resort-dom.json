@@ -1,0 +1,6 @@
+{
+  "lastResortText": "⌨️ 你已经连续独立做对几步——这次直接用自己的话说思路",
+  "paletteKeys": 2,
+  "hasInput": true,
+  "assert": "last_resort 文本回合带显式理由标签 + 符号面板"
+}
