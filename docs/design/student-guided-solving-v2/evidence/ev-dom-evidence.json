@@ -1,0 +1,83 @@
+{
+  "steps": [
+    {
+      "name": "opening-first-interaction",
+      "latencyMs": 2443,
+      "form": "annotate",
+      "keyboardInputs": 1,
+      "tokens": [
+        "已知",
+        "二次",
+        "函数",
+        "f",
+        "(",
+        "x",
+        ")",
+        "=",
+        "x",
+        "2",
+        "ax",
+        "+",
+        "3",
+        "在区",
+        "间",
+        "1",
+        ",",
+        "3",
+        "上的",
+        "最大",
+        "值为",
+        "4",
+        "，",
+        "求实",
+        "数",
+        "a",
+        "的取",
+        "值范",
+        "围",
+        "。"
+      ]
+    },
+    {
+      "name": "annotate-tokens-selected",
+      "clicked": 3,
+      "selectedMarked": 0
+    },
+    {
+      "name": "annotate-submitted",
+      "userMsgRows": 2
+    },
+    {
+      "name": "second-free-interaction",
+      "form": "annotate",
+      "note": "非 assemble/triage，记录形态"
+    },
+    {
+      "name": "need-problem-gate",
+      "entries": [
+        "📷 拍照上传题目",
+        "⌨️ 把题目打出来",
+        "📚 从题库挑一道（按薄弱点推荐）",
+        "🎲 让 AI 出一道再带我解"
+      ]
+    },
+    {
+      "name": "gate-entry-clicked",
+      "note": "点击第一个门禁入口后的状态已截图"
+    },
+    {
+      "name": "gate-keyboard-free",
+      "keyboardInputs": 0
+    },
+    {
+      "name": "tier-shift-visible",
+      "count": 1,
+      "text": "🧗 换挡 搭手架 → 陪拆 这步有点难，我陪你拆小一点，一步一步来。（支持强度调整：emerging → cold）"
+    }
+  ],
+  "meta": {
+    "base": "http://127.0.0.1:5176",
+    "capturedAt": "2026-10-26T16:21:17.945Z",
+    "url": "http://127.0.0.1:5176/dialog/4748fba6-8b23-496c-8f34-c66a3d7d57a4"
+  }
+}

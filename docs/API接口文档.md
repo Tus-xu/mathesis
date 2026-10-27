@@ -132,3 +132,102 @@ data: {
 - 历史：envelope 落 `figure` block，幂等重放与 fromHistory 还原；旧前端未知事件忽略（双向兼容）；
 - 图形类型优先级：函数图像 > 立体几何 > 解析几何 > 平面几何（figure_renderer 支持
   function/cube/cuboid/棱柱/棱锥/棱台/球(含外接组合)/polyhedron/triangle2d）。
+
+## 11. 引导式解题 V2（student-guided-solving-v2，2026-10-25 落地）
+
+> 契约源：`docs/design/student-guided-solving-v2/CONTRACT.md`。传输与端点零破坏——仍是
+> `POST /api/agent/chat` SSE；全部变更是「context 字段增加、卡片类型增加、既有卡片字段增加」，
+> 旧前端未知卡片走 GenericCard 兜底不白屏。
+
+### 11.1 教学阶段（context.phase 语义）
+
+会话内 `phase` 与会话 `status`（active/completed/revealed/degraded/abandoned）正交：
+opening（诊断开场）→ guiding（分层引导）⇄ detour（前置补课）→ converging（收敛确认）→ wrapped（终态）。
+`plan.phase` 随信封 `meta.socratic.phase` 下发；旧会话（无 phase）缺省 guiding，零迁移。
+
+### 11.2 tutor_action（context 字段，白名单在 agent_router 两处同步）
+
+| 值 | 触发 | 行为 |
+|---|---|---|
+| `attempt`（含空） | 学生作答 / 点选项 / 答检验题 | 按当前 phase 进入对应判答（detour active 时优先分流检验题） |
+| `hint` | 「来点提示」 | 脚手架 +1 档（上限档 3 示范；awaiting_attempt 时反问不升级） |
+| `answer` / `answer_confirm` | 看答案（二重确认） | 现状保留 |
+| `detour_skip`（V2 新） | 补课卡「跳过，看这步怎么做」 | detour=skipped → 原步强制工作示例档 |
+| `resume`（V2 新） | 补课卡「回原题」 | detour 结束回原步（保持当前档） |
+
+### 11.3 SSE 卡片族（增量定义，未列字段同现状）
+
+- `socratic_start`：新增 `kp_name`、`phase`。
+- `socratic_progress`（**V2 起渲染为顶部进度条**）：新增 `phase, scaffold_level(0-4), scaffold_label,
+  kp_name?, mastery_state?, rounds_used, rounds_limit`；旧历史消息无新字段时前端判空隐藏。
+- `socratic_step_choice`：新增 `single_issue: true, kind: "opener"|"replay"`；每步最多下发一次
+  （choice_issued 单发纪律），前端维护已用态，回点重放 `kind=replay`。
+- `socratic_error_analysis`（新）：`{step_no, verdict, misconception, misconception_zh,
+  error_move, evidence_quote, kp_name?, probe_question}`——`misconception_zh` 由后端下发
+  （五分类中文名，单一映射源 prompts.MISCONCEPTION_NAMES_ZH），前端不自建映射。
+- `socratic_detour`（新）：`{detour_id, kp_code, kp_name, worked_example(md), check_question,
+  origin_step, reason}`——前置缺口微补课卡（工作示例 + 检验题，防泄题约束不变）。
+  冷启动开前测（G8）复用本卡：`kind: "placement"` 且 `worked_example` 为空串
+  （只下发检验题，工作示例不下发防看答案；答对记中性后验正常开场，答错/跳过转正式补课）。
+- `socratic_detour_result`（新）：`{detour_id, status: passed|failed|skipped, bridge_text}`。
+- `socratic_hint`：新增 `scaffold_label`（五档名：probe/focused_scaffold/completion/worked_example/give_step）。
+- `socratic_complete`：新增 `mastery_delta: [{kp_code, kp_name, before, after}]`
+  （before 取会话开始时的 mastery_baseline）、`detour_summary: [{kp_name, status, rounds}]`、
+  `misconceptions`（错因分布）。
+
+### 11.4 结构化信封（meta.socratic，随 done.meta 落库）
+
+每轮 `{phase, scaffold_level, verdict, misconception, error_move, kp_code, detour_active,
+round_used, leak_blocked, repetition_blocked, template_blocked}`——历史回显与评测的事实源。
+三类输出审查计数（泄题/复读/模板腔）同构进遥测，「机械感是否消除」以计数验收（A19）。
+
+### 11.5 对话策略引擎硬规则（G1-G10 落码后语义）
+
+- **take-up 双向权变（G1）**：correct 且 judge.uptake=absorbed → 同步降 1 档；wrong 或
+  uptake=not_absorbed → 升 1 档；答对进下一步起点 = max(0, 本步到达最高档 − 1)。
+- **错因假设轮转（G2）**：追问靶点对齐 top-1 错因假设（probe 缺失时按其 error_move 构造）；
+  学生反驳（clarification/challenge 短路）后轮转下一假设；同假设连续 2 轮未排除 → 升档而非换问法。
+- **判答硬超时（G5）**：judge LLM 15s 超时回落 partial（现状追问文案），绝不无限等待。
+- **摆烂出口（G6）**：连续 2 轮 uptake=not_absorbed，或步内求助 ≥2 次且从未答对 →
+  主动提出揭示该步（学生确认制 exit_offer），不再继续追问。
+- **detour 硬边界（G9）**：单会话 detour 启动 ≤2 次；同缺口 failed/skipped ≥2 进入
+  `plan.detour_blocked` 不再绕行，降级强制档 3 兜底。
+- **缺口定位双信号 + outer-fringe（G3/G10）**：judge.hypothesis_kp 命中 approved 前置链时
+  优先作为绕行目标（行为信号 > 静默掌握度）；缺口限定「直接前置全达标而自身未达标」的
+  ready 节点（无 ready 候选退回最低掌握度口径），微课物料 prompt 注入前置链衔接块。
+- **冷启动微评估（G8）**：无任何 mastery_records 的新用户开场缺口不做 detour（未学 ≠ 不会），
+  先发 1 道 30 秒级开前测（placement），答对以 weight=0.3 记中性后验并正常开场，答错/跳过转补课。
+
+### 11.6 学情契约
+
+- 掌握度：每次判答（correct/partial/wrong）按软正确权重写 mastery_records：独立答对 1.0 /
+  档 2 辅助 0.7 / 档 3 示范后 0.5 / partial 0.5 / wrong 以 correct=False（错误也是证据）/
+  揭示后不计 / 补课检验通过 0.3（写 gap_kp）；kp 未解析跳过。
+- 学情事件：每判答一条 `LearningEvent(socratic_step)`，幂等键
+  `socratic_step:{session_id}:{step_no}:{client_msg_id}`；会话结束一条 `socratic_completed`
+  （payload 含 outcome/hint_stats/轮数/detour 摘要/错因分布）；写入失败不阻塞引导。
+- 错题：判错自动收录带 `error_type`（misconception 五分类）与 `kp_code`，触发 AI 错因回填，
+  FSRS 排期自动。
+
+## 12. 知识图谱四端点（growth_router，GraphView 契约不变）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | /api/student/knowledge-graph/pie | ALEKS 学习版图（四态分级 + ETA 外推） |
+| GET | /api/student/knowledge-graph/tree | 知识树（章节聚合） |
+| GET | /api/student/knowledge-graph/nodes/{kp_code}/deps | 追根溯源依赖链 `{kp_code, chain:[{kp_code,kp_name,mastery,state}], weakest_prereq}`（反向 BFS 深度≤4） |
+| GET | /api/student/knowledge-graph/nodes/{kp_code}/recommend | 节点学习推荐 `{strategy: prereq_first\|direct_practice, reason, action_label, route, minutes}` |
+| GET | /api/student/knowledge-graph/nodes/{kp_code}/errors | 节点关联错题 |
+
+- 前置边查询只消费 `kp_prerequisites.status='approved'`（source: seed/curriculum/llm/behavior；
+  draft 边不参与回溯与展示）；服务层 `app/services/kp_graph.py` 与引导式解题 detour、butler 管家工具 `query_kp_deps`（G4b/G12 委托：approved 一跳 + 掌握度交叉，响应增 deps 字段向后兼容）共用。
+- **编码对齐（A15）**：全部边码必须存在于 `knowledge_points.code`（JOIN 覆盖率 100%）；
+  维护脚本 `scripts.maintain_student_corpus check-code-alignment` 供流水线前置校验（<100% 非零退出）。
+  未对齐期间引导链 detour 自动降级为强制加档并告警，不得标记上线。
+
+## 13. 学习事件总线（learning-events）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | /api/student/learning-events | 判分事件总线 {kind:"quiz_judge", source:"chat_quiz"/"practice"/"exam", correct, question_text, answer?, kp_code?, kp_name?, error_type?, conversation_id?, message_id?, image?}。一入口五消费者：错题收录（去重 upsert）→ BKT 掌握度 → 打卡 → 连错计数（Redis）→ 管家中枢（best-effort）。返回 `{error_recorded, record_id, mastery_updated, next_review_at}` |
+| — | （内部）`socratic_step` / `socratic_completed` | 引导链事件由技能直接落 learning_events（不经 REST 入口），幂等键见 §11.6；`socratic_completed` 经 butler orchestrator 触发画像静默刷新（G4b，DESIGN §5.2），高频 `socratic_step` 只落表不触发刷新 |

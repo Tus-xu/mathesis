@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "step": "login",
+      "ok": true,
+      "detail": "13800001001 学生登录成功"
+    },
+    {
+      "step": "opening-first-ix",
+      "ok": true,
+      "detail": "发题→首交互卡 1917ms，form=annotate（读题理解开场，非选项卡）"
+    },
+    {
+      "step": "first-ix-answered",
+      "ok": true,
+      "detail": "首卡作答方式=submitted（纯点选零键盘）"
+    },
+    {
+      "step": "second-ix-appears",
+      "ok": false,
+      "detail": "90s 内未出现第二张交互卡（真实 LLM 判答/生成耗时或链路提前转入其它形态）"
+    },
+    {
+      "step": "two-distinct-no-type-forms",
+      "ok": false,
+      "detail": "本次链路出现的交互形式=[annotate]（去重 1 种）"
+    },
+    {
+      "step": "script",
+      "ok": false,
+      "detail": "TimeoutError: locator.waitFor: Timeout 45000ms exceeded.\nCall log:\n  \u001b[2m- waiting for locator('[data-soc-need-problem]') to be visible\u001b[22m\n"
+    }
+  ],
+  "errors": [],
+  "seenForms": [
+    "annotate"
+  ]
+}

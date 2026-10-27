@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {
+      "step": "login",
+      "ok": true,
+      "detail": "学生登录"
+    },
+    {
+      "step": "wordy-opening-form",
+      "ok": true,
+      "detail": "长题干（133 字）发题→首卡 1922ms form=triage（R2 is_wordy→triage 分拣）"
+    },
+    {
+      "step": "no-problem-gate",
+      "ok": true,
+      "detail": "「这道题带我一步步解」→ 门禁卡，入口=4（upload:📷 拍照上传题目 | type:⌨️ 把题目打出来 | pick:📚 从题库挑一道（按薄弱点推荐） | quiz:🎲 让 AI 出一道再带我解）"
+    },
+    {
+      "step": "distinct-forms-this-run",
+      "ok": true,
+      "detail": "本轮 form=[triage]（累计含前轮 annotate）"
+    }
+  ],
+  "formsSeen": [
+    "triage"
+  ]
+}

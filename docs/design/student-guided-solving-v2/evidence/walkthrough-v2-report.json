@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "step": "login",
+      "ok": true,
+      "detail": "学生登录"
+    },
+    {
+      "step": "annotate-drag-answer",
+      "ok": true,
+      "detail": "分段拖选 1 段提交（tokens=30，picked≈0）"
+    },
+    {
+      "step": "annotate-bubble-echo",
+      "ok": true,
+      "detail": "用户气泡回显：[圈点] 划了 1 处条件 04:39"
+    },
+    {
+      "step": "second-ix",
+      "ok": true,
+      "detail": "第二张交互卡 form=annotate（与首卡不同=false）"
+    },
+    {
+      "step": "second-ix-answered",
+      "ok": true,
+      "detail": "作答方式=skipped"
+    },
+    {
+      "step": "third-ix",
+      "ok": true,
+      "detail": "第三张交互卡 form=annotate"
+    },
+    {
+      "step": "two-distinct-forms",
+      "ok": false,
+      "detail": "链路交互形式=[annotate]（去重 1 种）"
+    },
+    {
+      "step": "no-problem-gate",
+      "ok": false,
+      "detail": "两种话术均未出现门禁卡（可能均被路由到出题回流或普通对话）"
+    }
+  ],
+  "formsSeen": [
+    "annotate"
+  ]
+}
