@@ -108,7 +108,8 @@ class TestDecisionTable:
             d = _cf(move="elicit", tier=tier, traits={"is_algebraic": True})
             assert d.form == FORM_ASSEMBLE and d.params["palette_size"] == expect, f"R9 T{tier} 面板={expect}"
         d3 = _cf(move="elicit", tier=3, traits={"is_algebraic": True})
-        assert d3.form != FORM_ASSEMBLE, "R9：T3 撤面板"
+        assert "[R9]" not in d3.reason, "R9：T3 不命中"
+        assert d3.form != FORM_FREE_TEXT, "T3 卡壳不得撤架成自由文本（2026-10-28 修复）"
 
     def test_r10_guiding_figure_annotate(self):
         d = _cf(move="elicit", traits={"has_figure": True, "is_algebraic": False})
@@ -119,16 +120,25 @@ class TestDecisionTable:
         assert d.form == FORM_CLOZE and "[R11]" in d.reason and d.params["blanks"] == 3
         d3 = _cf(scaffold_pos=2, tier=3, traits={})
         assert d3.form != FORM_CLOZE, "T3 不用 cloze"
-        # V4（R21 撤架语义）：T3 → free_text 深追（expertise reversal KEEP）
-        assert d3.form == FORM_FREE_TEXT and "[R21]" in d3.reason
+        # 2026-10-28：T3 但未答对 → 不撤架，仍给结构化形式（防卡壳学生输入税回流）
+        assert d3.form != FORM_FREE_TEXT and "[R11]" not in d3.reason
 
     def test_r12_scaffold3_low_tier_imitate(self):
         d = _cf(scaffold_pos=3, tier=1, traits={})
         assert d.form == FORM_CLOZE and d.params.get("mode") == "imitate" and "[R12]" in d.reason
 
     def test_r13_scaffold3_t3_free_text(self):
-        d = _cf(scaffold_pos=3, tier=3, traits={})
+        # 熟手撤架需本步刚做对且非求助（2026-10-28 修复）
+        d = _cf(
+            scaffold_pos=3, tier=3, traits={},
+            last_perf={"verdict": "correct", "help_signal": False},
+        )
         assert d.form == FORM_FREE_TEXT and "[R13]" in d.reason
+        stuck = _cf(
+            scaffold_pos=3, tier=3, traits={},
+            last_perf={"verdict": "partial", "help_signal": True},
+        )
+        assert stuck.form != FORM_FREE_TEXT
 
     def test_r15_wrong_stuck_errorhunt_theater(self):
         d = _cf(
@@ -190,9 +200,11 @@ class TestDecisionTable:
         d = _cf(move="elicit", traits={})
         assert d.form == FORM_CLOZE and "[R21]" in d.reason, "V4 R21：构造链默认 cloze"
         assert d.form != FORM_CHOICE, "永不默认 choice"
-        # T3 熟手撤架语义 KEEP（expertise reversal）：tier=3 → free_text 深追
-        dt3 = _cf(move="elicit", tier=3, traits={})
+        # T3 熟手撤架语义 KEEP，但需本步答对证据（2026-10-28 修复）
+        dt3 = _cf(move="elicit", tier=3, traits={}, last_perf={"verdict": "correct", "help_signal": False})
         assert dt3.form == FORM_FREE_TEXT and "[R21]" in dt3.reason
+        dt3_stuck = _cf(move="probe_cause", tier=3, traits={"is_algebraic": True}, last_perf={"verdict": "wrong", "help_signal": True})
+        assert dt3_stuck.form != FORM_FREE_TEXT
         # 判断时刻（is_sign_judgment）→ binary（R-二元必二元；R-judge 先于 R21 命中）
         dj = _cf(move="elicit", traits={"is_sign_judgment": True})
         assert dj.form == FORM_BINARY and "[R-judge]" in dj.reason
