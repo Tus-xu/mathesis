@@ -79,7 +79,11 @@ class TestFigureProbeWiring:
             {"assertion": "标出函数与 x 轴的交点"}, self.NESTED, plan=None
         )
         assert spec is not None
-        assert len(spec["targets"]) == 2
+        assert len(spec["_targets"]) == 2
+        # 泄题防线：目标在 _targets（下发剥离），渲染图去掉 points
+        assert "targets" not in spec
+        assert not ix_materials.figure_probe_points(spec["figure"])
+        assert "_targets" not in ix_judge.strip_private(spec)
 
     def test_solid_figure_is_not_probe_ready(self):
         solid = {"params": {"type": "solid", "params": {"points": [{"x": 0, "y": 0}]}}}

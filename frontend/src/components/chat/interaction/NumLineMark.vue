@@ -27,7 +27,7 @@
         <!-- 可点选区间段（命中层） -->
         <g
           v-for="seg in segs" :key="seg.key" class="nl-seg"
-          :class="{ marked: !!seg.sign }" :data-nl-seg="seg.key"
+          :class="{ marked: !!segSigns[seg.key], active: activeSegKey === seg.key }" :data-nl-seg="seg.key"
           @click="onSegClick(seg)"
         >
           <rect :x="seg.px0" y="8" :width="seg.pw" height="18" class="nl-hit" />
@@ -40,7 +40,7 @@
         <span class="ix-nl-selinfo">{{ selInfo }}</span>
         <button type="button" class="nl-signbtn pos" data-nl-sign="pos" :disabled="!activeSeg" @click="assignSign('pos')">＋ 正</button>
         <button type="button" class="nl-signbtn neg" data-nl-sign="neg" :disabled="!activeSeg" @click="assignSign('neg')">− 负</button>
-        <button type="button" class="nl-signbtn zero" data-nl-sign="zero" :disabled="!activeSeg" @click="assignSign('zero')">0 为零</button>
+        <!-- sign 模式不提供整段「0 为零」：根点 0 由系统标注，整段涂 0 是数学错误动作 -->
         <button type="button" class="nl-signbtn clear" :disabled="!activeSeg" @click="assignSign('')">清除</button>
       </div>
     </template>
@@ -176,8 +176,13 @@ const targets = computed(() =>
     .map((t) => ({ ...t, x: Number(t.x) })),
 )
 const dropX = ref({})
-// 初始化：spec targets.x 为初始摆放位（后端物料保证不与答案重合——泄题纪律由后端 _leak_check 承担）
-for (const t of targets.value) dropX.value[t.id] = Number.isFinite(t.x) ? t.x : 0
+const touched = ref(false)
+// 初始化：公开 targets 不含答案坐标；没有 x 时放在轴 20% 处。
+// 后端 require_moved 会拒绝「未拖动直接提交」，防不动即对。
+for (const t of targets.value) {
+  const fallback = axis.value.min + (axis.value.max - axis.value.min) * 0.2
+  dropX.value[t.id] = Number.isFinite(t.x) ? t.x : fallback
+}
 const dropMarkers = computed(() =>
   targets.value.map((t) => {
     const x = Number.isFinite(Number(dropX.value[t.id])) ? Number(dropX.value[t.id]) : axis.value.min
@@ -201,6 +206,7 @@ function onDragMove(evt) {
   const x = axis.value.min + ratio * (axis.value.max - axis.value.min)
   if (Math.abs(x - Number(dropX.value[draggingId.value])) > 1e-9) {
     dropX.value = { ...dropX.value, [draggingId.value]: x }
+    touched.value = true
   }
 }
 function onDragEnd() {
@@ -221,7 +227,9 @@ function nudge(id, dir) {
 
 /* ===== 提交 ===== */
 const canSubmit = computed(() =>
-  mode.value === 'sign' ? Object.keys(segSigns.value).length > 0 : dropMarkers.value.length > 0,
+  mode.value === 'sign'
+    ? segs.value.length > 0 && segs.value.every((s) => !!segSigns.value[s.key])
+    : dropMarkers.value.length > 0,
 )
 function submit() {
   if (!canSubmit.value) return
@@ -245,9 +253,10 @@ function submit() {
 .nl-tick { stroke: #94a3b8; stroke-width: 0.5; }
 .nl-ticklabel { font-size: 4.2px; fill: #64748b; text-anchor: middle; }
 /* sign 模式 */
-.nl-hit { fill: transparent; cursor: pointer; }
+.nl-hit { fill: rgba(148, 163, 184, 0.08); stroke: rgba(148, 163, 184, 0.45); stroke-dasharray: 3 3; cursor: pointer; }
 .nl-seg.marked .nl-hit { fill: rgba(139, 92, 246, 0.08); }
 .nl-seg:hover .nl-hit { fill: rgba(139, 92, 246, 0.16); }
+.nl-seg.active .nl-hit { fill: rgba(139, 92, 246, 0.2); stroke: #7c3aed; stroke-width: 1.2; stroke-dasharray: none; }
 .nl-band.pos { fill: rgba(37, 99, 235, 0.55); }
 .nl-band.neg { fill: rgba(220, 38, 38, 0.55); }
 .nl-band.zero { fill: #64748b; }

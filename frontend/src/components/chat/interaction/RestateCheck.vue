@@ -10,7 +10,7 @@
       <li v-for="(s, i) in sentences" :key="i">
         <button
           type="button" class="ix-rs-sent" :class="{ picked: pickedIdx === i }"
-          @click="pickedIdx = pickedIdx === i ? -1 : i"
+          @click="pickSentence(i)"
         >
           <span class="ix-rs-mark">{{ pickedIdx === i ? '👈 这句不对' : '❓' }}</span>
           <span class="ix-rs-body"><MarkdownView :text="s" :zoomable="false" /></span>
@@ -53,6 +53,11 @@ const noteText = computed(() => {
 })
 const pickedIdx = ref(-1)
 const allCorrect = ref(false)
+// 两个提交状态互斥：先点「全部正确」再点某句时，必须清掉全对，否则提交会静默丢句选。
+function pickSentence(i) {
+  allCorrect.value = false
+  pickedIdx.value = pickedIdx.value === i ? -1 : i
+}
 const canSubmit = computed(() => pickedIdx.value >= 0 || allCorrect.value)
 function submit() {
   if (!canSubmit.value) return

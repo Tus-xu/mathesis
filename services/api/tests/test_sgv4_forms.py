@@ -256,7 +256,7 @@ class TestSpecBuilders:
         fig = {"type": "function", "params": {"x_range": [-2, 2], "y_range": [-2, 2]},
                "points": [{"id": "p1", "x": 0, "y": -2}]}
         spec = ix_materials.build_figure_probe_spec(self.STEP_SIGN, fig, plan=None)
-        assert spec is not None and spec["targets"][0]["id"] == "p1"
+        assert spec is not None and spec["_targets"][0]["id"] == "p1"
 
     def test_build_step_substeps_min_two(self):
         subs = ix_materials.build_step_substeps(self.STEP_SIGN, None, plan=None)

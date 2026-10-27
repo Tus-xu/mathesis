@@ -812,6 +812,13 @@ class SocraticSolverExecutor(SkillExecutor):
         plan.setdefault("interactions", {})
         interaction_id = f"ix_{uuid.uuid4().hex[:12]}"
         form = decision.form
+        # 复述卡无掺错时不得仍说「藏了一处错误」（真实会话实测文案矛盾）
+        if (
+            form == interactions.FORM_RESTATE
+            and isinstance(spec, dict)
+            and spec.get("flawed") is False
+        ):
+            prompt_lead = "我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」"
         public_spec = ix_judge.strip_private(spec)
         plan["interactions"][interaction_id] = {
             "form": form,
@@ -822,9 +829,10 @@ class SocraticSolverExecutor(SkillExecutor):
         }
         if entry_kind:
             plan["interactions"][interaction_id]["kind"] = entry_kind
-        # 登记只留最近 8 张（防 plan 膨胀；重放/防伪窗口足够）
-        if len(plan["interactions"]) > 8:
-            for k in list(plan["interactions"].keys())[:-8]:
+        # 登记留最近 40 张（原 8 张在真实 27 轮会话里会把「回原题」要用的原卡挤掉；
+        # 只存 spec 体积可控，40 足以覆盖单步长会话）
+        if len(plan["interactions"]) > 40:
+            for k in list(plan["interactions"].keys())[:-40]:
                 plan["interactions"].pop(k, None)
         policy.record_interaction(
             plan, step_no, {"form": form, "reason": decision.reason, "move": decision.move}
@@ -1052,6 +1060,7 @@ class SocraticSolverExecutor(SkillExecutor):
         if inject and spec.get("flawed"):
             reading["flaw_used"] = True
         reading["act"] = 2
+        reading["flawed"] = bool(spec.get("flawed"))
         decision = interactions.choose_form(
             phase=policy.PHASE_OPENING,
             stage=policy.STAGE_READING,
@@ -1073,7 +1082,13 @@ class SocraticSolverExecutor(SkillExecutor):
         await ctx.db.flush()
         yield {
             "type": "token",
-            "data": {"text": "我把读到的题意复述一遍——里面有一处我故意读歪了，你来当老师挑错："},
+            "data": {
+                "text": (
+                    "我把读到的题意复述一遍——里面有一处我故意读歪了，你来当老师挑错："
+                    if spec.get("flawed")
+                    else "我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」："
+                )
+            },
         }
         yield {"type": "card", "data": card}
 
@@ -1130,6 +1145,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     yield ev
                 return
         if act == 2 and form == interactions.FORM_RESTATE:
+            flawed = bool(reading.get("flawed"))
             if verdict == "correct":
                 reading["act"] = 3
                 self._touch_plan(session)
@@ -1137,26 +1153,36 @@ class SocraticSolverExecutor(SkillExecutor):
                 yield {
                     "type": "token",
                     "data": {
-                        "text": "抓到了！那一处确实容易看歪。读题这关你过了——我们开始拆解思路。"
+                        "text": (
+                            "抓到了！那一处确实容易看歪。读题这关你过了——我们开始拆解思路。"
+                            if flawed
+                            else "确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。"
+                        )
                     },
                 }
                 async for ev in self._enter_planning(session, ctx, meta):
                     yield ev
                 return
             # 没挑出（wrong/partial）：AI 自我修正 + 解释，不计 wrong（防挫败）；
-            # 该误读 = 第一次学情采样（reading 误概念证据，挂首步假设队列）
+            # 该误读 = 第一次学情采样（reading 误概念证据，挂首步假设队列）。
+            # 无掺错时学生属于「误报」，不写 reading 误概念种子。
             reading["act"] = 3
-            reading["hypothesis_seed"] = {
-                "misconception": "reading",
-                "error_move": "复述挑错未命中（读题偏差）",
-            }
+            if flawed:
+                reading["hypothesis_seed"] = {
+                    "misconception": "reading",
+                    "error_move": "复述挑错未命中（读题偏差）",
+                }
             self._touch_plan(session)
             await ctx.db.flush()
             yield {
                 "type": "token",
                 "data": {
-                    "text": "其实我刚才有一句读歪了——正是那处最容易看错的地方（这正是很多人栽跟头的点）。"
-                    "我把它修正了。这关不算你错，我们进下一步。"
+                    "text": (
+                        "其实我刚才有一句读歪了——正是那处最容易看错的地方（这正是很多人栽跟头的点）。"
+                        "我把它修正了。这关不算你错，我们进下一步。"
+                        if flawed
+                        else "其实这次我没有读错——你指的那句是准确的。愿意逐句核对是好事，我们进下一步。"
+                    )
                 },
             }
             async for ev in self._enter_planning(session, ctx, meta):
@@ -1896,6 +1922,10 @@ class SocraticSolverExecutor(SkillExecutor):
                     "reemitted": True,
                 }
             )
+        elif tutor_action == "skip":
+            # 2026-10-28：卡片跳过是阶段推进，不是作答（见 _on_skip_action）
+            async for event in self._on_skip_action(session, message, ctx, meta):
+                yield event
         elif tutor_action == "help":
             # V4（DESIGN A14/B6 ⑩）：「我没思路」按钮结构化求助——强信号等价接线：
             # 转为确定性求助文本走 _on_attempt（HELP_REQUEST_RE 命中 strong →
@@ -2102,6 +2132,26 @@ class SocraticSolverExecutor(SkillExecutor):
         if verdict_dict.get("verdict") == "clarification" and form == interactions.FORM_ANNOTATE:
             verdict_dict = await self._lasso_judge(session, spec, payload, ctx) or verdict_dict
         verdict = str(verdict_dict.get("verdict") or "partial")
+        # V5 P6/B4：最小 artifact 回写（回原题/下一步复用产物的事实源）。
+        # 不改变 current_step/scaffold，只在当前步留 payload/verdict 快照。
+        try:
+            _steps = plan.get("steps") or []
+            if 1 <= int(session.current_step) <= len(_steps) and isinstance(_steps[session.current_step - 1], dict):
+                _arts = _steps[session.current_step - 1].setdefault("artifacts", [])
+                _arts.append(
+                    {
+                        "interaction_id": interaction_id,
+                        "form": form,
+                        "payload": payload if isinstance(payload, dict) else {},
+                        "verdict": verdict,
+                        "form_detail": verdict_dict.get("form_detail") or {},
+                        "produced_at": datetime.now(UTC).isoformat(),
+                    }
+                )
+                if len(_arts) > 20:
+                    del _arts[:-20]
+        except Exception as e:  # noqa: BLE001 artifact 写入失败不阻塞主链
+            logger.info("socratic.artifact_record_failed", error=str(e)[:120])
         # 学情遥测（§4.3 / §7.3）：verdict/uptake/misconception 记 plan 供 choose_form D5
         plan["last_verdict"] = verdict
         plan["last_uptake"] = verdict_dict.get("uptake")
@@ -3071,6 +3121,21 @@ class SocraticSolverExecutor(SkillExecutor):
 
         plan = session.plan
         steps = plan.get("steps") or []
+        if not steps and plan.get("solve_pending"):
+            # 后台求解尚未写回：不能把「暂无步骤」误判成「已走完」（真实会话竞态）
+            yield {
+                "type": "status",
+                "data": {"stage": "solving", "text": "老师还在解这道题，稍等一下…"},
+            }
+            ready = await self._await_solve_ready(session, ctx)
+            plan = session.plan
+            steps = plan.get("steps") or []
+            if not ready:
+                yield {
+                    "type": "token",
+                    "data": {"text": "这道题的解法还没准备好，请稍后再试或换一道题。"},
+                }
+                return
         if not steps or session.current_step > len(steps):
             yield {"type": "token", "data": {"text": "这道题我们已经走完了，要不要再换一道试试？"}}
             return
@@ -6531,6 +6596,67 @@ class SocraticSolverExecutor(SkillExecutor):
         ):
             yield ev
         await ctx.db.flush()
+
+    async def _on_skip_action(
+        self, session: TutorSession, message: str, ctx: SkillContext, meta: dict[str, Any]
+    ) -> AsyncGenerator[dict, None]:
+        """卡片「跳过」= 阶段推进，不是作答（2026-10-28 真实会话修复）。
+
+        旧实现把 skip 标签走 attempt：solve 未写回时 `_on_attempt` 看到 steps=[]，
+        误回「这道题已经走完了」。现在 reading/planning 跳过走确定性状态推进；
+        guiding/detour 跳过才回落到 attempt（视为求助/降粒度）。
+        """
+        plan = session.plan or {}
+        phase = policy.get_phase(plan)
+        stage = policy.get_stage(plan)
+        meta["tutor_action"] = "skip"
+        if phase == policy.PHASE_OPENING and stage == policy.STAGE_READING:
+            reading = plan.setdefault("reading", {})
+            act = int(reading.get("act") or 1)
+            if act == 1:
+                if not plan.get("solve_pending") and policy.should_fast_path(
+                    plan, policy.current_tier(plan)
+                ):
+                    plan["fast_path"] = True
+                    meta["routing_reason"] = "rt_fast_path"
+                    yield {
+                        "type": "token",
+                        "data": {"text": "条件抓到了。这题你有底子，直接上手；卡住我再拆。"},
+                    }
+                    async for ev in self._enter_planning(session, ctx, meta):
+                        yield ev
+                else:
+                    policy.advance_reading_stage(plan, "complete")
+                    yield {
+                        "type": "token",
+                        "data": {"text": "好，我们直接进入复述检查——你来当老师。"},
+                    }
+                    async for ev in self._emit_reading_act2(session, ctx):
+                        yield ev
+            else:
+                reading["act"] = 3
+                yield {"type": "token", "data": {"text": "好，我们直接开始拆解思路。"}}
+                async for ev in self._enter_planning(session, ctx, meta):
+                    yield ev
+        elif phase == policy.PHASE_OPENING and stage == policy.STAGE_PLANNING:
+            yield {"type": "token", "data": {"text": "好，直接开始做。"}}
+            async for ev in self._enter_guiding_first_step(session, ctx):
+                yield ev
+        else:
+            # guiding/detour：跳过是「不会/先跳过」，交回既有判定链（help/partial 语义）
+            async for ev in self._on_attempt(
+                session, message, ctx, meta, _record=True
+            ):
+                yield ev
+        self._touch_plan(session)
+        await ctx.db.flush()
+        meta.update(
+            {
+                "current_step": session.current_step,
+                "status": session.status,
+                "leak_blocked": int((plan or {}).get("leak_blocked") or 0),
+            }
+        )
 
     async def _on_nudge_resume(
         self, session: TutorSession, ctx: SkillContext, meta: dict[str, Any]

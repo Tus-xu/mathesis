@@ -109,14 +109,11 @@
             <div class="sp-top">
               <span class="sp-step">第 {{ c.current_step }}/{{ c.steps_count }} 步</span>
               <span v-if="phaseZh(c.phase)" class="sp-chip sp-phase">{{ phaseZh(c.phase) }}</span>
-              <span v-if="scaffoldZh(c)" class="sp-chip sp-scaffold">提示档 · {{ scaffoldZh(c) }}</span>
               <span v-if="c.kp_name" class="sp-chip sp-kp">{{ c.kp_name }}</span>
-              <span v-if="masteryZh(c.mastery_state)" class="sp-chip sp-mastery">{{ masteryZh(c.mastery_state) }}</span>
-              <span v-if="Number(c.rounds_limit) > 0" class="sp-rounds">本轮 {{ Number(c.rounds_used) || 0 }}/{{ c.rounds_limit }}</span>
             </div>
             <div v-if="c.fast_path || c.oversplit" class="sp-note">
-              <span v-if="c.fast_path">⚡ 快速通道</span>
-              <span v-if="c.oversplit">本题被拆成 {{ Number(c.oversplit_steps) || c.steps_count }} 个微步（已标记超分解，建议合并）</span>
+              <span v-if="c.fast_path">⚡ 已启用快速引导</span>
+              <span v-if="c.oversplit">本题步骤较多，已尽量精简引导</span>
             </div>
             <div class="sp-track"><div class="sp-fill" :class="verdictCls(c.verdict)" :style="{ width: progressPct(c) }"></div></div>
           </div>
@@ -153,7 +150,7 @@
             :used="isInteractionUsed(ci)"
             @submit="(p) => onInteractionSubmit(ci, c, p)"
             @text="(t) => $emit('socraticChoice', { text: t, sessionId: ixSessionId(c), stepNo: ixStepNo(c) })"
-            @skip="(label) => $emit('socraticChoice', { text: label, sessionId: ixSessionId(c), stepNo: ixStepNo(c) })"
+            @skip="(label) => $emit('socraticChoice', { text: label, sessionId: ixSessionId(c), stepNo: ixStepNo(c), action: 'skip' })"
           />
           <!-- sgv3（CHAIN-DESIGN §9.1）门禁卡：无题不引导——四入口（拍照/打字/选题/AI出题）
                由视图承接（DialogView/DualView 双处同步，前端不做拦截判定只改入口语义） -->

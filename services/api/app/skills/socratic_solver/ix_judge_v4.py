@@ -130,8 +130,10 @@ def judge_numline(spec: dict, payload: dict) -> dict:
     payload {drops:[{id,x}]}——|x-t|≤tol 判定（驻点/零点定位估值）。"""
     mode = str(spec.get("mode") or "sign")
     if mode == "drag":
-        targets = spec.get("targets") or []
+        targets = spec.get("_targets") or spec.get("targets") or []
         drops = payload.get("drops") or []
+        if spec.get("require_moved") and not payload.get("moved"):
+            return _clarification("ix_numline", "还没有拖动定位点，先把点放到你估计的位置")
         if not targets or not drops:
             return _clarification("ix_numline", "拖放定位结果缺失，转文本判答")
         results: list[dict] = []
@@ -208,7 +210,7 @@ def judge_figure_probe(spec: dict, payload: dict) -> dict:
     """spec {figure, mode:point|glider, prompt, targets:[{id,x,y,tol}]} → payload
     {picked:[{x,y}]}——最近目标距离 ≤tol（glider 约束在曲线上滑动，由前端保证）。
     targets 即学生要找的图上对象（极值/交点/区间端点），公差容估值。"""
-    targets = spec.get("targets") or []
+    targets = spec.get("_targets") or spec.get("targets") or []
     picked = payload.get("picked") or []
     if not targets or not picked:
         return _clarification("ix_figure_probe", "图上点选结果缺失，转文本判答")

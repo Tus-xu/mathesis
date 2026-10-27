@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -233,9 +234,11 @@ async def build_restate_spec(
     )
     first_move = ""
     if isinstance(data, dict) and data.get("known") and data.get("goal"):
+        known_text = re.sub(r"^已知[：:]?\s*", "", str(data["known"])).strip()
+        goal_text = re.sub(r"^要求[：:]?\s*", "", str(data["goal"])).strip()
         portrait = [
-            f"已知：{str(data['known'])[:80]}",
-            f"要求：{str(data['goal'])[:80]}",
+            f"已知：{known_text[:80]}",
+            f"要求：{goal_text[:80]}",
         ]
         first_move = str(data.get("first_move_guess") or "")[:80]
     else:
@@ -247,7 +250,9 @@ async def build_restate_spec(
         goal = next(
             (c for c in clauses if any(w in c for w in _GOAL_WORDS)), "（题目要你求的东西）"
         )
-        portrait = [f"已知：{known[:80]}", f"要求：{goal[:80]}"]
+        known_clean = re.sub(r"^已知[：:]?\s*", "", str(known)).strip()
+        goal_clean = re.sub(r"^要求[：:]?\s*", "", str(goal)).strip()
+        portrait = [f"已知：{known_clean[:80]}", f"要求：{goal_clean[:80]}"]
     flaw_index: int | None = None
     flawed = False
     flaw_desc = ""
@@ -974,7 +979,10 @@ def build_numline_spec(
     hi = max(pts) + 2
     ticks = sorted({round(v, 2) for v in ([lo] + pts + [hi])})
     if mode == "drag":
-        targets = [
+        # 答案坐标放 _targets（下发层剥离）；公开 targets 只给标签，
+        # 前端初始位置不取答案（防「不动即对」）。
+        targets = [{"id": f"t{i + 1}", "label": f"点{i + 1}"} for i in range(len(pts[:3]))]
+        answer_targets = [
             {"id": f"t{i + 1}", "x": v, "tol": 0.5} for i, v in enumerate(pts[:3])
         ]
         prompt = "把关键点（零点/驻点）拖到数轴上大致的位置"
@@ -985,32 +993,45 @@ def build_numline_spec(
             "axis": {"min": lo, "max": hi, "points": ticks},
             "prompt": prompt,
             "targets": targets,
+            "require_moved": True,
+            "_targets": answer_targets,
         }
-    # mode=sign：从断言抽「x<k 上为负 / x>k 上为正」型符号段（启发式）
-    segments: list[dict] = []
+    # mode=sign：只支持「单断点 + 两侧符号相反」这一可程序化验证的形态。
+    # 真值与前端分段必须用同一 tick 分区（P6 E1 B2/E3 E3-06）：
+    # 解析不出唯一断点 / 同时出现递增+递减 → 返回 None，不发全轴单段骗卡。
     positive = bool(re.search(r"为正|取正|大于零|递增", blob))
     negative = bool(re.search(r"为负|取负|小于零|递减", blob))
-    if not (positive or negative):
+    if not (positive ^ negative):
         return None
-    sign = "pos" if positive and not negative else "neg"
     m = _NUM_INEQ_RE.search(blob)
-    if m:
-        op, right, left, op2 = m.groups()
+    if not m:
+        return None
+    op, right, left, op2 = m.groups()
+    try:
         k = float(right if right is not None else left)
-        if (op or op2) in ("<", "≤"):
-            segments.append({"from": lo, "to": k, "sign": sign})
-            segments.append({"from": k, "to": hi, "sign": "neg" if sign == "pos" else "pos"})
-        else:
-            segments.append({"from": k, "to": hi, "sign": sign})
-            segments.append({"from": lo, "to": k, "sign": "neg" if sign == "pos" else "pos"})
+    except (TypeError, ValueError):
+        return None
+    sign = "pos" if positive else "neg"
+    other = "neg" if sign == "pos" else "pos"
+    sign_lo = min(k - 2, k)
+    sign_hi = max(k + 2, k)
+    ticks = [sign_lo, k, sign_hi]
+    if (op or op2) in ("<", "≤"):
+        segments = [
+            {"from": sign_lo, "to": k, "sign": sign},
+            {"from": k, "to": sign_hi, "sign": other},
+        ]
     else:
-        segments.append({"from": lo, "to": hi, "sign": sign})
+        segments = [
+            {"from": sign_lo, "to": k, "sign": other},
+            {"from": k, "to": sign_hi, "sign": sign},
+        ]
     prompt = "在数轴上标出每个区间内式子的符号（正/负）"
     if plan is not None and not _leak_check(prompt, plan, current_step):
         return None
     return {
         "mode": "sign",
-        "axis": {"min": lo, "max": hi, "points": ticks},
+        "axis": {"min": sign_lo, "max": sign_hi, "points": ticks},
         "prompt": prompt,
         "_segments": segments,
     }
@@ -1075,11 +1096,16 @@ def build_figure_probe_spec(
     prompt = str((step or {}).get("assertion") or "")[:60] or "在图上点出题目要求的关键点"
     if plan is not None and not _leak_check(prompt, plan, current_step):
         return None
+    # 泄题纪律：目标坐标放 _targets（下发层剥离）；渲染用 figure 去掉 points，
+    # 否则「点出交点」时交点已画在图上，退化成点可见点。
+    view_figure = copy.deepcopy(figure)
+    for part in figure_plan_parts(view_figure):
+        part.pop("points", None)
     return {
-        "figure": figure,
+        "figure": view_figure,
         "mode": "point",
         "prompt": prompt,
-        "targets": targets,
+        "_targets": targets,
     }
 
 

@@ -417,7 +417,9 @@ function onSocraticChoice(payload) {
     markChoiceUsed(chat.messages.value, payload.msgKey, payload.cardIndex)
   }
   chat.doSend(text, {
-    tutorAction: 'attempt',
+    // 卡片「跳过」是阶段推进动作，不是作答：独立 skip 动作避免在 solve 未就绪时
+    // 被当成步作答（真实会话：点「我读完了，直接开始」→「这道题已经走完了」）。
+    tutorAction: payload?.action === 'skip' ? 'skip' : 'attempt',
     tutorSessionId: payload?.sessionId || '',
     tutorStepNo: payload?.stepNo || null,
     skillKeys: ['socratic'],

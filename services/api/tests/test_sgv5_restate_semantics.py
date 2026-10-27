@@ -50,3 +50,21 @@ class TestRestateFlaw:
     def test_judge_still_detects_flaw_after_semantic_rewrite(self):
         verdict = ix_judge.judge_restate_check({"_flaw_index": 0}, {"bad_sentence": 0})
         assert verdict["verdict"] == "correct"
+
+
+import pytest
+
+
+@pytest.mark.asyncio
+async def test_known_prefix_is_not_duplicated():
+    async def chat(messages, **kwargs):
+        return '{"known":"已知函数 f(x)=x^3-3x","goal":"要求它的单调区间","first_move_guess":"先求导"}'
+
+    spec = await ix_materials.build_restate_spec(
+        chat, "求 f(x)=x^3-3x 的单调区间", None, plan={}, current_step=1, inject_flaw=False
+    )
+    assert spec is not None
+    assert spec["portrait"][0] == "已知：函数 f(x)=x^3-3x"
+    assert spec["portrait"][1] == "要求：它的单调区间"
+    assert spec["first_move"] == "先求导"
+    assert spec["flawed"] is False
