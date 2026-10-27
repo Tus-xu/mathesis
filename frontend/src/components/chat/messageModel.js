@@ -68,8 +68,12 @@ export function newAssistantMsg(clientMsgId) {
     interrupted: false,
     answerConfirm: false, // 防泄题「直接看答案」二次确认条
     confirmDismissed: false,
-    hintLevel: 0,
-    hintLevelName: '',
+    // V2（DESIGN §8.2）：socratic_step_choice 选项已用态（按 cards 下标置位，
+    // 点击后置灰 + 「已选」标记；历史回显由 markHistoryUsedChoices 还原）
+    usedChoices: [],
+    // sgv3（CHAIN-DESIGN §6.2）：socratic_interaction 交互卡已用态（提交后置灰；
+    // 历史回显由 markHistoryUsedChoices 还原，与 usedChoices 同纪律）
+    usedInteractions: [],
     thinking: '', // M2 重构：模型思考过程（socratic_solver 单路流式下发的 <think> 内容）
     feedback: '', // 'up' | 'down'
     feedbackReason: '',
@@ -116,10 +120,6 @@ export function applySseEvent(msg, event, data, fx = {}) {
       mergeCardInto(msg, d)
       const t = d.type || d.card_type || ''
       if (t === 'socratic_confirm_answer') msg.answerConfirm = true
-      if (t === 'socratic_hint') {
-        msg.hintLevel = d.level || 0
-        msg.hintLevelName = d.level_name || ''
-      }
       break
     }
     case 'graph':
@@ -220,8 +220,8 @@ export function fromHistory(item) {
     interrupted: !!(item.interrupted ?? meta.interrupted),
     answerConfirm: false,
     confirmDismissed: true, // 历史里的确认卡不再弹出
-    hintLevel: 0,
-    hintLevelName: '',
+    usedChoices: [], // V2：选项已用态（历史回显由 markHistoryUsedChoices 推断还原）
+    usedInteractions: [], // sgv3：交互卡已用态（历史回显由 markHistoryUsedChoices 推断还原）
     // M2：反馈/版本/附件/思考持久化字段（旧后端缺失时给默认，优雅降级）
     feedback: item.feedback || '',
     feedbackReason: item.feedbackReason || '',
@@ -239,13 +239,8 @@ export function fromHistory(item) {
     if (b.type === 'markdown') {
       msg.text += (msg.text ? '\n\n' : '') + (b.content || '')
     } else if (b.type === 'card') {
-      const card = b.data || {}
-      mergeCardInto(msg, card)
-      const t = card.type || card.card_type || ''
-      if (t === 'socratic_hint') {
-        msg.hintLevel = card.level || 0
-        msg.hintLevelName = card.level_name || ''
-      }
+      // socratic_hint 卡只进 msg.cards（渲染读卡内 level/scaffold_label），无消息级副作用
+      mergeCardInto(msg, b.data || {})
     } else if (b.type === 'graph') {
       msg.graph = b
     } else if (b.type === 'figure') {
@@ -365,5 +360,281 @@ export const CONV_GROUPS = [
   { key: 'earlier', label: '更早' },
 ]
 
-/** socratic 提示等级中文名（与后端 LEVEL_NAMES_ZH 对齐） */
+/** socratic 提示等级中文名（与后端 LEVEL_NAMES_ZH 对齐；旧 1-3 级卡兼容显示） */
 export const HINT_LEVEL_ZH = { 1: '知识点回顾', 2: '思路方向', 3: '兜底操作' }
+
+/**
+ * sgv2（DESIGN §6.2/§8.2）：五档脚手架中文名。
+ * 与后端 policy.SCAFFOLD_LABELS（英文 key）/SCAFFOLD_LABELS_ZH（policy.py:35-48）对齐：
+ * 后端下发 scaffold_label 为英文 key、scaffold_level 为 0-4 档位，两种都映射。
+ */
+export const SCAFFOLD_LEVEL_ZH = {
+  0: '开放追问',
+  1: '窄追问',
+  2: '补全',
+  3: '工作示例',
+  4: '揭示该步',
+}
+export const SCAFFOLD_LABEL_ZH = {
+  probe: '开放追问',
+  focused_scaffold: '窄追问',
+  completion: '补全',
+  worked_example: '工作示例',
+  give_step: '揭示该步',
+}
+
+/** sgv2：教学阶段中文名（与后端 policy phase 常量对齐；S1 为隐式诊断无独立值） */
+export const PHASE_ZH = {
+  opening: '诊断中',
+  guiding: '引导中',
+  detour: '补课中',
+  converging: '收尾',
+  wrapped: '已完成',
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §2.1/§6.1）：plan.stage 子阶段中文名（phase 值不动，stage 缺省 ""
+ * = 现状主循环）。reading/planning 是 opening 的教学子过程，reflecting 是
+ * guiding→converging 的插入段，transfer 是完成卡 opt-in 出口。
+ */
+export const STAGE_ZH = {
+  reading: '读题理解',
+  planning: '拆解思路',
+  // guiding 主循环 stage 缺省 ""（无子阶段）；信封样例 §6.1 亦直引 "guiding" 作语境值
+  guiding: '引导推导',
+  reflecting: '复盘反思',
+  transfer: '迁移出题',
+}
+
+/** sgv3（CHAIN-DESIGN §5 形式总表）：九种免打字交互形式中文名（信封壳徽标/摘要前缀）
+ *  sgv4（DESIGN §4.1 形式目录 16 种）：扩 5 新形式（判断/标注/构造低输入成本认知动作） */
+export const FORM_ZH = {
+  annotate: '圈点标注',
+  triage: '条件分拣',
+  restate_check: '复述挑错',
+  sequence: '思路排序',
+  route_commit: '押注路线',
+  assemble: '表达式拼装',
+  cloze: '填空补全',
+  errorhunt: '找错批注',
+  selfex: '自我解释',
+  choice: '思路选择',
+  free_text: '自由作答',
+  // sgv4 新形式（R-二元必二元 / R-区间不打字 / R-图象对象优先 / T18 last_resort）
+  binary: '二元判断',
+  numline: '数轴标注',
+  figure_probe: '图上探点',
+  figure_slider: '滑块试探',
+  expr_input: '式子输入',
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §6.2）：交互作答文本化摘要纯函数——同一份产物两个用途：
+ * ① 用户气泡展示文本（message 字段，历史回显友好）；
+ * ② 后端 LLM 判答兜底输入（sympy 解析失败/未知形式时按 message 走 _judge）。
+ * 各形式摘要保持「前缀 + 关键作答内容」短句，绝不包含答案判分信息。
+ */
+export function summarizeInteraction(form, spec, payload) {
+  const p = payload && typeof payload === 'object' ? payload : {}
+  const s = spec && typeof spec === 'object' ? spec : {}
+  switch (form) {
+    case 'annotate': {
+      if (Array.isArray(p.picked_regions)) return `[圈点] 标了 ${p.picked_regions.length} 个关键对象`
+      if (Array.isArray(p.lasso)) return `[圈点] 在图上圈了 ${p.lasso.length} 处条件`
+      const n = Array.isArray(p.selected_tokens) ? p.selected_tokens.length : 0
+      return `[圈点] 划了 ${n} 处条件`
+    }
+    case 'triage': {
+      const a = p.assignment || {}
+      const bins = Array.isArray(s.bins) && s.bins.length ? s.bins : ['已知', '要求', '无关']
+      const parts = bins.map((b) => `${b}${Object.values(a).filter((v) => v === b).length}`).join(' · ')
+      return `[分拣] ${parts}`
+    }
+    case 'restate_check':
+      return p.all_correct ? '[挑错] AI 复述全部正确' : `[挑错] 第 ${(Number(p.bad_sentence) || 0) + 1} 句读错了`
+    case 'sequence': {
+      const cards = Array.isArray(s.cards) ? s.cards : []
+      const texts = (Array.isArray(p.order) ? p.order : [])
+        .map((id) => cards.find((c) => String(c?.id) === String(id))?.text || '')
+        .filter(Boolean)
+      return texts.length ? `[排序] ${texts.join(' → ')}` : '[排序] 已提交排序'
+    }
+    case 'route_commit': {
+      const routes = Array.isArray(s.routes) ? s.routes : []
+      const rt = routes.find((r) => String(r?.id) === String(p.wager))
+      const reasons = Array.isArray(s.reason_options) ? s.reason_options : []
+      const why = p.reason != null && reasons[Number(p.reason)] ? `（理由：${reasons[Number(p.reason)].text}）` : ''
+      return `[押注] 押「${rt?.text || p.wager}」${why}`
+    }
+    case 'assemble': {
+      const slot = p.s1 || p[Object.keys(p)[0]] || {}
+      const toks = Array.isArray(slot.tokens) ? slot.tokens.join(' ') : String(slot.latex || '')
+      return toks ? `[拼装] ${toks}` : '[拼装] 已提交'
+    }
+    case 'cloze': {
+      const entries = Object.entries(p.blanks || {})
+      return entries.length ? `[填空] ${entries.map(([, v]) => v).join(' · ')}` : '[填空] 已提交'
+    }
+    case 'errorhunt': {
+      const lines = Array.isArray(s.lines) ? s.lines : []
+      const ln = lines.findIndex((l) => String(l?.id) === String(p.bad_line)) + 1
+      const causes = Array.isArray(s.cause_options) ? s.cause_options : []
+      const cause = p.cause_choice != null && causes[Number(p.cause_choice)] ? `（${causes[Number(p.cause_choice)].text}）` : ''
+      return ln > 0 ? `[找错] 第 ${ln} 行开始错${cause}` : '[找错] 已提交'
+    }
+    case 'selfex': {
+      const opts = Array.isArray(s.options) ? s.options : []
+      const o = p.chosen != null ? opts[Number(p.chosen)] : null
+      const evi = Array.isArray(s.evidence_options) ? s.evidence_options : []
+      const e = p.evidence != null && evi[Number(p.evidence)] ? `（依据：${evi[Number(p.evidence)].text}）` : ''
+      return o ? `[自我解释] 「${o.text}」${e}` : '[自我解释] 已提交'
+    }
+    /* ===== sgv4 五新形式（DESIGN §4.1）===== */
+    case 'binary': {
+      const opts = Array.isArray(s.options) ? s.options : []
+      const o = opts.find((op) => String(op?.id) === String(p.choice))
+      return o ? `[判断] 「${o.label || o.id}」` : '[判断] 已提交'
+    }
+    case 'numline': {
+      if (Array.isArray(p.segments)) {
+        const zh = { pos: '正', neg: '负', zero: '零' }
+        const parts = p.segments.map((seg) => `(${seg?.from ?? '?'}，${seg?.to ?? '?'})${zh[seg?.sign] || seg?.sign || '?'}`)
+        return parts.length ? `[数轴] ${parts.join(' · ')}` : '[数轴] 已提交'
+      }
+      if (Array.isArray(p.drops)) {
+        const parts = p.drops.map((d) => `${d?.id ?? '点'}=${d?.x ?? '?'}`)
+        return parts.length ? `[数轴] ${parts.join(' · ')}` : '[数轴] 已提交'
+      }
+      return '[数轴] 已提交'
+    }
+    case 'figure_probe': {
+      const n = Array.isArray(p.picked) ? p.picked.length : 0
+      const pts = (Array.isArray(p.picked) ? p.picked : [])
+        .slice(0, 3)
+        .map((pt) => `(${pt?.x ?? '?'}, ${pt?.y ?? '?'})`)
+        .join(' ')
+      return n ? `[探点] ${pts}${n > 3 ? ` 等 ${n} 处` : ''}` : '[探点] 已提交'
+    }
+    case 'figure_slider': {
+      const trials = Number(p.trials) || 0
+      const vals = p.values && typeof p.values === 'object'
+        ? Object.entries(p.values).map(([k, v]) => `${k}=${v}`).join(' · ')
+        : ''
+      return `[滑块] ${vals || '已提交'}${trials ? `（试探 ${trials} 次）` : ''}`
+    }
+    case 'expr_input': {
+      const latex = String(p.latex || '').trim()
+      return latex ? `[式子] ${latex}` : '[式子] 已提交'
+    }
+    default:
+      return `[${FORM_ZH[form] || form || '作答'}] 已提交`
+  }
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §10-W6）：回放卡误因素中文名——与后端单一映射源
+ * prompts.MISCONCEPTION_NAMES_ZH（prompts.py:649-655）逐键对齐（前端不自建新词）；
+ * build_replay_data 下发的 misconceptions 是英文 key 集合，未命中键回退原文。
+ */
+export const REPLAY_MISCONCEPTION_ZH = {
+  concept: '概念不清',
+  formula: '公式用错',
+  calculation: '计算错误',
+  logic: '推理逻辑错误',
+  reading: '审题错误',
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §7.3）：四档支持强度人设化名（T0 最强支持 → T3 自主）。
+ * 与 MessageBubble 换挡卡 tierZh 同口径，抽出共享受回放卡 tier_path 复用
+ * （「学生看见自己赢得的自主权」在回放轨迹里同样成立）。
+ */
+export const TIER_NAME_ZH = { 0: '陪拆', 1: '搭手架', 2: '递工具', 3: '当裁判' }
+
+/** sgv2：掌握度四态中文名（后端 _progress_card.mastery_state 口径，§5.2 掌握档） */
+export const MASTERY_STATE_ZH = {
+  unlearned: '未学',
+  weak: '薄弱',
+  improving: '巩固',
+  mastered: '已掌握',
+}
+
+/**
+ * sgv2（DESIGN §8.2）：历史回显还原选项卡「已用」态。
+ * 点击选项即以选项原文作为 attempt 发送（onSocraticChoice 契约不变），
+ * 因此「该 AI 消息之后的第一条用户消息 rawText 与某选项一致」可确定性判定
+ * 该消息里的选项卡已被使用 → usedChoices[cardIndex]=true。幂等，可重复执行。
+ * 检验题作答/普通输入与选项原文不一致时不误标。
+ *
+ * sgv3（CHAIN-DESIGN §6.2）扩展：socratic_interaction 交互卡已用态同函数还原——
+ * 交互作答（提交/打字回退/跳过）都会产生紧随的用户消息，故「该 AI 消息之后存在
+ * 用户消息」即判定该消息内全部交互卡已回应 → usedInteractions[cardIndex]=true
+ * （与选项卡「点选即发送后置灰」同语义；历史交互卡不可再作答）。
+ */
+export function markHistoryUsedChoices(messages) {
+  if (!Array.isArray(messages)) return
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (!m || m.role !== 'assistant') continue
+    const cards = Array.isArray(m.cards) ? m.cards : []
+    let hasChoice = false
+    let hasInteraction = false
+    for (const c of cards) {
+      const t = c?.type || c?.card_type || ''
+      if (t === 'socratic_step_choice') hasChoice = true
+      if (t === 'socratic_interaction') hasInteraction = true
+    }
+    if (!hasChoice && !hasInteraction) continue
+    // 该消息之后第一条用户消息（点击选项/交互提交 = 紧随其后的作答）
+    let nextUser = null
+    for (let j = i + 1; j < messages.length; j++) {
+      if (messages[j]?.role === 'user') {
+        nextUser = messages[j]
+        break
+      }
+    }
+    if (!nextUser) continue
+    const used = new Array(cards.length).fill(false)
+    const usedIx = new Array(cards.length).fill(false)
+    let marked = false
+    cards.forEach((c, ci) => {
+      const t = c?.type || c?.card_type || ''
+      if (t === 'socratic_step_choice') {
+        const opts = Array.isArray(c.options) ? c.options : []
+        const sent = String(nextUser.rawText || nextUser.text || '').trim()
+        if (sent && opts.some((o) => String(o || '').trim() === sent)) { used[ci] = true; marked = true }
+      }
+      if (t === 'socratic_interaction') { usedIx[ci] = true; marked = true }
+    })
+    if (hasChoice) m.usedChoices = used
+    if (hasInteraction) m.usedInteractions = usedIx
+  }
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §6.2）：置位交互卡「已用」态——DialogView.onInteractionSubmit
+ * 与 DualView.onAskInteractionSubmit 共用的模型层契约（与 markChoiceUsed 同纪律：
+ * 单一事实源，防双视图实现漂移）。提交后在「真实发送」（流式守卫通过）时调用。
+ * 幂等；消息不存在/参数非法时静默。
+ */
+export function markInteractionUsed(messages, msgKey, cardIndex) {
+  if (!Array.isArray(messages) || !Number.isInteger(cardIndex) || cardIndex < 0) return
+  const target = messages.find((m) => m && m.key === msgKey)
+  if (!target) return
+  if (!Array.isArray(target.usedInteractions)) target.usedInteractions = []
+  target.usedInteractions[cardIndex] = true
+}
+
+/**
+ * sgv2（DESIGN §8.2）：置位选项卡「已用」态——DialogView.onSocraticChoice 与
+ * DualView.onAskSocraticChoice 共用的模型层契约（单一事实源，防两视图实现漂移）。
+ * 点击选项后由视图在「真实发送」（流式守卫通过）时调用：流式中点击被拒不置灰，
+ * 不留「已选未发送」假状态。幂等；消息不存在/参数非法时静默（分支截断等场景）。
+ */
+export function markChoiceUsed(messages, msgKey, cardIndex) {
+  if (!Array.isArray(messages) || !Number.isInteger(cardIndex) || cardIndex < 0) return
+  const target = messages.find((m) => m && m.key === msgKey)
+  if (!target) return
+  if (!Array.isArray(target.usedChoices)) target.usedChoices = []
+  target.usedChoices[cardIndex] = true
+}

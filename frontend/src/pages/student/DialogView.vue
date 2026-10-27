@@ -7,7 +7,11 @@
           <div class="ttl" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ activeTitle }}</div>
           <div style="font-size:11.5px;color:var(--ink3);margin-top:2px;">学习对话 · 基于当前上下文与学情回应</div>
         </div>
-        <span class="step">{{ stepBadge }}</span>
+        <!-- sgv2（DESIGN §8.1）：步徽标升级——第 N/M 步 · 阶段 · 提示档 · 知识点 chips -->
+        <div class="dialog-badges">
+          <span class="step">{{ stepBadge }}</span>
+          <span v-if="stepBadgeKp" class="step kp-chip" :title="`本步知识点：${stepBadgeKp}`">{{ stepBadgeKp }}</span>
+        </div>
       </div>
 
       <div class="dialog-messages" ref="listRef" @scroll="onListScroll">
@@ -41,6 +45,8 @@
             @think-more="onThinkMore"
             @action="onActionClick"
             @complete-action="onCompleteAction"
+            @interaction-submit="onInteractionSubmit"
+            @need-problem="onNeedProblem"
           />
 
         </template>
@@ -129,7 +135,7 @@ import { useChat } from '@/composables/useChat'
 import { useLearningSnapshot } from '@/composables/useLearningSnapshot'
 import { studentApi } from '@/api'
 import { useConfirm } from '@/composables/useConfirm'
-import { uuid } from '@/components/chat/messageModel'
+import { PHASE_ZH, SCAFFOLD_LABEL_ZH, SCAFFOLD_LEVEL_ZH, markChoiceUsed, markInteractionUsed, uuid } from '@/components/chat/messageModel'
 import { openImmersive } from '@/composables/useImmersive'
 
 const route = useRoute()
@@ -238,25 +244,51 @@ const activeTitle = computed(
   () => conv.items.find((c) => c.id === conv.activeId)?.title || '新对话'
 )
 
-/** 顶部步骤徽标：以后端 socratic 进度卡为唯一事实源（此前按消息数估算，会误导进度） */
+/** 顶部步骤徽标：以后端 socratic 进度卡为唯一事实源（此前按消息数估算，会误导进度）。
+ * sgv2（DESIGN §8.1）升级：第 N/M 步 · 阶段（诊断中/引导中/补课中/收尾）· 提示档，
+ * 知识点 chips 由 stepBadgeKp 单独渲染；旧 progress 卡缺 phase/scaffold 字段时逐项隐藏。 */
 const stepBadge = computed(() => {
   const msgs = chat.messages.value
   for (let i = msgs.length - 1; i >= 0; i--) {
     const cards = msgs[i]?.cards || []
     for (let j = cards.length - 1; j >= 0; j--) {
       const c = cards[j]
-      if (c?.card_type === 'socratic_progress' && c.steps_count) {
-        return `第 ${c.current_step} 步 / 共 ${c.steps_count} 步`
+      const t = c?.card_type || c?.type || ''
+      if (t === 'socratic_progress' && (c.steps_count || c.current_step)) {
+        const parts = [`第 ${c.current_step} 步 / 共 ${c.steps_count} 步`]
+        if (PHASE_ZH[c.phase]) parts.push(PHASE_ZH[c.phase])
+        const scaffold =
+          (c.scaffold_level ?? null) !== null
+            ? SCAFFOLD_LEVEL_ZH[Number(c.scaffold_level)]
+            : SCAFFOLD_LABEL_ZH[c.scaffold_label]
+        if (scaffold) parts.push(`提示档 ${scaffold}`)
+        return parts.join(' · ')
       }
-      if (c?.card_type === 'socratic_complete') return '已完成 ✓'
-      if (c?.card_type === 'socratic_start' && c.steps_count) {
-        return `第 1 步 / 共 ${c.steps_count} 步`
+      if (t === 'socratic_complete') return '已完成 ✓'
+      if (t === 'socratic_start' && c.steps_count) {
+        const parts = [`第 1 步 / 共 ${c.steps_count} 步`]
+        if (PHASE_ZH[c.phase]) parts.push(PHASE_ZH[c.phase])
+        return parts.join(' · ')
       }
     }
   }
   if (chat.streaming.value) return '引导中…'
   if (!msgs.length) return '新对话'
   return '对话中'
+})
+
+/** 顶部知识点 chip：与步徽标同源（progress/start 卡的 kp_name，缺省不渲染） */
+const stepBadgeKp = computed(() => {
+  const msgs = chat.messages.value
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const cards = msgs[i]?.cards || []
+    for (let j = cards.length - 1; j >= 0; j--) {
+      const c = cards[j]
+      const t = c?.card_type || c?.type || ''
+      if ((t === 'socratic_progress' || t === 'socratic_start') && c.kp_name) return c.kp_name
+    }
+  }
+  return ''
 })
 
 /** 建议卡：首轮发送后收起为 slim 条 */
@@ -373,10 +405,17 @@ function sendText(text) {
   chat.doSend(text, {})
 }
 
-/** 引导选项卡：带上原会话/步骤，避免把选项当成一道新题。 */
+/** 引导选项卡：带上原会话/步骤，避免把选项当成一道新题。
+ * sgv2（DESIGN §8.2）：透传 cardIndex 供已用态——在真实发送（流式守卫通过）时置位
+ * msg.usedChoices[cardIndex]（模型层契约 markChoiceUsed，与 DualView 同源），
+ * 流式中点击被拒不置灰，不留「已选未发送」假状态；
+ * 检验题作答（stepNo=null）与历史步重放卡同走本路径。 */
 function onSocraticChoice(payload) {
   const text = typeof payload === 'string' ? payload : payload?.text
   if (!text || chat.streaming.value) return
+  if (payload && typeof payload === 'object' && Number.isInteger(payload.cardIndex)) {
+    markChoiceUsed(chat.messages.value, payload.msgKey, payload.cardIndex)
+  }
   chat.doSend(text, {
     tutorAction: 'attempt',
     tutorSessionId: payload?.sessionId || '',
@@ -397,6 +436,53 @@ function onSuggest(s) {
   const ask = (typeof s === 'object' && s?.ask) || text
   if (key) chat.doSend(ask, { displayText: text, skillKeys: [SKILL_ID_BY_KEY[key]].filter(Boolean) })
   else chat.doSend(ask, { displayText: text })
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §6.2 上行）：免打字交互卡提交——与 onSocraticChoice 并列纪律，
+ * 真实发送（流式守卫通过）时置位 msg.usedInteractions[cardIndex]（markInteractionUsed
+ * 模型层单一事实源，与 DualView.onAskInteractionSubmit 同源）。
+ * 发送契约：summary 文本化摘要作 message（历史回显 + LLM 判答兜底双用途），
+ * tutor_action:"interact" + tutor_interaction{interaction_id, form, payload, spent_ms}。
+ */
+function onInteractionSubmit(payload) {
+  if (!payload?.summary || chat.streaming.value) return
+  markInteractionUsed(chat.messages.value, payload.msgKey, payload.cardIndex)
+  chat.doSend(payload.summary, {
+    tutorAction: 'interact',
+    tutorSessionId: payload.sessionId || '',
+    tutorStepNo: payload.stepNo || null,
+    tutorInteraction: {
+      interactionId: payload.interactionId || '',
+      form: payload.form || '',
+      payload: payload.payload || {},
+      spentMs: payload.spentMs || 0,
+      editCount: payload.editCount || 0, // sgv4 §3.5/R5：改选/编辑次数（脆弱掌握判据）
+    },
+    skillKeys: ['socratic'],
+  })
+}
+
+/**
+ * sgv3（CHAIN-DESIGN §9.1/§9.3）门禁卡四入口：前端不做拦截判定只改入口语义
+ * （避免双端规则漂移，门禁放后端单点闸）。upload=拍照识题、type=聚焦输入框、
+ * pick=题库按薄弱点选题（练习中心）、quiz=先让 smart_quiz 出题（题干就位后门禁自然放行）。
+ */
+function onNeedProblem(action) {
+  const kind = String(action || '')
+  if (kind === 'upload' || kind === 'trigger_upload') {
+    document.querySelector('button[title="拍照识题"]')?.click()
+  } else if (kind === 'type' || kind === 'focus_input') {
+    inputRef.value?.focus()
+  } else if (kind === 'pick' || kind === 'open_kp_picker') {
+    router.push('/practice')
+  } else if (kind === 'quiz' || kind === 'route_quiz') {
+    if (chat.streaming.value) return
+    chat.doSend('给我出一道适合我当前水平的高中数学题（先出题），出完我再用引导式一步步解它。', {
+      displayText: '🎲 让 AI 出一道，再带我一步步解',
+      skillKeys: ['quiz_gen'],
+    })
+  }
 }
 
 /* ===== AI 管家：功能直达 action（路由映射到 v4 页面） ===== */
@@ -458,10 +544,44 @@ function onVersionSwitch(msg, targetId) {
 }
 
 /* ===== 引导式解题 ===== */
-// 引导选项条：取最后一条带选项的 AI 消息（选项统一在底部显示）
+// sgv2（DESIGN §6.1/§3.5）：detour_skip / resume（补课卡两按钮）与
+// stuck（「我没思路」显式求助强信号——sgv4 F13：改走 tutor_action:"help" 结构化信号，
+// 不再以文本 attempt 模式发送）；
+// sgv4（DESIGN §3.4b/§5.3/F8）：确认/引导按钮卡族动作映射——exit_confirm/keep_trying
+// （出口确认，确认词「好」命中既有 EXIT_CONFIRM_RE 正则路径，正则兼容保留）、
+// demo_confirm/demo_retry（示范确认卡 Z4，限次拒绝由后端 demo_deferrals 计数）、
+// nudge_resume（对话回合收尾 Z2/Z3/Z5：本地聚焦未答交互卡，不发请求）、
+// nudge_hint（既有 hint 通道）、new_problem（换道题，judge 判定）、
+// concept_continue（L2 概念卡唯一出口 → 检验/练习交互）。
+// 选项卡在消息内渲染、点选即作为 attempt 发送（V2 单发纪律：每步最多一次，见 MessageBubble）
 function onTutorAction(action) {
-  if (action === 'hint') chat.doSend('来点提示', { tutorAction: 'hint' })
+  if (action === 'hint' || action === 'nudge_hint') chat.doSend('来点提示', { tutorAction: 'hint' })
   else if (action === 'answer') chat.doSend('直接看答案', { tutorAction: 'answer' })
+  else if (action === 'detour_skip') chat.doSend('跳过补课，看这步怎么做', { tutorAction: 'detour_skip' })
+  else if (action === 'resume') chat.doSend('回到原题', { tutorAction: 'resume' })
+  else if (action === 'stuck') chat.doSend('我没思路', { tutorAction: 'help', skillKeys: ['socratic'] })
+  // sgv4 出口确认（EXIT_CONFIRM_RE 兼容）：确认词「好」原文发送，正则文本路径消费
+  else if (action === 'exit_confirm') chat.doSend('好', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  else if (action === 'keep_trying') chat.doSend('我再试试', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  // sgv4 示范确认卡（Z4）：新 tutor_action 值（agent_router 白名单同步为后端 B6 契约）
+  else if (action === 'demo_confirm') chat.doSend('好，做给我看', { tutorAction: 'demo_confirm', skillKeys: ['socratic'] })
+  else if (action === 'demo_retry') chat.doSend('我再试试', { tutorAction: 'demo_retry', skillKeys: ['socratic'] })
+  // sgv4 对话回合收尾卡（Z3）：换道题走 judge 的 new_problem 判定
+  else if (action === 'new_problem') chat.doSend('我想换一道题', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  // sgv4 L2 概念卡 continue（T12→T13）：新 tutor_action 值（讲完必检验，无旁路）
+  else if (action === 'concept_continue') chat.doSend('我看懂了，继续', { tutorAction: 'concept_continue', skillKeys: ['socratic'] })
+  // sgv4 nudge_resume（Z2/Z5）：本地聚焦最近一张未答交互卡（不发请求、不占轮次）
+  else if (action === 'nudge_resume') focusPendingInteraction()
+}
+
+/** sgv4 nudge_resume：滚动到最近一张未作答的 socratic_interaction 卡并短暂高亮 */
+function focusPendingInteraction() {
+  const cards = document.querySelectorAll('.soc-ix:not(.used)')
+  const target = cards[cards.length - 1]
+  if (!target) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.classList.add('si-focus-flash')
+  setTimeout(() => target.classList.remove('si-focus-flash'), 1600)
 }
 function onAnswerConfirm(msg) {
   msg.confirmDismissed = true
@@ -585,6 +705,15 @@ function onCompleteAction({ type } = {}) {
     router.push('/errors')
   } else if (type === 'mastery') {
     router.push('/report')
+  } else if (type === 'quiz_ai') {
+    // sgv3（CHAIN-DESIGN §2.1/§10-W7）transfer opt-in 出口：完成卡第五出口「出一道考考 AI」。
+    // 发文本进 socratic_solver，后端临时复活会话进 transfer 交互（与历史回点复活同款机制）；
+    // 四出口现状全部 KEEP（举一反三/错题本/学情/结束），transfer 是纯增量
+    if (chat.streaming.value) return
+    chat.doSend('这道题我学会了——现在换我出一道考考你：请引导我改一个条件把它变成新题，然后你来解，我来当老师批改你。', {
+      displayText: '🎭 出一道考考 AI',
+      skillKeys: ['socratic'],
+    })
   } else if (type === 'finish') {
     toast.success('今天辛苦了，明天继续加油 💪')
   }
@@ -638,9 +767,11 @@ onMounted(async () => {
       skillKeys: ['socratic'],
     })
   } else if (kp && !chat.messages.value.length && !chat.streaming.value) {
-    chat.doSend(`请围绕知识点「${kp}」出一道适合我当前水平的题，并用引导式方式带我解出它。`, {
-      displayText: `💡 围绕「${kp}」带你练一道`,
-      skillKeys: ['socratic'],
+    // sgv3（CHAIN-DESIGN §9.3）kp 深链两步化：先出题（smart_quiz），题干就位后门禁自然
+    // 放行引导（题卡带「带我一步步解」入口回流 socratic）——不再把出题意图发给解题技能
+    chat.doSend(`请围绕知识点「${kp}」出一道适合我当前水平的典型题（先出题，附解析）。`, {
+      displayText: `🎲 围绕「${kp}」先出一道题`,
+      skillKeys: ['quiz_gen'],
     })
   }
 
@@ -696,6 +827,12 @@ watch(
 
 <style scoped>
 .dialog-page { height: calc(100vh - 52px); }
+/* sgv2：顶部步徽标 + 知识点 chip（.step 基础样式在 v4.css 全局） */
+.dialog-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.dialog-badges .kp-chip {
+  background: #f5f3ff; color: #6d28d9; max-width: 180px;
+  overflow: hidden; text-overflow: ellipsis; font-weight: 600;
+}
 .dialog-page { padding: 0; }
 .dialog-page .dialog-main {
   height: 100%; max-width: none; margin: 0; background: transparent;
@@ -756,6 +893,15 @@ watch(
 .hr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gradient-brand); flex: 0 0 auto; }
 .hr-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .hr-go { color: var(--primary); font-size: 12.5px; font-weight: 600; flex: 0 0 auto; }
+
+/* sgv4 nudge_resume：聚焦未答交互卡的短暂高亮（子组件内部元素需 :deep 穿透） */
+.dialog-messages :deep(.si-focus-flash) {
+  animation: sgv4-focus-flash 1.6s ease;
+}
+@keyframes sgv4-focus-flash {
+  0%, 100% { box-shadow: none; }
+  25%, 65% { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.4); }
+}
 
 @media (max-width: 1100px) {
   .home-welcome { max-width: 760px; }

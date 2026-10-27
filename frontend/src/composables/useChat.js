@@ -21,7 +21,7 @@ import { streamChat } from '@/api/sse'
 import { useToastStore } from '@/stores/toast'
 import { useConfirm } from '@/composables/useConfirm'
 import {
-  applySseEvent, fromHistory, newAssistantMsg, newUserMsg, uuid,
+  applySseEvent, fromHistory, markHistoryUsedChoices, newAssistantMsg, newUserMsg, uuid,
 } from '@/components/chat/messageModel'
 
 const CONV_PAGE = 30
@@ -152,6 +152,7 @@ export function useChat({
     try {
       const d = await agentApi.conversationMessages(activeConvId.value, { limit: BRANCH_REFRESH_LIMIT })
       const items = (d?.items || []).slice().reverse().map(fromHistory)
+      markHistoryUsedChoices(items)
       if (items.length) {
         messages.value = items
         historyHasMore.value = !!d?.hasMore
@@ -217,7 +218,9 @@ export function useChat({
     try {
       const d = await agentApi.conversationMessages(id, { limit: MSG_PAGE })
       if (seqNo !== loadSeq) return // 已切走，丢弃过期响应
-      messages.value = (d?.items || []).slice().reverse().map(fromHistory)
+      const items = (d?.items || []).slice().reverse().map(fromHistory)
+      markHistoryUsedChoices(items) // V2：历史回显还原选项卡已用态（DESIGN §8.2）
+      messages.value = items
       historyHasMore.value = !!d?.hasMore
     } catch (e) {
       if (seqNo === loadSeq) toast.error(e?.message || '历史消息加载失败')
@@ -243,7 +246,9 @@ export function useChat({
         historyHasMore.value = false // 旧后端忽略 before → 同页去重为空即止
         return 0
       }
-      messages.value = [...fresh, ...messages.value]
+      const merged = [...fresh, ...messages.value]
+      markHistoryUsedChoices(merged) // V2：含新页后重推已用态（最后一页选项的点击可能在旧页用户消息里）
+      messages.value = merged
       historyHasMore.value = typeof d?.hasMore === 'boolean' ? d.hasMore : items.length >= MSG_PAGE
       return fresh.length
     } catch (e) {
@@ -328,6 +333,7 @@ export function useChat({
     tutorAction = '',
     tutorSessionId = '',
     tutorStepNo = null,
+    tutorInteraction = null,
     questionText = '',
     kbDocIds = [],
     replaceKey = '',
@@ -370,6 +376,22 @@ export function useChat({
         ...(tutorAction ? { tutor_action: tutorAction } : {}),
         ...(tutorSessionId ? { tutor_session_id: tutorSessionId } : {}),
         ...(tutorStepNo ? { tutor_step_no: tutorStepNo } : {}),
+        // sgv3（CHAIN-DESIGN §6.2 上行）：免打字交互结构化作答随 context 透传——
+        // {interaction_id, form, payload, spent_ms}，与 tutor_action:"interact" 配套，
+        // 后端 ix_judge 按 interaction_id 取回 spec 确定性判定（与 tutor_* 字段同构单点）
+        // sgv4（DESIGN §3.5/R5 数据飞轮）：补 edit_count——子组件改选/编辑次数合计，
+        // 与 spent_ms 共同构成脆弱掌握判据（旧组件不报 → 缺省 0，向后兼容）
+        ...(tutorInteraction && typeof tutorInteraction === 'object'
+          ? {
+              tutor_interaction: {
+                interaction_id: tutorInteraction.interactionId || tutorInteraction.interaction_id || '',
+                form: tutorInteraction.form || '',
+                payload: tutorInteraction.payload || {},
+                spent_ms: Number(tutorInteraction.spentMs) || 0,
+                edit_count: Number(tutorInteraction.editCount ?? tutorInteraction.edit_count) || 0,
+              },
+            }
+          : {}),
         ...(questionText ? { question_text: questionText } : {}),
         ...(kbDocIds.length ? { kb_doc_ids: kbDocIds } : {}),
         ...(skillIds.length ? { skills: skillIds } : {}),

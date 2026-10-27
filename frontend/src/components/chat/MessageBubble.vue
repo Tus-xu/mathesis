@@ -97,32 +97,128 @@
             @chain-action="$emit('quizChainAction', $event, c)"
           />
           <div v-else-if="cardType(c) === 'socratic_hint'" class="soc-tag">
-            💡 提示 · 第 {{ c.level }} 级{{ hintLevelZh(c) ? `（${hintLevelZh(c)}）` : '' }}
+            💡 提示 · {{ hintLabel(c) }}
           </div>
+          <!-- sgv3（CHAIN-DESIGN §3.1③）：reading 开场 start 卡省略 steps_count（求解并行，
+               步数未定）——缺省不显示「共 ? 步」，字段全防御渲染 -->
           <div v-else-if="cardType(c) === 'socratic_start'" class="soc-tag">
-            🧭 引导式解题 · 共 {{ c.steps_count || '?' }} 步{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
+            🧭 引导式解题{{ c.steps_count ? ` · 共 ${c.steps_count} 步` : ' · 先读题理解' }}{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
           </div>
-          <!-- 引导式解题「每步思路选项」：点选即作为学生回答发送，走既有判答链路 -->
-          <div v-else-if="cardType(c) === 'socratic_step_choice'" class="soc-choices">
-            <div class="soc-choices-title">这一步可以从哪儿入手？点一个继续 👇</div>
+          <!-- sgv2 进度卡（DESIGN §6.2：由不渲染改为渲染为紧凑进度条；旧历史消息缺字段时隐藏） -->
+          <div v-else-if="cardType(c) === 'socratic_progress' && hasProgressData(c)" class="soc-progress">
+            <div class="sp-top">
+              <span class="sp-step">第 {{ c.current_step }}/{{ c.steps_count }} 步</span>
+              <span v-if="phaseZh(c.phase)" class="sp-chip sp-phase">{{ phaseZh(c.phase) }}</span>
+              <span v-if="scaffoldZh(c)" class="sp-chip sp-scaffold">提示档 · {{ scaffoldZh(c) }}</span>
+              <span v-if="c.kp_name" class="sp-chip sp-kp">{{ c.kp_name }}</span>
+              <span v-if="masteryZh(c.mastery_state)" class="sp-chip sp-mastery">{{ masteryZh(c.mastery_state) }}</span>
+              <span v-if="Number(c.rounds_limit) > 0" class="sp-rounds">本轮 {{ Number(c.rounds_used) || 0 }}/{{ c.rounds_limit }}</span>
+            </div>
+            <div class="sp-track"><div class="sp-fill" :class="verdictCls(c.verdict)" :style="{ width: progressPct(c) }"></div></div>
+          </div>
+          <!-- sgv2 错因分析卡：错在哪 + 原话依据 + 追问（misconception_zh 后端下发） -->
+          <SocraticErrorAnalysisCard v-else-if="cardType(c) === 'socratic_error_analysis'" :card="c" />
+          <!-- 引导式解题「每步思路选项」：点选即作为学生回答发送，走既有判答链路；
+               V2 单发纪律 + 已用态（点击置灰，历史回显由 markHistoryUsedChoices 还原） -->
+          <div
+            v-else-if="cardType(c) === 'socratic_step_choice'"
+            class="soc-choices"
+            :class="{ used: isChoiceUsed(ci) }"
+            :data-soc-choice-step="String(c.step_no || c.step || '')"
+          >
+            <div class="soc-choices-title">{{ choiceLead(c, ci) }}</div>
             <button
               v-for="(o, oi) in (c.options || [])"
               :key="oi"
               class="soc-choice"
-              @click="$emit('socraticChoice', {
-                text: o,
-                sessionId: c.session_id || c.sessionId || '',
-                stepNo: Number(c.step_no || c.stepNo || 0) || null,
-              })"
+              :disabled="isChoiceUsed(ci)"
+              @click="onChoiceClick(ci, o, c)"
             >
               <span class="soc-choice-key">{{ 'ABCD'[oi] }}</span>
               <span class="soc-choice-body"><MarkdownView :text="o" :zoomable="false" /></span>
+              <span v-if="isChoiceUsed(ci)" class="soc-choice-used">已选 ✓</span>
             </button>
           </div>
+          <!-- sgv2 前置补课卡：工作示例 + 检验题作答 + 回原题/跳过 -->
+          <!-- sgv3（CHAIN-DESIGN §6.1）统一交互信封卡：form 分发九种免打字形态；
+               提交走 interact 协议（视图组 tutor_interaction 上下文），打字回退/跳过走
+               既有 attempt 链路兜底；已用态置灰防重复作答（markInteractionUsed 同款纪律） -->
+          <SocraticInteractionCard
+            v-else-if="cardType(c) === 'socratic_interaction'"
+            :card="c"
+            :used="isInteractionUsed(ci)"
+            @submit="(p) => onInteractionSubmit(ci, c, p)"
+            @text="(t) => $emit('socraticChoice', { text: t, sessionId: ixSessionId(c), stepNo: ixStepNo(c) })"
+            @skip="(label) => $emit('socraticChoice', { text: label, sessionId: ixSessionId(c), stepNo: ixStepNo(c) })"
+          />
+          <!-- sgv3（CHAIN-DESIGN §9.1）门禁卡：无题不引导——四入口（拍照/打字/选题/AI出题）
+               由视图承接（DialogView/DualView 双处同步，前端不做拦截判定只改入口语义） -->
+          <div v-else-if="cardType(c) === 'socratic_need_problem'" class="soc-needprob" data-soc-need-problem="">
+            <div class="np-hint">🧾 {{ c.hint || '把题目给我，我才能带你解' }}</div>
+            <div class="np-entries">
+              <button
+                v-for="e in needEntries(c)" :key="e.kind" type="button"
+                class="np-btn" :data-np-kind="e.kind"
+                @click="$emit('needProblem', e.action || e.kind)"
+              >{{ e.label }}</button>
+            </div>
+          </div>
+          <!-- sgv3（CHAIN-DESIGN §7.3）换挡宣告卡：掌握度升降显式宣告（wow W5），
+               四档支持强度人设化（陪拆/搭手架/递工具/当裁判）——学生看见自己赢得的自主权 -->
+          <div
+            v-else-if="cardType(c) === 'socratic_tier_shift'"
+            class="soc-tier-shift" :class="c.direction === 'down' ? 'down' : 'up'"
+            :data-soc-tier-shift="String(c.direction || '')"
+          >
+            <span class="ts-badge">{{ c.direction === 'down' ? '🧗 换挡' : '🚀 换挡' }}</span>
+            <span class="ts-move">{{ tierZh(c.from) }} → {{ tierZh(c.to) }}</span>
+            <span v-if="c.text" class="ts-text">{{ c.text }}</span>
+          </div>
+          <SocraticDetourCard
+            v-else-if="cardType(c) === 'socratic_detour'"
+            :card="c"
+            @act="$emit('tutorAction', $event)"
+            @check="$emit('socraticChoice', {
+              text: $event,
+              sessionId: c.session_id || c.sessionId || '',
+              stepNo: null,
+            })"
+            @check-interaction="(p) => $emit('interactionSubmit', {
+              summary: p.summary, payload: p.payload, spentMs: p.spentMs,
+              sessionId: c.session_id || c.sessionId || '',
+              stepNo: null,
+              interactionId: p.interactionId || '', form: p.form || '',
+              cardIndex: ci, msgKey: msg.key,
+            })"
+          />
+          <!-- sgv2 补课结果：紧凑状态条（bridge_text 由相邻文本消息承载，不重复渲染） -->
+          <div v-else-if="cardType(c) === 'socratic_detour_result'" class="soc-tag" :class="detourResultCls(c)">
+            {{ detourResultText(c) }}
+          </div>
+          <!-- sgv3（CHAIN-DESIGN §10-W6 / §2.2 reflecting）思维轨迹回放卡：展示型
+               （本会话真实数据的攀登路线图，无作答回传无已用态）；replay 缺失/空
+               不渲染（禁套话，沿 hasProgressData 防御判空纪律，旧消息零影响） -->
+          <SocraticReplayCard
+            v-else-if="cardType(c) === 'socratic_replay' && hasReplayData(c)"
+            :card="c"
+          />
           <SocraticCompleteCard
             v-else-if="cardType(c) === 'socratic_complete'"
             :card="c"
             @act="$emit('completeAction', { type: $event, card: c })"
+          />
+          <!-- sgv4（DESIGN F16 分发链接线）：确认/引导按钮卡族三语境（exit_offer/confirm/nudge）
+               与 L2 概念卡——缺此注册则新卡全落 GenericCard 死卡兜底（违 AGENTS §8
+               UI Reality Contract），按钮动作经 tutorAction 白名单透传（无对错判定不计轮次） -->
+          <SocraticConfirmCard
+            v-else-if="['socratic_exit_offer', 'socratic_confirm', 'socratic_nudge'].includes(cardType(c))"
+            :card="c"
+            @act="$emit('tutorAction', $event)"
+          />
+          <SocraticConceptCard
+            v-else-if="cardType(c) === 'socratic_concept_card'"
+            :card="c"
+            @act="$emit('tutorAction', $event)"
           />
           <div v-else-if="cardType(c) === 'socratic_degraded'" class="soc-tag orange">⚠️ 引导服务降级中，按普通对话继续</div>
           <!-- P1 对话内视频推荐卡（B站真实数据，整卡新标签打开；历史经 envelope.blocks type=card 还原同构） -->
@@ -139,14 +235,18 @@
             :card="c"
             @act="$emit('action', $event)"
           />
-          <!-- socratic_confirm_answer / socratic_progress：由下方确认条/操作区承接，不重复渲染 -->
+          <!-- socratic_confirm_answer：由下方确认条承接，不重复渲染（sgv2：progress 已上移为进度条）；
+               socratic_progress 无字段旧卡在此兜底隐藏（§6.5.3 防御性判空，不进 GenericCard） -->
           <!-- 兜底：历史数据把 action 装进 card 块（seed/旧消息）→ 仍渲染为可点按钮 -->
           <div v-else-if="cardType(c) === 'action'" class="action-card">
             <button class="action-btn" @click="$emit('action', c)">
               🚀 {{ c.label || '立即前往' }}
             </button>
           </div>
-          <GenericCard v-else-if="!['socratic_confirm_answer', 'socratic_progress'].includes(cardType(c))" :card="c" />
+          <GenericCard
+            v-else-if="!['socratic_confirm_answer', 'socratic_progress'].includes(cardType(c))"
+            :card="c"
+          />
         </template>
 
         <!-- 防泄题「直接看答案」二次确认条（ADR-033） -->
@@ -241,8 +341,11 @@
           {{ fmtHm(msg.createdAt) }}<template v-if="msg.skill"> · {{ skillTitle }}</template>
         </span>
 
-        <!-- 引导技能专属操作（会话已结束则隐藏，防止结束后动作掉状态机） -->
+        <!-- 引导技能专属操作（会话已结束则隐藏，防止结束后动作掉状态机）；
+             sgv2（DESIGN §8.1/§3.5 触发器 3）：「我没思路」低评判固定求助入口——
+             发文本 attempt 不改协议，后端按显式求助强信号直接触发 gap 门控 -->
         <template v-if="msg.skill === 'socratic_solver' && !tutorDone">
+          <button class="act hint" title="这里的求助不计入任何评价" @click="$emit('tutorAction', 'stuck')">我没思路</button>
           <button class="act hint" @click="$emit('tutorAction', 'hint')">来点提示</button>
           <button class="act hint" @click="$emit('tutorAction', 'answer')">直接看答案</button>
         </template>
@@ -273,6 +376,12 @@ import MathFigure from './MathFigure.vue'
 import QuizSetCard from './QuizSetCard.vue'
 import GenericCard from './GenericCard.vue'
 import SocraticCompleteCard from './SocraticCompleteCard.vue'
+import SocraticErrorAnalysisCard from './SocraticErrorAnalysisCard.vue'
+import SocraticReplayCard from './SocraticReplayCard.vue'
+import SocraticDetourCard from './SocraticDetourCard.vue'
+import SocraticInteractionCard from './SocraticInteractionCard.vue'
+import SocraticConfirmCard from './SocraticConfirmCard.vue'
+import SocraticConceptCard from './SocraticConceptCard.vue'
 import AttachmentThumb from './AttachmentThumb.vue'
 import SourceCard from './SourceCard.vue'
 import VideoCardsCard from './VideoCardsCard.vue'
@@ -280,7 +389,9 @@ import RetentionCurveCard from './RetentionCurveCard.vue'
 import MasteryBktCard from './MasteryBktCard.vue'
 import AiGeneratedMark from './AiGeneratedMark.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
-import { HINT_LEVEL_ZH, fmtHm } from './messageModel'
+import {
+  HINT_LEVEL_ZH, PHASE_ZH, MASTERY_STATE_ZH, SCAFFOLD_LABEL_ZH, SCAFFOLD_LEVEL_ZH, fmtHm,
+} from './messageModel'
 import { skillByKey, SKILLS, SKILL_KEY_BY_ID } from '@/config/skills'
 import { difficultyName } from '@/components/student/labels'
 import { copyText } from '@/utils/markdown'
@@ -293,6 +404,7 @@ const clarifyOpts = computed(() => (props.msg?.clarify?.options || []))
 const emit = defineEmits([
   'clarify', 'socraticChoice', 'regenerate', 'feedback', 'quizEnter', 'quizExplain', 'quizWrong', 'quizAnswered', 'quizMore', 'quizChainAction', 'tutorAction',
   'answerConfirm', 'thinkMore', 'edit', 'versionSwitch', 'action', 'completeAction',
+  'interactionSubmit', 'needProblem',
 ])
 
 const expandedCite = ref(0)
@@ -408,6 +520,178 @@ const tutorDone = computed(
 )
 function hintLevelZh(c) {
   return HINT_LEVEL_ZH[c.level] || ''
+}
+
+/* ===== sgv2（DESIGN §8 前端重构）：对话流新卡片 helpers ===== */
+
+// 提示卡标签：优先五档脚手架名（scaffold_label 英文 key 由后端下发，prompts/policy 对齐），
+// 旧卡（只有 level 1-3）回退既有文案
+function hintLabel(c) {
+  const zh = SCAFFOLD_LABEL_ZH[c.scaffold_label]
+  if (zh) return zh
+  return `第 ${c.level} 级${hintLevelZh(c) ? `（${hintLevelZh(c)}）` : ''}`
+}
+
+// 进度条仅在字段齐备时渲染（§6.5.3：旧历史消息无新字段 → 隐藏，防御性判空）
+function hasProgressData(c) {
+  return Number(c?.current_step) > 0 && Number(c?.steps_count) > 0
+}
+function progressPct(c) {
+  const cur = Number(c?.current_step) || 0
+  const total = Number(c?.steps_count) || 0
+  if (total <= 0) return '0%'
+  return `${Math.max(4, Math.min(100, Math.round((cur / total) * 100)))}%`
+}
+function phaseZh(phase) {
+  return PHASE_ZH[phase] || ''
+}
+// 五档名：scaffold_level（0-4 数字）优先，scaffold_label（英文 key）兜底
+function scaffoldZh(c) {
+  if (c?.scaffold_level !== undefined && c?.scaffold_level !== null) {
+    return SCAFFOLD_LEVEL_ZH[Number(c.scaffold_level)] || ''
+  }
+  return SCAFFOLD_LABEL_ZH[c?.scaffold_label] || ''
+}
+function masteryZh(state) {
+  return MASTERY_STATE_ZH[state] || ''
+}
+// 判分着色进度条填充（verdict 缺省 → 品牌色）
+function verdictCls(verdict) {
+  return { correct: 'is-correct', partial: 'is-partial', wrong: 'is-wrong' }[verdict] || ''
+}
+
+// 选项已用态：msg.usedChoices[cardIndex]（点击置位；历史回显由 markHistoryUsedChoices 还原）
+function isChoiceUsed(cardIndex) {
+  return !!props.msg.usedChoices?.[cardIndex]
+}
+
+/* ===== sgv3（CHAIN-DESIGN §6.1/§6.2）交互信封卡 helpers ===== */
+// sgv3（§10-W6）：回放卡仅在 replay 有效时渲染——后端 build_replay_data 无数据
+// 已不下发卡，这里防异常 payload/旧消息（沿 hasProgressData 防御判空纪律）
+function hasReplayData(c) {
+  const r = c?.replay
+  if (!r || typeof r !== 'object') return false
+  return (Array.isArray(r.steps) && r.steps.some((s) => s && typeof s === 'object' && (Number(s.wrong_count) > 0 || Number(s.hints) > 0 || s.what)))
+    || (Array.isArray(r.forms_used) && r.forms_used.length > 0)
+    || (Array.isArray(r.tier_path) && r.tier_path.length > 0)
+}
+// 交互卡已用态：msg.usedInteractions[cardIndex]（提交置位；历史回显由 markHistoryUsedChoices 还原）
+function isInteractionUsed(cardIndex) {
+  return !!props.msg.usedInteractions?.[cardIndex]
+}
+function ixSessionId(card) {
+  return card?.session_id || card?.sessionId || ''
+}
+// reading/planning 阶段 step_no=0 → 不带 tutor_step_no 键（与选项卡 Number||null 同款）
+function ixStepNo(card) {
+  return Number(card?.step_no) || null
+}
+// 信封卡提交：透传 summary/payload/spentMs/editCount(sgv4 §3.5) + 卡上下文，
+// 由视图组 tutor_interaction（interact 协议）
+function onInteractionSubmit(cardIndex, card, p) {
+  if (isInteractionUsed(cardIndex)) return
+  emit('interactionSubmit', {
+    summary: p?.summary || '',
+    payload: p?.payload || {},
+    spentMs: Number(p?.spentMs) || 0,
+    editCount: Number(p?.editCount) || 0, // sgv4 数据飞轮：改选/编辑次数（R5 脆弱掌握判据）
+    sessionId: ixSessionId(card),
+    stepNo: ixStepNo(card),
+    interactionId: card?.interaction_id || '',
+    form: String(card?.form || ''),
+    cardIndex,
+    msgKey: props.msg.key,
+  })
+}
+// 门禁卡四入口（§9.1 entries 协议；空 entries 防御性不渲染按钮）
+function needEntries(c) {
+  return Array.isArray(c?.entries) ? c.entries.filter((e) => e && (e.label || e.kind)) : []
+}
+// 四档支持强度人设化文案（§7.3：T0 最强支持 → T3 自主；from/to 后端下发 0-3）
+function tierZh(v) {
+  return { 0: '陪拆', 1: '搭手架', 2: '递工具', 3: '当裁判' }[Number(v)] || String(v ?? '')
+}
+// 点击选项：透传 cardIndex/msgKey，由视图层在真实发送时置位已用态
+// （DESIGN §8.2 onSocraticChoice 透传 cardIndex；流式中点击被守卫拒绝则不置灰，
+// 避免「已选但未发送」的假状态）。发送契约不变：选项原文作为 attempt（§3.6 点选即执行）。
+function onChoiceClick(cardIndex, optionText, card) {
+  if (isChoiceUsed(cardIndex)) return
+  emit('socraticChoice', {
+    text: optionText,
+    sessionId: card?.session_id || card?.sessionId || '',
+    stepNo: Number(card?.step_no || card?.step || card?.stepNo || 0) || null,
+    cardIndex,
+    msgKey: props.msg.key,
+  })
+}
+// V2 G15（DESIGN §10.4.1）：选项组引导语差异化——消除「这一步可以从哪儿入手？」固定复读感：
+// 已用态 > 后端随卡下发的自定义引导语（lead/guide_text，防御两种字段名）> kind/阶段差异化。
+// opening「先选个方向试试」/ guiding「换个思路？点一个或直接打字」（设计指定文案，
+// 仅用于答错纠偏语境；同消息 progress 卡 verdict=correct 的「进入新步」语境换成步入语）/ replay「回到这一步…」
+function choiceLead(c, cardIndex) {
+  if (isChoiceUsed(cardIndex)) return '方向已选 · 看老师对这步的回应 👆'
+  const lead = String(c?.lead || c?.guide_text || '').trim()
+  if (lead) return lead
+  if (c?.kind === 'replay') return '回到这一步？还是可以从这几个方向入手 👇'
+  // sgv3（CHAIN-DESIGN §2.2）：choice 在 reading/planning 阶段的两个合法语境差异化
+  //（R5 题型辨析 / R8 押注承诺）——后端 lead 下发仍最高优先（G15 遗留补全）
+  const stage = choiceStage(c)
+  if (stage === 'reading') return '这题最像哪一类？选出题型，顺便想想你的判断依据 👇'
+  if (stage === 'planning') return '先押一条你觉得走得通的路线 👇'
+  if (choicePhase(c) === 'opening') return '先选个方向试试 👇'
+  const prevProgress = progressBefore(c)
+  if (prevProgress?.verdict === 'correct') return '进入下一步——从哪儿入手？点一个或直接打字 👇'
+  return '换个思路？点一个，或直接打字说你的想法 👇'
+}
+// sgv3：选项卡所在轮的 stage 子阶段——同消息内更早的 progress/start/interaction 卡
+// 的 stage 字段 > done.meta.socratic.stage（§4.3 build_meta_socratic 五字段下发）
+function choiceStage(card) {
+  const cards = props.msg.cards || []
+  const idx = cards.indexOf(card)
+  for (let i = (idx < 0 ? cards.length : idx) - 1; i >= 0; i--) {
+    const c = cards[i]
+    const t = cardType(c)
+    if ((t === 'socratic_progress' || t === 'socratic_start' || t === 'socratic_interaction') && c.stage) {
+      return String(c.stage)
+    }
+  }
+  return String(props.msg.doneMeta?.socratic?.stage || '')
+}
+// 选项卡所在轮的教学阶段：同消息内更早的 progress 卡 phase > start 卡（opening）
+// > done.meta.socratic.phase（流式完成信封）；历史消息经 blocks 还原的卡序同样适用
+function choicePhase(card) {
+  const cards = props.msg.cards || []
+  const idx = cards.indexOf(card)
+  for (let i = (idx < 0 ? cards.length : idx) - 1; i >= 0; i--) {
+    const c = cards[i]
+    const t = cardType(c)
+    if (t === 'socratic_progress' && c.phase) return String(c.phase)
+    if (t === 'socratic_start') return 'opening'
+  }
+  return String(props.msg.doneMeta?.socratic?.phase || '')
+}
+// 同消息内选项卡之前最近一张 progress 卡（G15 判「答错纠偏 vs 进入新步」语境用）
+function progressBefore(card) {
+  const cards = props.msg.cards || []
+  const idx = cards.indexOf(card)
+  for (let i = (idx < 0 ? cards.length : idx) - 1; i >= 0; i--) {
+    if (cardType(cards[i]) === 'socratic_progress') return cards[i]
+  }
+  return null
+}
+
+// 补课结果状态条文案（bridge_text 由相邻文本消息承载，不在卡内重复）
+function detourResultCls(c) {
+  return { passed: 'green', failed: 'orange' }[c?.status] || ''
+}
+function detourResultText(c) {
+  return (
+    {
+      passed: '✓ 补课检验通过，回到原题继续',
+      failed: '补课未通过——这一步我直接做给你看',
+      skipped: '已跳过补课，直接看这一步的做法',
+    }[c?.status] || '补课结束，回到原题'
+  )
 }
 
 // 迭代15 L1-4：过程条 stage 英文 key 中文化（程序员词汇不暴露给学生）
@@ -534,6 +818,33 @@ function stageName(stage) {
 .soc-tag.green { color: #059669; background: #ecfdf5; }
 .soc-tag.orange { color: #d97706; background: #fffbeb; }
 
+/* sgv3 门禁卡（CHAIN-DESIGN §9.1）：无题不引导——四入口按钮组 */
+.soc-needprob {
+  margin-top: 10px; padding: 12px 14px; border-radius: var(--radius-md);
+  border: 1px solid rgba(245, 158, 11, 0.4); background: rgba(255, 251, 235, 0.7);
+}
+.np-hint { font-size: 13px; font-weight: 700; color: #92400e; margin-bottom: 9px; }
+.np-entries { display: flex; flex-wrap: wrap; gap: 7px; }
+.np-btn {
+  padding: 8px 14px; border-radius: var(--radius-md); cursor: pointer; font-size: 12.5px; font-weight: 600;
+  border: 1px solid rgba(217, 119, 6, 0.35); background: var(--bg-white); color: #b45309;
+  transition: all var(--transition-fast);
+}
+.np-btn:hover { border-color: #d97706; background: #fffbeb; transform: translateY(-1px); }
+
+/* sgv3 换挡宣告卡（CHAIN-DESIGN §7.3，wow W5）：升档荣誉绿 / 降档台阶琥珀 */
+.soc-tier-shift {
+  margin-top: 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 9px 13px; border-radius: var(--radius-md); font-size: 12.5px;
+}
+.soc-tier-shift.up { border: 1px solid rgba(5, 150, 105, 0.35); background: rgba(236, 253, 245, 0.7); }
+.soc-tier-shift.down { border: 1px solid rgba(217, 119, 6, 0.35); background: rgba(255, 251, 235, 0.7); }
+.ts-badge { font-weight: 800; }
+.soc-tier-shift.up .ts-badge { color: #047857; }
+.soc-tier-shift.down .ts-badge { color: #b45309; }
+.ts-move { font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ts-text { color: var(--text-secondary); font-size: 12px; }
+
 /* 引导式解题：每步思路选项（点选即作为学生回答发送，走既有判答链路） */
 .soc-choices { margin-top: 12px; }
 .soc-choices-title { font-size: 12.5px; color: var(--ink3, #94a3b8); margin-bottom: 8px; }
@@ -551,6 +862,33 @@ function stageName(stage) {
   color: var(--primary, #5b5bd6); font-size: 12px; font-weight: 600;
 }
 .soc-choice-body { flex: 1 1 auto; min-width: 0; }
+/* V2 已用态：置灰 + 「已选」标记（点选即执行，方向不可重选；§3.6） */
+.soc-choice.used { cursor: default; opacity: 0.62; background: var(--bg-subtle, #f8fafc); }
+.soc-choice.used:hover { background: var(--bg-subtle, #f8fafc); border-color: var(--line, #e2e8f0); }
+.soc-choice-used {
+  flex: 0 0 auto; align-self: center; font-size: 11px; font-weight: 600;
+  color: var(--primary, #5b5bd6); white-space: nowrap;
+}
+
+/* sgv2 进度条卡（socratic_progress 紧凑渲染：步数/阶段/档位/知识点/轮次） */
+.soc-progress { margin-top: 10px; }
+.sp-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
+.sp-step { font-size: 12px; font-weight: 700; color: var(--primary); }
+.sp-chip { font-size: 11px; border-radius: var(--radius-full); padding: 1px 8px; }
+.sp-phase { color: var(--text-secondary); background: var(--bg-subtle, #f1f5f9); }
+.sp-scaffold { color: #6d28d9; background: #f5f3ff; }
+.sp-kp { color: var(--primary); background: #eef2ff; }
+.sp-mastery { color: #047857; background: #ecfdf5; }
+.sp-rounds { font-size: 10.5px; color: var(--text-muted); margin-left: auto; }
+.sp-track { height: 5px; border-radius: 999px; background: var(--bg-subtle, #eef2f7); overflow: hidden; }
+.sp-fill {
+  height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--primary, #5b5bd6), #7c7ce0);
+  transition: width .3s ease;
+}
+.sp-fill.is-correct { background: linear-gradient(90deg, #059669, #34d399); }
+.sp-fill.is-partial { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.sp-fill.is-wrong { background: linear-gradient(90deg, #dc2626, #f87171); }
 
 .confirm-bar {
   margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-md);

@@ -47,6 +47,8 @@
 <script setup>
 import { computed } from 'vue'
 import MarkdownView from '@/components/MarkdownView.vue'
+// sgv4：安全表达式解析抽出为共享 util（单一能力源；sgv4 图上探点/滑块组件复用）
+import { parseExpression } from '@/utils/exprEval'
 
 const props = defineProps({
   graph: { type: Object, required: true },
@@ -64,106 +66,6 @@ const GTYPE_ZH = {
   analytic_geo: '解析几何',
   solid_projection: '立体几何',
   statistics: '统计图',
-}
-
-/* ===== 安全表达式解析（禁 eval）：递归下降 → AST → 求值函数 ===== */
-const FUNCS = {
-  sin: Math.sin, cos: Math.cos, tan: Math.tan,
-  asin: Math.asin, acos: Math.acos, atan: Math.atan,
-  sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp,
-  ln: Math.log, log: Math.log10, lg: Math.log10,
-}
-
-function parseExpression(src) {
-  const s = String(src).replace(/\s+/g, '').toLowerCase().replace(/×/g, '*').replace(/÷/g, '/')
-  let i = 0
-  const peek = () => s[i]
-  function parseExpr() {
-    let node = parseTerm()
-    while (peek() === '+' || peek() === '-') {
-      const op = s[i++]
-      node = { op, l: node, r: parseTerm() }
-    }
-    return node
-  }
-  function parseTerm() {
-    let node = parsePow()
-    for (;;) {
-      const c = peek()
-      if (c === '*' || c === '/') {
-        i++
-        node = { op: c, l: node, r: parsePow() }
-      } else if (c !== undefined && /[0-9a-z(π]/.test(c)) {
-        node = { op: '*', l: node, r: parsePow() } // 隐式乘法：2x、2(x+1)、x sin(x)
-      } else break
-    }
-    return node
-  }
-  function parsePow() {
-    const base = parseUnary()
-    if (peek() === '^') {
-      i++
-      return { op: '^', l: base, r: parsePow() } // 右结合
-    }
-    if (s.startsWith('**', i)) {
-      i += 2
-      return { op: '^', l: base, r: parsePow() }
-    }
-    return base
-  }
-  function parseUnary() {
-    if (peek() === '-') { i++; return { op: 'neg', r: parseUnary() } }
-    if (peek() === '+') { i++; return parseUnary() }
-    return parsePrimary()
-  }
-  function parsePrimary() {
-    const c = peek()
-    if (c === '(') {
-      i++
-      const n = parseExpr()
-      if (peek() === ')') i++
-      return n
-    }
-    if (c !== undefined && /[0-9.]/.test(c)) {
-      const m = /^[0-9]*\.?[0-9]+/.exec(s.slice(i))
-      if (!m) throw new Error('数字语法错误')
-      i += m[0].length
-      return { num: parseFloat(m[0]) }
-    }
-    if (c === 'π') { i++; return { num: Math.PI } }
-    if (c !== undefined && /[a-z]/.test(c)) {
-      const m = /^[a-z]+/.exec(s.slice(i))[0]
-      i += m.length
-      if (m === 'x') return { v: 'x' }
-      if (m === 'pi') return { num: Math.PI }
-      if (m === 'e') return { num: Math.E }
-      if (FUNCS[m] && peek() === '(') {
-        i++
-        const arg = parseExpr()
-        if (peek() === ')') i++
-        return { op: 'fn', fn: m, arg }
-      }
-      throw new Error(`未知标识符 ${m}`)
-    }
-    throw new Error(`语法错误 @${i}`)
-  }
-  const tree = parseExpr()
-  if (i < s.length) throw new Error('表达式存在多余字符')
-  const ev = (n, x) => {
-    if (n.num !== undefined) return n.num
-    if (n.v) return x
-    if (n.op === 'neg') return -ev(n.r, x)
-    if (n.op === 'fn') return FUNCS[n.fn](ev(n.arg, x))
-    const l = ev(n.l, x)
-    const r = ev(n.r, x)
-    if (n.op === '+') return l + r
-    if (n.op === '-') return l - r
-    if (n.op === '*') return l * r
-    if (n.op === '/') return r === 0 ? NaN : l / r
-    if (n.op === '^') return Math.pow(l, r)
-    return NaN
-  }
-  return (x) => ev(tree, x)
 }
 
 /* ===== graph 载荷归一化 + SVG 采样 ===== */

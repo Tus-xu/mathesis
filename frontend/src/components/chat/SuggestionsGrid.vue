@@ -58,7 +58,9 @@ onMounted(async () => {
       list.push({ text: `出 3 道「${name(w)}」的变式题`, skill: 'quiz_gen', reason: '薄弱点' })
     }
     if (name(items[0])) {
-      list.push({ text: `引导我攻一下「${name(items[0])}」`, skill: 'socratic', reason: '薄弱点' })
+      // sgv3（CHAIN-DESIGN §9.3）无题引导卡两步化：先出题（smart_quiz），题干就位后
+      // 题卡引导入口回流 socratic——不再把出题意图发给解题技能（无题不引导红线）
+      list.push({ text: `围绕「${name(items[0])}」出一道，带我一步步解`, skill: 'quiz_gen', reason: '薄弱点' })
     }
     fetched.value = list
   } catch { /* 无学情/接口不可用：保持常青建议，不报错 */ }
@@ -71,7 +73,9 @@ const suggestions = computed(() => [
 const EVERGREEN = [
   { text: '分析我的错题规律', skill: '' },
   { text: '我贴道题，帮我出几道变式巩固', skill: 'quiz_gen' },
-  { text: '引导我解一道二次函数题', skill: 'socratic' },
+  // sgv3（CHAIN-DESIGN §9.3）两步化：出题意图归 smart_quiz（门禁 ROUTE_TO_QUIZ 同语义），
+  // 出完题再从题卡进引导——「引导我解一道题」不再作为无题引导入口
+  { text: '出一道二次函数题，再带我一步步解', skill: 'quiz_gen' },
   { text: '讲讲定积分的几何意义', skill: 'kb_qa' },
   { text: '来一场 60 分钟全真模拟', skill: '' },
   { text: '帮我梳理本周该复习什么', skill: '' },

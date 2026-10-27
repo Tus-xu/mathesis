@@ -558,7 +558,17 @@
             <div v-if="!chatAsk.messages.value.length" class="dcx-msg-tip">
               没听懂？直接提问（自动携带本页上下文）；或点「🎯 随堂小测」来一道题。
             </div>
-            <MessageBubble v-for="m in chatAsk.messages.value" :key="m.key" :msg="m" @quiz-answered="onQAnswer" />
+            <MessageBubble
+              v-for="m in chatAsk.messages.value"
+              :key="m.key"
+              :msg="m"
+              @quiz-answered="onQAnswer"
+              @socratic-choice="onAskSocraticChoice"
+              @tutor-action="onAskTutorAction"
+              @interaction-submit="onAskInteractionSubmit"
+              @need-problem="onAskNeedProblem"
+              @complete-action="onAskCompleteAction"
+            />
             <div v-if="chatAsk.streaming.value" class="dcx-thinking"><span></span><span></span><span></span> AI 思考中…</div>
           </div>
           <div class="dcx-quick">
@@ -697,6 +707,7 @@ import { authHeaders } from '@/api/client'
 import { useChat } from '@/composables/useChat'
 import { useToastStore } from '@/stores/toast'
 import MessageBubble from '@/components/chat/MessageBubble.vue'
+import { markChoiceUsed, markInteractionUsed } from '@/components/chat/messageModel'
 import LatexText from '@/components/LatexText.vue'
 import WhiteboardCanvas from '@/components/student/WhiteboardCanvas.vue'
 import MathFigure3D from '@/components/chat/MathFigure3D.vue'
@@ -1584,6 +1595,120 @@ function quickQuiz() {
   ensureConv().then(() => chatAsk.doSend(text, { skills: ['smart_quiz'] }))
 }
 function onQAnswer(p) { toast.info(p?.feedback === 'correct' ? '答对啦！' : '看下解析，再试一次') }
+
+/* ===== sgv2（DESIGN §8）：助教提问可被后端意图路由进引导式解题（skills:[] 走
+   agent_router 意图路由），此时 MessageBubble 会渲染 socratic 动作行/选项卡——
+   这些事件必须有真实承接（UI Reality：点击必须触发真实发送），与 DialogView 同语义。 ===== */
+function onAskTutorAction(action) {
+  if (chatAsk.streaming.value) return
+  const send = (t, opts) => ensureConv().then(() => chatAsk.doSend(t, opts))
+  if (action === 'hint' || action === 'nudge_hint') send('来点提示', { tutorAction: 'hint' })
+  else if (action === 'answer') send('直接看答案', { tutorAction: 'answer' })
+  else if (action === 'detour_skip') send('跳过补课，看这步怎么做', { tutorAction: 'detour_skip' })
+  else if (action === 'resume') send('回到原题', { tutorAction: 'resume' })
+  // sgv4 F13：「我没思路」改走 tutor_action:"help" 结构化信号（与 DialogView 同语义防漂移）
+  else if (action === 'stuck') send('我没思路', { tutorAction: 'help', skillKeys: ['socratic'] })
+  // sgv4 F8：确认/引导按钮卡族动作（与 DialogView 同映射；nudge_resume 本地聚焦不发请求）
+  else if (action === 'exit_confirm') send('好', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  else if (action === 'keep_trying') send('我再试试', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  else if (action === 'demo_confirm') send('好，做给我看', { tutorAction: 'demo_confirm', skillKeys: ['socratic'] })
+  else if (action === 'demo_retry') send('我再试试', { tutorAction: 'demo_retry', skillKeys: ['socratic'] })
+  else if (action === 'new_problem') send('我想换一道题', { tutorAction: 'attempt', skillKeys: ['socratic'] })
+  else if (action === 'concept_continue') send('我看懂了，继续', { tutorAction: 'concept_continue', skillKeys: ['socratic'] })
+  else if (action === 'nudge_resume') {
+    const cards = document.querySelectorAll('.soc-ix:not(.used)')
+    const target = cards[cards.length - 1]
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      target.classList.add('si-focus-flash')
+      setTimeout(() => target.classList.remove('si-focus-flash'), 1600)
+    }
+  }
+}
+function onAskSocraticChoice(payload) {
+  const text = typeof payload === 'string' ? payload : payload?.text
+  if (!text || chatAsk.streaming.value) return
+  // 选项已用态与 DialogView 同契约（模型层 markChoiceUsed 单一事实源）：
+  // 真实发送（守卫通过）时才置位 msg.usedChoices
+  if (payload && typeof payload === 'object' && Number.isInteger(payload.cardIndex)) {
+    markChoiceUsed(chatAsk.messages.value, payload.msgKey, payload.cardIndex)
+  }
+  ensureConv().then(() =>
+    chatAsk.doSend(text, {
+      tutorAction: 'attempt',
+      tutorSessionId: payload?.sessionId || '',
+      tutorStepNo: payload?.stepNo || null,
+      skillKeys: ['socratic'],
+    })
+  )
+}
+
+/* ===== sgv3（CHAIN-DESIGN §6.2/§9.3）：交互卡提交 + 门禁卡四入口 + 完成卡出口
+   —— 与 DialogView 同款纪律（onAskSocraticChoice 并列），双视图同步承接防漂移 ===== */
+function onAskInteractionSubmit(payload) {
+  if (!payload?.summary || chatAsk.streaming.value) return
+  markInteractionUsed(chatAsk.messages.value, payload.msgKey, payload.cardIndex)
+  ensureConv().then(() =>
+    chatAsk.doSend(payload.summary, {
+      tutorAction: 'interact',
+      tutorSessionId: payload.sessionId || '',
+      tutorStepNo: payload.stepNo || null,
+      tutorInteraction: {
+        interactionId: payload.interactionId || '',
+        form: payload.form || '',
+        payload: payload.payload || {},
+        spentMs: payload.spentMs || 0,
+        editCount: payload.editCount || 0, // sgv4 §3.5/R5：改选/编辑次数（脆弱掌握判据）
+      },
+      skillKeys: ['socratic'],
+    })
+  )
+}
+function onAskNeedProblem(action) {
+  const kind = String(action || '')
+  if (kind === 'upload' || kind === 'trigger_upload') {
+    photoInput.value?.click()
+  } else if (kind === 'type' || kind === 'focus_input') {
+    askDraft.value = askDraft.value || ''
+    nextTick(() => document.querySelector('.dcx-askrow input')?.focus())
+  } else if (kind === 'pick' || kind === 'open_kp_picker') {
+    toast.info('去练习中心按薄弱点挑一道，回来贴给我就行')
+    router.push('/practice')
+  } else if (kind === 'quiz' || kind === 'route_quiz') {
+    if (chatAsk.streaming.value) return
+    const base = currentSlide.value?.title ? `基于「${currentSlide.title}」` : ''
+    ensureConv().then(() =>
+      chatAsk.doSend(`${base}出一道适合我当前水平的数学题（先出题），出完我再用引导式一步步解它。`, {
+        displayText: '🎲 让 AI 出一道，再带我一步步解',
+        skills: ['smart_quiz'],
+      })
+    )
+  }
+}
+function onAskCompleteAction({ type } = {}) {
+  if (chatAsk.streaming.value) return
+  if (type === 'variant') {
+    ensureConv().then(() =>
+      chatAsk.doSend('请基于刚才引导完成的这道题，再来一组难度递进的变式（举一反三）', {
+        displayText: '🔄 举一反三 · 再来一组变式',
+        skills: ['smart_quiz'],
+      })
+    )
+  } else if (type === 'quiz_ai') {
+    ensureConv().then(() =>
+      chatAsk.doSend('这道题我学会了——现在换我出一道考考你：请引导我改一个条件把它变成新题，然后你来解，我来当老师批改你。', {
+        displayText: '🎭 出一道考考 AI',
+        skillKeys: ['socratic'],
+      })
+    )
+  } else if (type === 'errorBook') {
+    router.push('/errors')
+  } else if (type === 'mastery') {
+    router.push('/report')
+  } else if (type === 'finish') {
+    toast.success('今天辛苦了，明天继续加油 💪')
+  }
+}
 const chatListRef = ref(null)
 watch(
   () => chatAsk.messages.value.length + (chatAsk.streaming.value ? 1 : 0),
@@ -2038,6 +2163,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* sgv4 nudge_resume：聚焦未答交互卡的短暂高亮（子组件内部元素需 :deep 穿透） */
+.dcx-right :deep(.si-focus-flash),
+.dcx-main :deep(.si-focus-flash) {
+  animation: sgv4-focus-flash 1.6s ease;
+}
+@keyframes sgv4-focus-flash {
+  0%, 100% { box-shadow: none; }
+  25%, 65% { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.4); }
+}
 .dcx-shell {
   height: 100vh; display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg); color: var(--ink);
