@@ -81,6 +81,39 @@ function renderLatexTabular(s) {
 }
 
 /**
+ * 裸数学块识别：仅用于无语言标记的 ``` 围栏。
+ * 出现中文/常见代码关键字一律不转，避免把 TIR Python 代码块渲染成公式。
+ */
+function looksLikeMathBlock(text) {
+  const body = String(text || '').trim()
+  if (!body || /[\u4e00-\u9fff]/.test(body)) return false
+  if (/\b(def|import|from|print|return|class|function|const|let|var|for|while|if|else|#include|SELECT|INSERT|UPDATE|DELETE)\b/i.test(body)) {
+    return false
+  }
+  const lines = body.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (!lines.length) return false
+  const signal = /(\\[a-zA-Z]+|\^|_\{|\^\{|\\frac|\\sqrt|[<>=]|\+|-|\*|\/|\\cdot|\\min|\\max|\\mid|\\le|\\ge)/
+  const hits = lines.filter((l) => signal.test(l)).length
+  return hits >= Math.max(1, Math.ceil(lines.length * 0.6))
+}
+
+/**
+ * 展示数学定界符归一（2026-10-28 实测缺陷）：
+ * LLM 常输出 \[ ... \] 或 ```latex 围栏；marked 会把 \[ 当转义中括号，
+ * 结果公式以「浅色代码块里的 [ ... ]」裸奔（学情会话实测）。
+ * 统一转为 $$...$$ 交给 marked-katex；无语言围栏仅在高置信数学形态下转换。
+ */
+function normalizeDisplayMath(s) {
+  return String(s || '')
+    .replace(/\\\\?\[([\s\S]*?)\\\\?\]/g, (_m, tex) => `\n\n$$\n${String(tex).trim()}\n$$\n\n`)
+    .replace(/```(?:latex|tex|math|katex)[ \t]*\n([\s\S]*?)```/gi, (_m, tex) => `\n\n$$\n${String(tex).trim()}\n$$\n\n`)
+    .replace(/```[ \t]*\n([\s\S]*?)```/g, (m, tex) => {
+      const body = String(tex).trim()
+      return looksLikeMathBlock(body) ? `\n\n$$\n${body}\n$$\n\n` : m
+    })
+}
+
+/**
  * OCR 语料的"答案空位"归一：\$ \qquad \$ / $ \qquad $ 这类转义美元+空位命令，
  * 公式定界判定会失效导致 \qquad 以原码红字裸奔（用户实测）→ 归一为填空线 ____；
  * 残留的转义美元 \$ → HTML 实体字面 $（不会被 KaTeX 当定界符）。
@@ -97,6 +130,8 @@ function normalizeOcrArtifacts(s) {
 export function renderMarkdown(src, { streamingTail = false, imgMode = 'question' } = {}) {
   let s = normalizeOcrArtifacts(src || '') // OCR 答案空位/转义美元先归一
     .replace(/\\{2,}([a-zA-Z])/g, '\\$1') // P1：\\lg、\\sin 等双反斜杠+字母 → 单反斜杠（KaTeX 中 \\ 是换行命令，否则渲染乱码）
+  s = normalizeDisplayMath(s) // \[...\] / latex 围栏 / 高置信裸数学围栏 → $$...$$
+  s = s
     .replace(/\\\(([\s\S]*?)\\\)/g, (_match, tex) => `$${tex}$`)  // S11：\( \)=课堂练习定界归一为 $..$
     .replace(/\\qquad|\\quad|\\;/g, ' ')  // S3（V2 文档）：老题库残留的 LaTeX 间距命令不进渲染
     .replace(/\\\./g, '')
