@@ -280,9 +280,15 @@ class TestV111SocraticContextSeed:
             )
         ]
         tokens = "".join(e["data"].get("text", "") for e in events if e["type"] == "token")
-        assert tokens == prompts.CONTEXT_REF_NO_SEED_TEXT
+        # V3（CHAIN-DESIGN §9.1 入口②）：指代失败 → 门禁卡（NEED_PROBLEM_TEXT +
+        # socratic_need_problem 四入口卡），替代 v1.11 的单句 CONTEXT_REF_NO_SEED_TEXT。
+        # 红线不变：绝不拿指代性话术幻觉自编题、不开始引导。
+        assert tokens == prompts.NEED_PROBLEM_TEXT
+        cards = [e for e in events if e["type"] == "card"]
+        assert cards and cards[0]["data"]["card_type"] == "socratic_need_problem"
         metas = [e for e in events if e["type"] == "_result_meta"]
         assert metas and metas[0]["data"]["confidence"] == 0.3
+        assert metas[0]["data"]["problem_gate"] == "need_problem"
 
     async def test_seed_found_prepends_to_question(self, monkeypatch):
         """找到种子 → 种子题干 + 原请求一起进新题引导"""

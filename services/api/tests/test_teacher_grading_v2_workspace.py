@@ -51,7 +51,7 @@ def test_grading_v2_migration_keeps_single_linear_head():
     # 门禁同步（沿用迭代20 先例）：head 随迁移链前进（trial_001_feedback ->
     # stu_002_learning_ledger_tables -> tel_001_two_end_link，tel_001 的 down_revision
     # 即 stu_002），仍为单一线性 head，契约不变；追加迁移时需同步本常量
-    assert script.get_heads() == ["tel_001_two_end_link"]
+    assert script.get_heads() == ["sgv2_kp_graph_extension"]
     workspace = script.get_revision("m3_003_grading_v2_workspace")
     assert workspace is not None
     assert workspace.down_revision == "om2_openmaic_document"

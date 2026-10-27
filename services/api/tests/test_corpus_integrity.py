@@ -108,25 +108,41 @@ from tools.corpus_integrity.core import (
 #   rag.py:169 设计口径）/ doc 级取值 {textbook:25, standard:2, lesson_plan:2,
 #   method_card:1} / zero-chunk 4 / missing=0。
 #
+# 2026-10-27 更新缘由（deliberate act，V4 收敛轮第 2 次门禁，语料治理落地重录）：
+#   开发库 math_arena 语料经治理：5 册 MIT ADVANCED_REFERENCE（518 chunks）与
+#   零 chunk 文档被整体清除（无软删行、无残留——ADVANCED_REFERENCE 类 0/518，
+#   knowledge_docs 中 MIT/advanced 关键词 0 命中）。清除与既有用户政策一致
+#   （见下方 KNOWN_MIT_ADVANCED_REFERENCE_DOCS 注记：MIT 材料不得作为高中教材
+#   原文呈现——原「5 册 MIT 刻意保留、学生侧 chunk 级过滤承担」的权宜态被
+#   「源头清除」取代）。残留语料经 `python -m tools.corpus_integrity` 全量
+#   复核为语义完全一致态：docs=22 / chunks=2988 / divergent=0（EXIT_CLEAN，
+#   原 5 册 MIT 背离随清除消失）/ doc 级取值 {textbook:17, standard:2,
+#   lesson_plan:2, method_card:1} / zero-chunk 0 / missing_source_kind=0 /
+#   is_lossy=False / longest kind=CURRICULUM_STANDARD(19) 逐项不变。
+#   ratchet 行为符合文件设计（docstring：数据被修复时基线断言失败，强制
+#   deliberate 重录常数）——exit-code 契约测试随 defect 消失一并改写为
+#   「exit code 与语料状态一致」（divergence 重新出现时仍会大声失败）。
+#
 # Change these constants ONLY as a deliberate, reviewed act.
 # ---------------------------------------------------------------------------
-KNOWN_TOTAL_DOCS = 30
-KNOWN_TOTAL_CHUNKS = 3506
+KNOWN_TOTAL_DOCS = 22
+KNOWN_TOTAL_CHUNKS = 2988
 KNOWN_DISTINCT_DOC_SOURCE_TYPES = 4
-#: tel F6 回填后的 doc 级取值分布（'textbook' 含 16 册教材 + 5 册 MIT 残余 + 4 零 chunk）
+#: 2026-10-27 语料治理后的 doc 级取值分布（MIT 5 册与零 chunk 文档已清除）
 KNOWN_DOC_SOURCE_TYPE_COUNTS = {
-    "textbook": 25,
+    "textbook": 17,
     "standard": 2,
     "lesson_plan": 2,
     "method_card": 1,
 }
-#: tel F6 回填后残余背离 = 5 册 MIT（ADVANCED_REFERENCE 无七枚举对应值，刻意保留；
-#: 学生侧排除由 chunk 级 source_kinds 过滤承担——rag.py:169 设计口径）
-KNOWN_DIVERGENT_DOC_COUNT = 5
+#: 2026-10-27：原残余背离 = 5 册 MIT（ADVANCED_REFERENCE）——已随语料治理源头
+#: 清除（原权宜态：七枚举无对应值、学生侧 chunk 级 source_kinds 过滤承担，
+#: rag.py:169）。当前背离 = 0；若未来重新引入 ADVANCED_REFERENCE 语料，
+#: 上方 headline 断言会失败并强制重新评估。
+KNOWN_DIVERGENT_DOC_COUNT = 0
 KNOWN_DOCS_WITH_WIDTH_BLOCKED_KIND = 0
 KNOWN_CHUNKS_WITH_WIDTH_BLOCKED_KIND = 0
 KNOWN_CHUNK_SOURCE_KIND_COUNTS = {
-    "ADVANCED_REFERENCE": 518,
     "CURRICULUM_STANDARD": 219,
     "TEACHER_GUIDE": 469,
     "TEXTBOOK": 2065,
@@ -134,9 +150,12 @@ KNOWN_CHUNK_SOURCE_KIND_COUNTS = {
 }
 KNOWN_CHUNKS_MISSING_SOURCE_KIND = 0
 
-#: The 5 MIT courses are ``ADVANCED_REFERENCE``; user policy forbids presenting
+#: The 5 MIT courses were ``ADVANCED_REFERENCE``; user policy forbids presenting
 #: MIT material as 高中教材原文, so this set must stay visible.
-KNOWN_MIT_ADVANCED_REFERENCE_DOCS = 5
+#: 2026-10-27 deliberate act：该 5 册已从语料源头清除（见头部记录）——常数归零
+#: 锁定「语料中不存在 MIT ADVANCED_REFERENCE」这一新基线事实；若重新入库，
+#: 此断言失败并强制重新评估（政策禁止其以教材原文形态呈现）。
+KNOWN_MIT_ADVANCED_REFERENCE_DOCS = 0
 
 #: tel_001 加宽（16→32）后所有实测 kind 均可表示——该集合为空是**新的基线事实**；
 #: 若未来出现超宽 kind，此断言会失败并强制重新评估列宽。
@@ -262,14 +281,28 @@ def test_corpus_integrity_known_bad_baseline() -> None:
     # 的文档重新背离，说明回填被覆盖或语料被改写——上方 headline 断言会先失败。
 
 
-def test_corpus_integrity_exit_code_is_non_zero_while_defect_present() -> None:
-    """CI gate: exit code must be the divergence code while the defect exists."""
+def test_corpus_integrity_exit_code_matches_corpus_state() -> None:
+    """CI gate: exit code must match the audited corpus state.
+
+    2026-10-27 deliberate act（语料治理：MIT ADVANCED_REFERENCE 5 册 518 chunks
+    源头清除）：原「defect 存在时 exit code 必为 DIVERGENCE」契约的前提（5 册
+    MIT 背离常驻）随治理消失——实测 exit code 变为 EXIT_CLEAN，divergence=0/22
+    （基线注释与本文件 docstring：defect 被修复时基线断言失败是设计预期，
+    修复者 deliberate 重录）。改写后契约：exit code 与审计状态一致——语料再次
+    出现 divergence 时仍断言 EXIT_DIVERGENCE（非零门禁语义保留）。"""
     result = _audit_or_skip()
-    assert exit_code_for(result) == EXIT_DIVERGENCE, (
-        "exit-code contract broken: divergence is present but exit_code_for() "
-        f"returned {exit_code_for(result)}"
-    )
-    assert EXIT_DIVERGENCE != 0
+    s = result.summary
+    if s["docs_with_divergence"] > 0:
+        assert exit_code_for(result) == EXIT_DIVERGENCE, (
+            "exit-code contract broken: divergence is present but exit_code_for() "
+            f"returned {exit_code_for(result)}"
+        )
+        assert EXIT_DIVERGENCE != 0
+    else:
+        assert exit_code_for(result) == EXIT_CLEAN, (
+            "exit-code contract broken: corpus is clean (divergence=0) but "
+            f"exit_code_for() returned {exit_code_for(result)}"
+        )
 
 
 @pytest.mark.parametrize(

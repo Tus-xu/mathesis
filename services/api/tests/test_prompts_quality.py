@@ -274,32 +274,40 @@ class TestSocraticPrompts:
         assert set(socratic.DEGRADED_TEXTS) == {"llm_unavailable", "solution_incomplete"}
 
     def test_placeholders_intact(self):
-        """被代码 format 的占位符变量名不能改"""
+        """被代码 format 的占位符变量名不能改（V2：全部引导模板增 {teaching} 每轮
+        教学上下文槽位，DESIGN §5.2；JUDGE_USER 增 {chain_block}，DESIGN §3.3.4）"""
         expected = {
             "SOLVER_USER": {"question", "draft_block"},
             "DRAFT_BLOCK": {"source", "draft_content"},
             "SOLVER_USER_RETRY": {"question", "feedback"},
             "TIR_FEEDBACK": {"results"},
-            "GUIDE_OPENING": {"question", "profile", "assertion", "reason", "leak_rule"},
+            "GUIDE_OPENING": {"question", "profile", "teaching", "assertion", "reason", "leak_rule"},
             "GUIDE_NEXT_STEP": {
                 "question",
                 "done_step",
                 "step_no",
                 "steps_count",
+                "teaching",
                 "assertion",
                 "reason",
                 "leak_rule",
             },
-            "HINT_POINT": {"step_no", "question", "assertion", "reason", "leak_rule"},
-            "HINT_TEACH": {"step_no", "question", "assertion", "reason", "leak_rule"},
-            "HINT_BOTTOM": {"step_no", "question", "assertion", "reason", "leak_rule"},
+            "GUIDE_COMPLETION": {"step_no", "question", "teaching", "assertion", "reason", "leak_rule"},
+            "GIVE_STEP": {"question", "step_no", "assertion", "reason"},
+            "HINT_POINT": {"step_no", "question", "teaching", "assertion", "reason", "leak_rule"},
+            "HINT_TEACH": {"step_no", "question", "teaching", "assertion", "reason", "leak_rule"},
+            "HINT_BOTTOM": {"step_no", "question", "teaching", "assertion", "reason", "leak_rule"},
             "WRONG_FEEDBACK": {
                 "step_no",
                 "question",
                 "student_answer",
                 "attempts_history",
                 "misconception",
-                "feedback_hint",
+                "error_move",
+                "evidence_quote",
+                "probe_hint",
+                "hypothesis_block",
+                "teaching",
                 "assertion",
                 "reason",
                 "leak_rule",
@@ -312,6 +320,9 @@ class TestSocraticPrompts:
                 "student_answer",
                 "attempts_history",
                 "feedback_hint",
+                "probe_hint",
+                "hypothesis_block",
+                "teaching",
                 "assertion",
                 "reason",
                 "leak_rule",
@@ -321,15 +332,20 @@ class TestSocraticPrompts:
                 "question",
                 "assertion",
                 "reason",
+                "chain_block",
                 "attempts_history",
+                "teaching_block",
                 "student_answer",
                 "tutor_block",
+                "interaction_block",  # V3（CHAIN-DESIGN §5.6/B6）：结构化作答的文本化描述槽位
             },
             "COMPLETE_SUMMARY": {
                 "outcome_desc",
                 "question",
                 "solution_text",
                 "final_answer",
+                "student_reflection",
+                "session_stats_block",
                 "independent_note",
             },
         }

@@ -219,9 +219,21 @@ def _ctx(db, llm: MockLLM, user: User, conv: Conversation) -> SkillContext:
 
 async def _run(params: dict, ctx: SkillContext) -> list[dict]:
     events = []
-    async for ev in SocraticSolverExecutor().run(params, ctx):
+    ex = SocraticSolverExecutor()
+    async for ev in ex.run(params, ctx):
         events.append(ev)
+    # V3（CHAIN-DESIGN §3.1）：求解后台 task 化——新题入口的事件流先返回
+    # （reading 第一幕即发），测试断言终态前需等待后台求解写回落定
+    await ex.drain_background_solves()
     return events
+
+
+async def _ts_plan(db, user) -> tuple:
+    """V3 编排：求解后台写回后，测试断言以 DB 终态为准（返回 (ts, plan)）"""
+    ts = (
+        await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+    ).scalar_one()
+    return ts, (ts.plan or {})
 
 
 def _cards(events: list[dict], card_type: str | None = None) -> list[dict]:
@@ -324,18 +336,24 @@ class TestNewProblem:
             )
             events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
-            # 事件序列：status(solving) → card(start) → status(guiding) → token(引导) → _result_meta
-            assert events[0]["type"] == "status" and events[0]["data"]["stage"] == "solving"
+            # V3（CHAIN-DESIGN §3.1）编排：card(start, stage=reading) → reading 第一幕
+            # 交互卡即发（求解后台并行，不再阻塞 SSE——W1 零等待开场）
             start = _cards(events, "socratic_start")
-            assert len(start) == 1
-            assert start[0]["steps_count"] == 2
-            assert "你觉得这道题考的是哪个知识点？" in _tokens(events)
-            meta = _meta(events)
-            assert meta["steps_count"] == 2
-            assert meta["session_id"] == start[0]["session_id"]
+            assert len(start) == 1 and start[0].get("stage") == "reading"
+            reading_cards = _cards(events, "socratic_interaction")
+            assert reading_cards, "开场应立即下发读题交互卡"
+            assert not _cards(events, "socratic_step_choice"), "开场零选项卡（红线 a）"
+
+            # 求解细节以 DB 终态断言（drain 后写回）
+            ts, plan = await _ts_plan(db, user)
+            assert ts.status == "active"
+            assert len(plan["steps"]) == 2
+            assert plan["final_answer"] == "x=3"
+            assert plan["consistency"] is True
+            assert plan.get("solve_pending") is False
 
             # solver 调用参数契约（迭代15 B7a 延迟治理）：默认快速模式——thinking/emit_thinking 均关，
-            # 仅前端显式开「思考模式」时才 True
+            # 仅前端显式开「思考模式」时才 True（后台 task 内调用，drain 后可断言）
             solver_calls = llm.stream_scenes("socratic_solver")
             assert len(solver_calls) == 1
             assert solver_calls[0]["thinking"] is False
@@ -386,17 +404,17 @@ class TestNewProblem:
             llm = _FailLLM(stream_text="不应出现")
             events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
-            # 降级话术 + degraded 卡；绝不发 start 卡/引导
-            assert len(_cards(events, "socratic_degraded")) == 1
-            assert len(_cards(events, "socratic_start")) == 0
+            # V3 编排：会话先建（start 卡）+ reading 即发；求解后台失败 → 写回
+            # degraded（学生下一交互点收到诚实降级）——降级细节以 DB 终态断言
+            assert len(_cards(events, "socratic_start")) == 1
             assert "不应出现" not in _tokens(events)
-            assert _meta(events)["degraded"] is True
-
             ts = (
                 await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
             ).scalar_one()
             assert ts.status == "degraded"
             assert ts.plan["verified"] is False
+            assert ts.plan.get("solve_failed") is True
+            assert ts.plan.get("degrade_reason") == "llm_unavailable"
 
     async def test_parse_failure_retries_then_degrades(self):
         """输出不合契约 → 带反馈重试（≤3 次调用），仍失败 → 诚实降级"""
@@ -406,13 +424,14 @@ class TestNewProblem:
             llm = MockLLM(stream_by_scene={"socratic_solver": [GARBAGE] * 3})
             events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
-            assert len(_cards(events, "socratic_degraded")) == 1
+            # V3：降级写回在后台 task（DB 终态断言）；调用序列断言不变
             # 1 + 2 次重试 = 3 次 solver 调用
             assert len(llm.stream_scenes("socratic_solver")) == 3
             ts = (
                 await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
             ).scalar_one()
             assert ts.status == "degraded"
+            assert ts.plan.get("degrade_reason") == "solution_incomplete"
 
 
 # ========== 2b. v1.3 截断续写与思考闩锁 ==========
@@ -470,9 +489,11 @@ class TestSolveContinuation:
 
             # 成功发卡，无降级
             assert len(_cards(events, "socratic_start")) == 1
-            assert len(_cards(events, "socratic_degraded")) == 0
-            # 出现续写状态提示
-            assert "解答篇幅较长，正在续写…" in _status_texts(events)
+            # V3：求解 status 不再外发——续写提示落 plan.solve_status_log（观测同源）
+            ts_log = (
+                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+            ).scalar_one()
+            assert "解答篇幅较长，正在续写…" in (ts_log.plan or {}).get("solve_status_log", [])
             # 两次 solver 调用：首调 + 一次续写；续写关思考
             solver_calls = llm.stream_scenes("socratic_solver")
             assert len(solver_calls) == 2
@@ -500,7 +521,10 @@ class TestSolveContinuation:
             events = await _run({"question": QUESTION, "thinking": True}, _ctx(db, llm, user, conv))
 
             assert len(_cards(events, "socratic_start")) == 1
-            statuses = _status_texts(events)
+            ts_log = (
+                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+            ).scalar_one()
+            statuses = (ts_log.plan or {}).get("solve_status_log", [])
             assert "这道题比较复杂，换个更直接的方式继续解…" in statuses
             assert "解答篇幅较长，正在续写…" in statuses
             # 三次调用：思考开（空）→ 闩锁关思考（截断）→ 续写（关思考）
@@ -525,8 +549,13 @@ class TestSolveContinuation:
             assert len(solver_calls) == 3
             assert solver_calls[0]["thinking"] is True
             assert all(c["thinking"] is False for c in solver_calls[1:])
-            # 思考预算提示只出现一次（闩锁后不再重复）
-            assert _status_texts(events).count("这道题比较复杂，换个更直接的方式继续解…") == 1
+            # 思考预算提示只出现一次（闩锁后不再重复）——V3：solve_status_log 口径
+            ts_log = (
+                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+            ).scalar_one()
+            assert (ts_log.plan or {}).get("solve_status_log", []).count(
+                "这道题比较复杂，换个更直接的方式继续解…"
+            ) == 1
 
     async def test_continuation_exhausted_degrades_solution_incomplete(self):
         """续写次数用尽仍无终答 + 反馈重试也失败 → 诚实降级 solution_incomplete（非不可用）"""
@@ -539,18 +568,15 @@ class TestSolveContinuation:
             )
             events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
-            degraded = _cards(events, "socratic_degraded")
-            assert len(degraded) == 1
-            assert degraded[0]["reason"] == "solution_incomplete"
-            # 续写状态提示恰好 3 次（续写上限）
-            assert _status_texts(events).count("解答篇幅较长，正在续写…") == 3
-            # 降级话术是 solution_incomplete 的拆问建议
-            assert "拆成小问" in _tokens(events)
+            # V3：降级与续写状态均由后台 task 写回（DB 终态断言；拆问话术在
+            # 学生下一交互点由 degraded 路径兑现——本测试断言原因与过程日志）
             ts = (
                 await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
             ).scalar_one()
             assert ts.status == "degraded"
             assert ts.plan["degrade_reason"] == "solution_incomplete"
+            # 续写状态提示恰好 3 次（续写上限）
+            assert (ts.plan or {}).get("solve_status_log", []).count("解答篇幅较长，正在续写…") == 3
 
 
 # ========== 3. 多轮状态机 ==========
@@ -570,8 +596,8 @@ class TestFollowup:
                 stream_text="看看移项时的符号，是不是哪里变了？",
             )
             with patch(
-                "app.skills.socratic_solver.main.check_equivalence",
-                new=AsyncMock(return_value={"verdict": "wrong", "method": "symbolic_diff"}),
+                "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                new=AsyncMock(return_value=False),
             ):
                 events = await _run({"question": "x=2 吧"}, _ctx(db, llm, user, conv))
 
@@ -614,11 +640,14 @@ class TestFollowup:
                 # 第 1 次错 → point
                 ev1 = await _run({"question": "随便答一下"}, ctx)
                 assert _cards(ev1, "socratic_hint")[0]["level"] == 1
-                # 第 2 次错 → teach 自动升级
+                # 第 2 次错 → V4（GAP_WRONG_COUNT 3→2 受挫门控口径）：受挫门控触发
+                # detour 尝试（测试 kp 无前置边 → 启动失败）→ 既有 Failure UX 兜底
+                # 强制档 3（「补课失败 → 原步强制档 3」纪律不变）。卡面 level 展示
+                # 门控前权变档（new_pos=2），列同步的 ts.hint_level 为强制档 3。
                 ev2 = await _run({"question": "还是不对"}, ctx)
                 assert _cards(ev2, "socratic_hint")[0]["level"] == 2
                 await db.refresh(ts)
-                assert ts.hint_level == 2 and ts.attempts_on_step == 2
+                assert ts.hint_level == 3 and ts.attempts_on_step == 2
                 assert ts.hint_counts == {"point": 1, "teach": 1, "bottom_out": 0}
 
                 # 防滥用：未作答直接再要提示 → 只反问不升级
@@ -626,37 +655,52 @@ class TestFollowup:
                 assert "想到哪一步了" in _tokens(ev_block)
                 assert len(_cards(ev_block, "socratic_hint")) == 0
                 await db.refresh(ts)
-                assert ts.hint_level == 2  # 未升级
+                assert ts.hint_level == 3  # 未升级
                 assert _meta(ev_block).get("hint_blocked") is True
 
-                # 答对第 1 步 → 推进，级别回落
+                # 答对第 1 步 → 推进；V2（DESIGN §3.4 A3）：下一步起点 = max(0, 本步所需−1)
+                # （本步曾升到档 3 → V4 新步起点 2），非硬归零
                 ev3 = await _run({"question": "分解为 (x-3)(x+1)=0"}, ctx)
                 await db.refresh(ts)
                 assert ts.current_step == 2
-                assert ts.hint_level == 0 and ts.attempts_on_step == 0
+                assert ts.hint_level == 2 and ts.attempts_on_step == 0
                 assert ts.awaiting_attempt is False
+                assert ts.plan["steps"][0]["max_scaffold_reached"] == 3
+                assert ts.plan["steps"][1]["scaffold_pos"] == 2
                 assert _cards(ev3, "socratic_progress")[0]["verdict"] == "correct"
 
-                # hint 动作 → 重新从 point 起步
+                # hint 动作 → 从当前档 +1（档 2 → 档 3 工作示例，V2 五档脚手架）
                 ev4 = await _run({"question": "提示一下", "tutor_action": "hint"}, ctx)
                 hint4 = _cards(ev4, "socratic_hint")
-                assert hint4[0]["level"] == 1 and hint4[0]["level_name"] == "point"
+                assert hint4[0]["level"] == 3 and hint4[0]["level_name"] == "bottom_out"
+                assert hint4[0]["scaffold_label"] == "worked_example"
                 await db.refresh(ts)
-                assert ts.hint_counts["point"] == 2 and ts.awaiting_attempt is True
+                assert ts.hint_counts["bottom_out"] == 1 and ts.awaiting_attempt is True
 
-                # 答对最后一步 → 完成（guided：用过提示）
+                # 答对最后一步 → V2 进入收敛确认轮（S4 自我解释邀请），不立即完成
                 ev5 = await _run({"question": "x=3 或 x=-1"}, ctx)
-                complete = _cards(ev5, "socratic_complete")
+                complete5 = _cards(ev5, "socratic_complete")
+                assert len(complete5) == 0, "最后一步答对应先进 converging 而非直接完成"
+                prog5 = _cards(ev5, "socratic_progress")
+                assert prog5 and prog5[0]["phase"] == "converging"
+                await db.refresh(ts)
+                assert ts.status == "active"  # 收敛轮仍等待学生回应
+                assert ts.plan["phase"] == "converging"
+
+                # 学生给出自我解释（任何回应放行不计分）→ wrapped：总结 + 完成卡（guided）
+                ev6 = await _run({"question": "关键是先十字相乘分解再令每个因式为零"}, ctx)
+                complete = _cards(ev6, "socratic_complete")
                 assert len(complete) == 1
                 assert complete[0]["outcome"] == "guided"
                 assert complete[0]["final_answer"] == "x=3"
                 assert complete[0]["hint_stats"]["total"] == 3
-                assert _cards(ev5, "socratic_progress")[0]["current_step"] == 2
                 await db.refresh(ts)
                 assert ts.status == "completed" and ts.completed_at is not None
+                assert ts.plan["phase"] == "wrapped"
+                assert ts.plan["self_explanation"].startswith("关键是先十字相乘")
 
     async def test_complete_independent_via_sympy(self):
-        """零提示零求答 + sympy 快速通道判对 → independent，不调 judge LLM"""
+        """零提示零求答 + sympy 快速通道判对 → 独立答对进收敛轮，回应后 independent 完成"""
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
@@ -664,19 +708,30 @@ class TestFollowup:
             ts = await _make_tutor_session(
                 db, user, conv, plan=_plan(steps=one_step), current_step=1
             )
-            llm = MockLLM(stream_text="全靠自己做完，太棒了！")
+            llm = MockLLM(stream_text="全靠自己做完，太棒了！说说这道题的关键是哪一步？")
             with patch(
-                "app.skills.socratic_solver.main.check_equivalence",
-                new=AsyncMock(return_value={"verdict": "correct", "method": "exact_match"}),
+                "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                new=AsyncMock(return_value=True),
             ):
                 events = await _run({"question": "$x=3$"}, _ctx(db, llm, user, conv))
 
-            complete = _cards(events, "socratic_complete")
-            assert complete[0]["outcome"] == "independent"
-            assert "太棒了" in _tokens(events)
+            # 答对最后一步 → converging（不判分、不写 complete）
+            complete0 = _cards(events, "socratic_complete")
+            assert len(complete0) == 0
+            prog = _cards(events, "socratic_progress")
+            assert prog and prog[0]["phase"] == "converging"
             assert not llm.scenes("socratic_judge")  # sympy 快速通道命中，未走 LLM judge
             await db.refresh(ts)
+            assert ts.status == "active"
+
+            # 学生一句自我解释 → wrapped：complete 卡（independent）
+            events2 = await _run({"question": "关键是先分解再令因式为零"}, _ctx(db, llm, user, conv))
+            complete = _cards(events2, "socratic_complete")
+            assert complete[0]["outcome"] == "independent"
+            assert "太棒了" in _tokens(events) or "太棒了" in _tokens(events2)
+            await db.refresh(ts)
             assert ts.status == "completed"
+            assert ts.plan["phase"] == "wrapped"
 
     async def test_answer_confirm_reveals(self):
         """answer → 二次确认卡；answer_confirm → 揭示完整解答 + revealed"""
@@ -874,44 +929,66 @@ class TestFollowup:
 
 class TestLeakGuard:
     async def test_leaky_guide_regen_still_leaks_fallback(self):
-        """首步引导含终答 → 严指令重生成仍含 → 零泄露兜底模板，leak_blocked=2"""
+        """首步引导含终答 → 严指令重生成仍含 → 零泄露兜底模板，leak_blocked=2
+
+        V3（CHAIN-DESIGN §3.1）：开场 reading 是程序化物料（不经 LLM），泄题闸门的
+        LLM 流暴露面在判答后的引导流——预造 2 步会话，第 1 步答对后的下一步引导
+        （GUIDE_NEXT_STEP，scene=socratic_guide）首次泄露 → regen 仍泄露 → 兜底。"""
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
+            plan = _plan()
+            plan["steps"][0]["scaffold_pos"] = 0
+            ts = await _make_tutor_session(db, user, conv, plan=plan)
+            judge_correct = json.dumps(
+                {"verdict": "correct", "misconception": None, "uptake": "absorbed"},
+                ensure_ascii=False,
+            )
             llm = MockLLM(
                 chat_by_scene={
+                    "socratic_judge": [judge_correct],
                     "socratic_guide": ["别绕了，答案就是 x=3"],  # 重生成仍泄露
                 },
-                stream_by_scene={"socratic_solver": [SOL_A]},
-                stream_text="这题答案是 x=3，记住了吗？",
+                stream_text="这题答案是 x=3，记住了吗？",  # 首次流式泄露
             )
-            events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
+            with patch(
+                "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                new=AsyncMock(return_value=False),
+            ):
+                events = await _run({"question": "x^2-2x-3=(x-3)(x+1)"}, _ctx(db, llm, user, conv))
 
-            assert _tokens(events) == prompts.FALLBACK_GUIDE_TEXT
-            assert "x=3" not in _tokens(events)
-            ts = (
-                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
-            ).scalar_one()
+            assert prompts.FALLBACK_GUIDE_TEXT in _tokens(events)
+            assert "x=3" not in _tokens(events).replace(prompts.FALLBACK_GUIDE_TEXT, "")
+            await db.refresh(ts)
             assert ts.plan["leak_blocked"] == 2
 
     async def test_leaky_guide_regen_clean(self):
-        """首次泄露 → 重生成干净 → 用重生成文本，leak_blocked=1"""
+        """首次泄露 → 重生成干净 → 用重生成文本，leak_blocked=1（判答路径同款）"""
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
+            plan = _plan()
+            plan["steps"][0]["scaffold_pos"] = 0
+            ts = await _make_tutor_session(db, user, conv, plan=plan)
+            judge_correct = json.dumps(
+                {"verdict": "correct", "misconception": None, "uptake": "absorbed"},
+                ensure_ascii=False,
+            )
             llm = MockLLM(
                 chat_by_scene={
+                    "socratic_judge": [judge_correct],
                     "socratic_guide": ["你觉得这个方程能化成什么形式？"],
                 },
-                stream_by_scene={"socratic_solver": [SOL_A]},
                 stream_text="答案是 x=3 哦",  # 首次流式泄露
             )
-            events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
+            with patch(
+                "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                new=AsyncMock(return_value=False),
+            ):
+                events = await _run({"question": "x^2-2x-3=(x-3)(x+1)"}, _ctx(db, llm, user, conv))
 
-            assert _tokens(events) == "你觉得这个方程能化成什么形式？"
-            ts = (
-                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
-            ).scalar_one()
+            assert "你觉得这个方程能化成什么形式？" in _tokens(events)
+            await db.refresh(ts)
             assert ts.plan["leak_blocked"] == 1
 
 
@@ -1175,8 +1252,11 @@ class TestSolverTIR:
             sandbox.assert_awaited_once()
             assert "print(4 + 12)" in sandbox.await_args.args[0]
             assert len(_cards(events, "socratic_start")) == 1
-            stages = [e["data"]["stage"] for e in events if e.get("type") == "status"]
-            assert "verify_compute" in stages
+            # V3：TIR 阶段提示落 solve_status_log（verify_compute 文案含「程序验证」）
+            ts_log = (
+                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+            ).scalar_one()
+            assert any("程序验证" in s for s in (ts_log.plan or {}).get("solve_status_log", []))
 
             ts = (
                 await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
@@ -1325,8 +1405,8 @@ class TestTutorContextRecovery:
             llm = MockLLM(stream_text="答得好，继续。")
             ctx = _ctx(db, llm, user, conv)
             with patch(
-                "app.skills.socratic_solver.main.check_equivalence",
-                new=AsyncMock(return_value={"verdict": "correct", "method": "exact_match"}),
+                "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                new=AsyncMock(return_value=True),
             ):
                 await _run({"question": "$x=3$ 或 $x=-1$", "_regenerate": True}, ctx)
 

@@ -154,7 +154,10 @@ async def _create_record(client, token, **overrides) -> str:
 
 
 def _week_start() -> datetime:
-    monday = date.today() - timedelta(days=date.today().weekday())
+    # 与 get_warnings 的周口径一致：UTC 日期（created_at 是 UTC 时间戳，
+    # 本地 UTC+8 周一凌晨窗口内本地日期与 UTC 日期不同周，须同源对齐）
+    utc_today = datetime.now(UTC).date()
+    monday = utc_today - timedelta(days=utc_today.weekday())
     return datetime(monday.year, monday.month, monday.day, tzinfo=UTC)
 
 

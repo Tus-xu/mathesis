@@ -285,6 +285,18 @@ def _seed_kp_whitelist() -> None:
             )
             copied = await _insert_kp_rows(tgt, [dict(r) for r in rows])
             print(f"[conftest] 已从开发库复制 {copied}/{len(rows)} 个真实知识点到测试库")
+            # 夹具兜底合并（hermetic 保障）：内置夹具是 MATH-PEP 树的权威快照
+            # （301 个，来源 exports/20260914）。开发库可能被重建/清空导致 MATH-%
+            # 源枯竭（如仅剩测试种下的 MATH-SIM-*），而 butler「函数」别名解析、
+            # KB import MATH-PEP-BIXI1-* 校验都依赖完整树——夹具行按 code 幂等补齐
+            # （ON CONFLICT DO NOTHING），开发库独有行保留，不反向覆盖。
+            fixture_rows = _load_kp_fixture()
+            if fixture_rows and len(rows) < len(fixture_rows):
+                merged = await _insert_kp_rows(tgt, fixture_rows)
+                print(
+                    f"[conftest] 开发库 MATH 树不足（{len(rows)} < 夹具 {len(fixture_rows)}），"
+                    f"已用内置夹具补齐 {merged} 个知识点"
+                )
         finally:
             await dev.close()
             await tgt.close()

@@ -82,7 +82,7 @@ def test_alembic_single_head():
     code = (
         "from alembic.config import Config; from alembic.script import ScriptDirectory; "
         "sd=ScriptDirectory.from_config(Config('alembic.ini')); "
-        "heads=sd.get_heads(); assert heads==['tel_001_two_end_link'], heads; print(heads)"
+        "heads=sd.get_heads(); assert heads==['sgv2_kp_graph_extension'], heads; print(heads)"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
@@ -92,7 +92,7 @@ def test_alembic_single_head():
         env=dict(os.environ),
     )
     assert result.returncode == 0, result.stderr
-    assert "tel_001_two_end_link" in result.stdout, result.stderr
+    assert "sgv2_kp_graph_extension" in result.stdout, result.stderr
 
 
 def test_model_has_m3_tables():

@@ -13,6 +13,7 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -123,6 +124,8 @@ class MockLLM:
 def _make_mock() -> MockLLM:
     return MockLLM(
         chat_by_scene={
+            # V3 门禁：低分题干（"计算 12×13-7 等于多少"=3 分）走 LLM 四分类放行
+            "socratic_problem_gate": ['{"intent": "solve"}'],
             "socratic_figure_plan": [PLAN_JSON],
             "socratic_judge": [JUDGE_CORRECT, JUDGE_CORRECT],
         },
@@ -347,17 +350,50 @@ class TestFigureEvents:
 
 # ========== 3. 全旅程（需要 PostgreSQL） ==========
 
+# V3（CHAIN-DESIGN §3.1）编排适配：新题入口求解后台化——SSE 先返回（start 卡 +
+# 读题第一幕），图形规划（_plan_figures）随后台求解写回 plan.steps；构图帧改在
+# 引导首步 / 答对推进 / hint / 揭示总结等交互点发射。旅程断言改为：
+# 新题 drain 后以 DB 终态断言图形规划；后续交互轮逐点断言发射帧数与防泄题。
+
+
+async def _run_ex(ex: SocraticSolverExecutor, params: dict, ctx: SkillContext) -> list[dict]:
+    """跑一轮并等待后台求解写回落定（V3 观测口 drain_background_solves）"""
+    events = []
+    async for ev in ex.run(params, ctx):
+        events.append(ev)
+    await ex.drain_background_solves()
+    return events
+
+
+async def _session_of(db, user) -> TutorSession:
+    return (
+        await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
+    ).scalar_one()
+
 
 class TestFigureJourney:
     async def test_full_journey(self):
         async with _db() as db:
             user, conv = await _make_user_conv(db)
-            ctx = _ctx(db, _make_mock(), user, conv)
+            llm = _make_mock()
+            ctx = _ctx(db, llm, user, conv)
+            ex = SocraticSolverExecutor()
 
-            # ① 新题：solver + planner + 开场引导 → 第 1 步构图帧（限帧防泄题）
-            events = await _run({"question": QUESTION}, ctx)
+            # ① 新题（V3 零等待开场）：SSE 不含 figure；drain 后图形规划已写回 plan
+            events = await _run_ex(ex, {"question": QUESTION}, ctx)
+            assert _figures(events) == []
+            plan = (await _session_of(db, user)).plan or {}
+            assert plan["solve_pending"] is False and not plan.get("solve_failed")
+            assert plan["figures_planned"] == 2
+            assert [bool(s.get("figure")) for s in plan["steps"]] == [True, True, False]
+
+            # ② 读题长文本 → planning；planning 再长文本 → 引导首步：第 1 步构图帧（限帧防泄题）
+            await _run_ex(ex, {"question": "顶点在 (1,-4)，开口向上，先把思路排一下"}, ctx)
+            events = await _run_ex(
+                ex, {"question": "配方得 $(x-1)^2-4$，顶点是 (1,-4)，开口向上"}, ctx
+            )
             figs = _figures(events)
-            assert len(figs) == 1, f"开场应只有 1 个 figure 事件: {len(figs)}"
+            assert len(figs) == 1, f"引导首步应只有 1 个 figure 事件: {len(figs)}"
             assert figs[0]["step_no"] == 1
             assert len(figs[0]["frames"]) == 1  # 仅构图帧，不含 (1,-4) 等答案标注
             import base64 as _b64
@@ -366,15 +402,13 @@ class TestFigureJourney:
                 return _b64.b64decode(uri.split(",", 1)[1]).decode("utf-8")
 
             assert "(1,-4)" not in _decode(figs[0]["frames"][0]["data_uri"])
-            meta = [e["data"] for e in events if e.get("type") == "_result_meta"][0]
-            assert meta["figures"] == 2
-            # figure 事件在开场引导 token 之后（图文顺序 = 讲解顺序）
+            # figure 事件在引导 token 之后（图文顺序 = 讲解顺序）
             idx_token = next(i for i, e in enumerate(events) if e.get("type") == "token")
             idx_fig = next(i for i, e in enumerate(events) if e.get("type") == "figure")
             assert idx_fig > idx_token
 
-            # ② 学生答对第 1 步：完成步全帧（视觉确认）+ 下一步构图帧
-            events = await _run({"question": "顶点在 (1,-4)，开口向上"}, ctx)
+            # ③ 学生答对第 1 步：完成步全帧（视觉确认）+ 下一步构图帧
+            events = await _run_ex(ex, {"question": "顶点在 (1,-4)，开口向上"}, ctx)
             figs = _figures(events)
             assert [f["step_no"] for f in figs] == [1, 2]
             assert len(figs[0]["frames"]) == 2  # 完成步全帧（含答案标注）
@@ -383,17 +417,17 @@ class TestFigureJourney:
             # 下一步构图帧不含交点标注（防泄题）
             assert not any("(-1,0)" in _decode(f["data_uri"]) for f in figs[1]["frames"])
 
-            # ③ 主动要提示：当前步构图帧
-            events = await _run({"tutor_action": "hint", "question": ""}, ctx)
+            # ④ 主动要提示：当前步构图帧
+            events = await _run_ex(ex, {"tutor_action": "hint", "question": ""}, ctx)
             figs = _figures(events)
             assert len(figs) == 1
             assert figs[0]["step_no"] == 2
             assert len(figs[0]["frames"]) == 1
 
-            # ④ 直接看答案（两次确认）→ 总结全帧（无泄题约束）
-            events = await _run({"tutor_action": "answer", "question": ""}, ctx)
+            # ⑤ 直接看答案（两次确认）→ 总结全帧（无泄题约束）
+            events = await _run_ex(ex, {"tutor_action": "answer", "question": ""}, ctx)
             assert _figures(events) == []
-            events = await _run({"tutor_action": "answer_confirm", "question": ""}, ctx)
+            events = await _run_ex(ex, {"tutor_action": "answer_confirm", "question": ""}, ctx)
             figs = _figures(events)
             assert [f["step_no"] for f in figs] == [1, 2]
             assert all(len(f["frames"]) == 2 for f in figs)
@@ -410,11 +444,12 @@ class TestFigureJourney:
             ]
             llm.stream_by_scene["socratic_guide"] = ["先算乘法部分，你会得到多少？"]
             ctx = _ctx(db, llm, user, conv)
-            events = await _run({"question": "计算 12×13-7 等于多少"}, ctx)
+            ex = SocraticSolverExecutor()
+            events = await _run_ex(ex, {"question": "计算 12×13-7 等于多少"}, ctx)
             assert _figures(events) == []
             assert not [c for c in llm.chat_calls if c.get("scene") == "socratic_figure_plan"]
-            meta = [e["data"] for e in events if e.get("type") == "_result_meta"][0]
-            assert meta["figures"] == 0
+            # V3：figures 计数随后台写回落 plan（_result_meta 不再携带）
+            assert ((await _session_of(db, user)).plan or {})["figures_planned"] == 0
 
     async def test_planner_failure_degrades_to_text_only(self):
         """planner 输出非法（两次重试仍非法）→ 纯文字讲解，流程不受影响。"""
@@ -423,8 +458,18 @@ class TestFigureJourney:
             llm = _make_mock()
             llm.chat_by_scene["socratic_figure_plan"] = ["这不是数组", "还是不对 {bad"]
             ctx = _ctx(db, llm, user, conv)
-            events = await _run({"question": QUESTION}, ctx)
+            ex = SocraticSolverExecutor()
+            events = await _run_ex(ex, {"question": QUESTION}, ctx)
             assert _figures(events) == []
-            assert _tokens(events)  # 开场引导文本正常
+            assert _tokens(events)  # 开场读题引导文本正常
+            # V3：planner 在后台求解 task 里执行（drain 后才可观测），重试一次 = 2 次调用
             plan_calls = [c for c in llm.chat_calls if c.get("scene") == "socratic_figure_plan"]
-            assert len(plan_calls) == 2  # 重试一次
+            assert len(plan_calls) == 2
+            assert ((await _session_of(db, user)).plan or {})["figures_planned"] == 0
+            # 纯文字流程不受影响：读题 → planning → 引导首步照常（无 figure）
+            await _run_ex(ex, {"question": "顶点在 (1,-4)，开口向上，先把思路排一下"}, ctx)
+            events = await _run_ex(
+                ex, {"question": "配方得 $(x-1)^2-4$，顶点是 (1,-4)，开口向上"}, ctx
+            )
+            assert _figures(events) == []
+            assert _tokens(events)
