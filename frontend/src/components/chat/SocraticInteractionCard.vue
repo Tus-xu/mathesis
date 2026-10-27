@@ -55,7 +55,7 @@
       <div v-else-if="form === 'free_text'" class="si-ftmain">
         <input
           v-model="draft" class="si-input si-input-main" maxlength="300"
-          :placeholder="lastResortZh || '把你的想法写出来'" :disabled="used"
+          placeholder="把你这一步的想法写下来（也可以点符号面板）" :disabled="used"
           data-soc-ix-ft-input=""
           @keydown.enter.prevent="sendText"
         />
