@@ -179,7 +179,16 @@ def judge_triage(spec: dict, payload: dict) -> dict:
 def judge_restate_check(spec: dict, payload: dict) -> dict:
     flaw_index = spec.get("_flaw_index")
     if flaw_index is None:
-        return _clarification("ix_restate", "无预埋误读记录，转文本核对")
+        # 本次复述没有可安全掺错（flawed=False）：全对按钮才是正确作答；
+        # 仍点某句 = 误报，但不定性为数学误概念（reading 幕不计惩罚）。
+        if payload.get("all_correct"):
+            return _base("correct", via="ix_restate", uptake="absorbed")
+        return _base(
+            "wrong",
+            via="ix_restate",
+            feedback_hint="这次复述其实没有读错——你指出的那句是准确的",
+            form_detail={"flaw_index": None, "picked": payload.get("bad_sentence")},
+        )
     if payload.get("all_correct"):
         # 实际有错却答「全部正确」→ 学生没听出错误 = 自己的理解同款偏差
         return _base(

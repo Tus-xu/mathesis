@@ -231,12 +231,13 @@ async def build_restate_spec(
         timeout=_TARGET_TAG_TIMEOUT_S,
         max_tokens=220,
     )
+    first_move = ""
     if isinstance(data, dict) and data.get("known") and data.get("goal"):
         portrait = [
-            f"已知：{str(data['known'])[:40]}",
-            f"要求：{str(data['goal'])[:40]}",
-            f"你想先动：{str(data.get('first_move_guess') or '条件里最具体的那个量')[:40]}",
+            f"已知：{str(data['known'])[:80]}",
+            f"要求：{str(data['goal'])[:80]}",
         ]
+        first_move = str(data.get("first_move_guess") or "")[:80]
     else:
         # 程序化兜底：从分句抽已知/要求（零 LLM 可运行）
         clauses = split_clauses(question)
@@ -246,30 +247,83 @@ async def build_restate_spec(
         goal = next(
             (c for c in clauses if any(w in c for w in _GOAL_WORDS)), "（题目要你求的东西）"
         )
-        portrait = [f"已知：{known[:40]}", f"要求：{goal[:40]}", "你想先动：条件里最具体的那个量"]
+        portrait = [f"已知：{known[:80]}", f"要求：{goal[:80]}"]
     flaw_index: int | None = None
     flawed = False
+    flaw_desc = ""
     if inject_flaw:
-        kinds = list(prompts.RESTATE_ERROR_KINDS.items())
-        kind, (desc, target_key) = kinds[rng_seed % len(kinds)]
-        target_idx = {"known": 0, "goal": 1}.get(target_key, 0)
-        base = portrait[target_idx]
-        if base.startswith("已知："):
-            portrait[target_idx] = f"已知：{base[3:]}——同时{desc}"
-        elif base.startswith("要求："):
-            portrait[target_idx] = f"要求：{desc.replace('把', '').replace('读成', '是')}"
-        else:
-            portrait[target_idx] = f"{base}（{desc}）"
-        flaw_index = target_idx
-        flawed = True
+        portrait, flaw_index, flaw_desc = _inject_restate_flaw(portrait, rng_seed)
+        flawed = flaw_index is not None
     if not all(_leak_check(s, plan, current_step) for s in portrait):
         return None
     return {
         "portrait": portrait,
+        "first_move": first_move,
         "flawed": flawed,
-        "note": "AI 复述可能有错，请挑错",
+        "flaw_desc": flaw_desc,
+        "note": (
+            "AI 的复述里有一处读错了——点出那句；如果两句都准确，点「全部正确」"
+            if flawed
+            else "AI 的复述可能完全正确——确认没有读错就点「全部正确」"
+        ),
         "_flaw_index": flaw_index,
     }
+
+
+# 复述掺错：必须是「可对照原题判定的数学误读」，不是元评论或第一步猜测。
+# 只改写 known/goal 两句；无法安全改写时诚实地不掺错（flawed=False）。
+_RESTATE_CONDITION_HINTS = (
+    "恰有", "至少", "至多", "不超过", "不小于", "最大值", "最小值", "区间",
+    "交点", "整数", "且", "满足", "恒成立", "存在", "任意",
+)
+
+
+def _inject_restate_flaw(
+    portrait: list[str], rng_seed: int
+) -> tuple[list[str], int | None, str]:
+    """确定性掺错（不引入 LLM 波动）：
+    1) 已知句有两个以上分句 → 丢掉一个含条件词的分句（漏条件）；
+    2) 要求句含「范围」→ 改成「值」（目标类型读错）；
+    3) 已知句含量词 → 任意↔存在 / 至少↔至多；
+    4) 都无法安全改写 → 不掺错。
+    """
+    out = list(portrait)
+    known = out[0][3:] if out[0].startswith("已知：") else out[0]
+    goal = out[1][3:] if out[1].startswith("要求：") else out[1]
+
+    def _drop_condition(text: str) -> str | None:
+        # 保留「已知：」前缀；按中文逗号/分号切分句，优先丢含条件词的最后一个分句
+        parts = [p.strip() for p in re.split(r"[，；]", text) if p.strip()]
+        if len(parts) < 2:
+            return None
+        candidates = [i for i, p in enumerate(parts) if any(h in p for h in _RESTATE_CONDITION_HINTS)]
+        idx = candidates[-1] if candidates else len(parts) - 1
+        kept = [p for i, p in enumerate(parts) if i != idx]
+        if not kept:
+            return None
+        return "，".join(kept)
+
+    order = ["condition_drop", "goal_swap", "quantifier"]
+    for i in range(len(order)):
+        kind = order[(rng_seed + i) % len(order)]
+        if kind == "condition_drop":
+            mutated = _drop_condition(known)
+            if mutated:
+                out[0] = f"已知：{mutated}"
+                return out, 0, "漏掉了一个条件（对照原题看少了哪一句）"
+        elif kind == "goal_swap" and "范围" in goal:
+            out[1] = f"要求：{goal.replace('范围', '值')}"
+            return out, 1, "把「求范围」读成了「求值」"
+        elif kind == "quantifier":
+            pairs = (("任意", "存在"), ("至少", "至多"), ("恒成立", "有解"))
+            for a, b in pairs:
+                if a in known:
+                    out[0] = f"已知：{known.replace(a, b, 1)}"
+                    return out, 0, f"把「{a}」读成了「{b}」"
+                if b in known:
+                    out[0] = f"已知：{known.replace(b, a, 1)}"
+                    return out, 0, f"把「{b}」读成了「{a}」"
+    return portrait, None, ""
 
 
 # ========== §5.4 sequence 思路地图 ==========

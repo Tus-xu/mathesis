@@ -13,10 +13,15 @@
           @click="pickedIdx = pickedIdx === i ? -1 : i"
         >
           <span class="ix-rs-mark">{{ pickedIdx === i ? '👈 这句不对' : '❓' }}</span>
-          <span class="ix-rs-body">{{ s }}</span>
+          <span class="ix-rs-body"><MarkdownView :text="s" :zoomable="false" /></span>
         </button>
       </li>
     </ol>
+    <div v-if="firstMove" class="ix-rs-guess">
+      <span class="ix-rs-guess-tag">AI 的第一步猜测</span>
+      <span>这不是复述句，不用挑错——只用来对照你的想法。</span>
+      <div class="ix-rs-guess-body"><MarkdownView :text="firstMove" :zoomable="false" /></div>
+    </div>
     <div class="ix-rs-actions">
       <button
         type="button" class="ix-rs-all" :class="{ picked: allCorrect }"
@@ -29,6 +34,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import MarkdownView from '@/components/MarkdownView.vue'
 
 const props = defineProps({
   /** CHAIN-DESIGN §5.3 spec：{portrait:[...], flawed, note}（flawed 仅供文案，错误位置不下发） */
@@ -39,6 +45,7 @@ const emit = defineEmits(['submit'])
 const sentences = computed(() =>
   (Array.isArray(props.spec?.portrait) ? props.spec.portrait : []).map((s) => String(s ?? '')).filter(Boolean),
 )
+const firstMove = computed(() => String(props.spec?.first_move || '').trim())
 const noteText = computed(() => {
   const n = String(props.spec?.note || '').trim()
   if (n) return n
@@ -70,6 +77,9 @@ function submit() {
 .ix-rs-sent.picked { border-color: #d97706; background: #fffbeb; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12); }
 .ix-rs-mark { flex: 0 0 auto; font-size: 11px; color: #b45309; font-weight: 700; white-space: nowrap; margin-top: 2px; }
 .ix-rs-body { flex: 1; min-width: 0; }
+.ix-rs-guess { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md); border: 1px dashed var(--border); background: rgba(248, 250, 252, 0.8); color: var(--text-secondary); font-size: 11.5px; line-height: 1.6; }
+.ix-rs-guess-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #5b5fc7; font-weight: 700; font-size: 10.5px; }
+.ix-rs-guess-body { margin-top: 4px; color: var(--text-primary); }
 .ix-rs-actions { display: flex; align-items: center; gap: 9px; margin-top: 9px; flex-wrap: wrap; }
 .ix-rs-all {
   padding: 7px 13px; border-radius: var(--radius-md); cursor: pointer; font-size: 12px; font-weight: 600;
