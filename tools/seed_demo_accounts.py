@@ -833,14 +833,84 @@ def seed_showcase_conversations(db: Db, uid: str, figure: dict[str, Any] | None)
             f"UPDATE conversations SET updated_at=now() - interval '{days} day' + interval '{len(msgs) * 3} minute' WHERE id={lit(cid)}::uuid;",
         )
 
+    # sgv2 演示会话（student-guided-solving-v2 DESIGN §8）：一段覆盖 V2 全景的引导对话——
+    # 开场选项卡单发 → 答错错因卡 → 求助强信号前置补课 → 检验通过回题 → 错因假设轮转追问 →
+    # 轮次预算耗尽出口（学生确认制）→ 揭示 + 完成卡（掌握度增量/补课摘要/复习徽标）。
+    # 卡字段逐项对齐后端 main.py 真实下发（_progress_card/_error_analysis_card/_start_detour/
+    # _exit_offer_text=EXIT_OFFER_STEP_TEXT 原文），供 e2e A13 断言与四态截图使用。
     guide_blocks = [
         {"type": "markdown", "content": "我们先不急着算。你已经知道要求极值，第一步应该先关注什么？"},
-        {"type": "card", "data": {"type": "socratic_start", "steps_count": 4, "difficulty": "medium"}},
-        {"type": "card", "data": {"type": "socratic_step_choice", "step": 1,
-            "options": ["先求导数，找驻点", "先随便代入几个 x 看函数值", "先画一个大概的图象"]}},
+        {"type": "card", "data": {"type": "socratic_start", "steps_count": 4, "difficulty": "medium", "phase": "opening"}},
+        {"type": "card", "data": {"type": "socratic_step_choice", "session_id": "demo-socratic", "step_no": 1,
+            "options": ["先求导数，找驻点", "先随便代入几个 x 看函数值", "先画一个大概的图象"],
+            "single_issue": True, "kind": "opener"}},
+    ]
+    # 轮 1：学生点了选项 2（与选项原文一致 → 前端历史回显「已选 ✓」置灰态，A1）
+    guide_wrong_blocks = [
+        {"type": "markdown", "content": "你写「先随便代入几个 x 看函数值」——代几个点能感觉到高低变化，"
+            "但恰好跳过峰谷就漏了。极值点两侧真正改变符号的是哪一个量？"},
+        {"type": "card", "data": {"type": "socratic_progress", "session_id": "demo-socratic",
+            "current_step": 1, "steps_count": 4, "hint_level": 1, "attempts_on_step": 1,
+            "verdict": "wrong", "phase": "guiding", "scaffold_level": 1, "scaffold_label": "focused_scaffold",
+            "kp_name": "导数与极值", "mastery_state": "weak", "rounds_used": 1, "rounds_limit": 8}},
+        {"type": "card", "data": {"type": "socratic_error_analysis", "verdict": "wrong", "misconception": "logic",
+            "misconception_zh": "思路逻辑问题", "error_move": "没先求导，想靠代点找极值",
+            "evidence_quote": "先随便代入几个 x 看函数值", "kp_name": "导数与极值",
+            "probe_question": "极值点两侧真正改变符号的是哪一个量？"}},
+    ]
+    # 轮 2：显式求助（强信号）→ 前置补课卡（工作示例 + 检验题 + 回原题/跳过）
+    guide_detour_blocks = [
+        {"type": "markdown", "content": "不急，我们先补一小块再回来。"},
+        {"type": "card", "data": {"type": "socratic_detour", "kind": "detour", "session_id": "demo-socratic",
+            "detour_id": "demo-detour-1", "kp_code": "MATH-G2-1", "kp_name": "因式分解",
+            "worked_example": "**例**：$x^2-9=(x-3)(x+3)$，平方差公式反过来用。",
+            "check_question": "把 $x^2-16$ 分解因式。", "origin_step": 1, "reason": "前置缺口（掌握度偏低）"}},
+    ]
+    # 轮 3：检验通过 → 回原题继续（桥接语 + 进度卡，current_step 不变）
+    guide_detour_pass_blocks = [
+        {"type": "card", "data": {"type": "socratic_detour_result", "session_id": "demo-socratic",
+            "detour_id": "demo-detour-1", "status": "passed",
+            "bridge_text": "过了！回到原题——现在用求导找驻点试试。"}},
+        {"type": "markdown", "content": "过了！回到原题——现在用求导找驻点试试。"},
+        {"type": "card", "data": {"type": "socratic_progress", "session_id": "demo-socratic",
+            "current_step": 1, "steps_count": 4, "hint_level": 0, "attempts_on_step": 2,
+            "verdict": "partial", "phase": "guiding", "scaffold_level": 1, "scaffold_label": "focused_scaffold",
+            "kp_name": "导数与极值", "mastery_state": "improving", "rounds_used": 3, "rounds_limit": 8}},
+    ]
+    # 轮 4：答对一半（找到驻点未查变号）→ 错因卡追问轮转（probe 与轮 1 不同）
+    guide_partial_blocks = [
+        {"type": "markdown", "content": "驻点 $x=\\pm1$ 找对了——$f'(x)=3x^2-3$ 没问题。"
+            "但「驻点=极值点」还差半步：导数在驻点两侧怎么变，才能下结论？"},
+        {"type": "card", "data": {"type": "socratic_progress", "session_id": "demo-socratic",
+            "current_step": 1, "steps_count": 4, "hint_level": 1, "attempts_on_step": 3,
+            "verdict": "partial", "phase": "guiding", "scaffold_level": 2, "scaffold_label": "completion",
+            "kp_name": "导数与极值", "mastery_state": "improving", "rounds_used": 5, "rounds_limit": 8}},
+        {"type": "card", "data": {"type": "socratic_error_analysis", "verdict": "partial", "misconception": "concept",
+            "misconception_zh": "概念不清", "error_move": "找到驻点后未检查导数变号方向",
+            "evidence_quote": "驻点 x=±1", "kp_name": "导数与极值",
+            "probe_question": "$x=-1$ 左边 $f'(x)$ 取正还是取负？"}},
+    ]
+    # 轮 4b（sgv3 CHAIN-DESIGN §7.3/§10-W5）：变号方向连续两轮没拿准 → 支持强度
+    # 显式换挡（down：emerging → cold，陪拆）。卡字段与后端 _apply_tier_shift 真实
+    # 下发逐项对齐（direction/from/to/text=TIER_SHIFT_DOWN_TEXT.format 原文），
+    # 供 e2e demo-seed-verify.mjs「sgv3-tier-shift-visible」断言。
+    guide_tier_shift_blocks = [
+        {"type": "card", "data": {"type": "socratic_tier_shift", "session_id": "demo-socratic",
+            "direction": "down", "from": 1, "to": 0,
+            "text": "这步有点难，我陪你拆小一点，一步一步来。（支持强度调整：emerging → cold）"}},
+    ]
+    # 轮 5：轮次预算耗尽 → 出口选择（EXIT_OFFER_STEP_TEXT 原文；学生确认制，绝不自动揭示）
+    guide_exit_blocks = [
+        {"type": "markdown", "content": "这步咱们试了好几轮了，我先完整做一遍给你看，"
+            "你看了告诉我为什么这么做，行吗？（回复「好」我就讲这一步）"},
+        {"type": "card", "data": {"type": "socratic_progress", "session_id": "demo-socratic",
+            "current_step": 1, "steps_count": 4, "hint_level": 3, "attempts_on_step": 5,
+            "verdict": "wrong", "phase": "guiding", "scaffold_level": 3, "scaffold_label": "worked_example",
+            "kp_name": "导数与极值", "mastery_state": "improving", "rounds_used": 8, "rounds_limit": 8}},
     ]
     guide_done_blocks = [
-        {"type": "markdown", "content": "很好。$f'(x)=3x^2-3=3(x-1)(x+1)$。接下来看导数在驻点两侧是否变号。"},
+        {"type": "markdown", "content": "好——在 $x=-1$ 左侧 $f'(x)>0$、右侧 $f'(x)<0$，先增后减，是极大值点；"
+            "$x=1$ 两侧相反，是极小值点。这就是「第一充分条件」：看导数变号，而不是只看驻点。"},
         *([{"type": "figure", **figure}] if figure else []),
         {"type": "card", "data": {"type": "socratic_complete", "outcome": "guided", "difficulty": "medium", "verified": True,
             "final_answer": "极大值 $f(-1)=2$，极小值 $f(1)=-2$；递增区间 $(-\\infty,-1)$ 与 $(1,+\\infty)$，递减区间 $(-1,1)$。",
@@ -849,13 +919,28 @@ def seed_showcase_conversations(db: Db, uid: str, figure: dict[str, Any] | None)
                 {"assertion": "在 $x=-1$ 两侧导数由正变负，故为极大值点", "reason": "第一充分条件：导数变号。"},
                 {"assertion": "在 $x=1$ 两侧导数由负变正，故为极小值点", "reason": "第一充分条件：导数变号。"},
             ],
-            "hint_stats": {"total": 1}, "duration_s": 260},
+            "hint_stats": {"total": 1}, "duration_s": 260,
+            "mastery_delta": [{"kp_code": "MATH-G2-1", "kp_name": "导数与极值", "before": 0.35, "after": 0.62}],
+            "detour_summary": [{"kp_name": "因式分解", "status": "passed", "rounds": 1}],
+            "misconceptions": {"logic": 1, "concept": 1}},
         },
     ]
     conv("引导式解题 · 三次函数极值", True, 0, [
         {"role": "user", "text": "已知 $f(x)=x^3-3x$，求极值。我想自己试试，但先给我一点方向。"},
         {"role": "assistant", "blocks": guide_blocks, "skill": "socratic_solver"},
-        {"role": "user", "text": "先求导数，令 $f'(x)=0$ 找驻点。"},
+        {"role": "user", "text": "先随便代入几个 x 看函数值"},
+        {"role": "assistant", "blocks": guide_wrong_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "这块我卡住了，因式分解那部分我也不太记得了。"},
+        {"role": "assistant", "blocks": guide_detour_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "$(x-4)(x+4)$"},
+        {"role": "assistant", "blocks": guide_detour_pass_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "回到原题：$f'(x)=3x^2-3$，驻点 $x=\\pm1$。"},
+        {"role": "assistant", "blocks": guide_partial_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "左边……取正？还是取负来着，我又不确定了。"},
+        {"role": "assistant", "blocks": guide_tier_shift_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "变号……我试了好几轮还是不确定。"},
+        {"role": "assistant", "blocks": guide_exit_blocks, "skill": "socratic_solver"},
+        {"role": "user", "text": "好，你做给我看看。"},
         {"role": "assistant", "blocks": guide_done_blocks, "skill": "socratic_solver"},
     ])
 

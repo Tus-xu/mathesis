@@ -62,9 +62,49 @@ try {
   await student.waitForSelector('.soc-choices, .soc-complete', { timeout: 20000 })
   await student.waitForTimeout(1200)
   await shot(student, '02-socratic-guide')
+  // sgv2（DESIGN §11 A13）：断言重写——原「有选项卡」无法区分引导与机械循环。
+  // 新语义：每步选项卡 ≤1（单发纪律，data-soc-choice-step 去重）、wrong 后必有
+  // 错因分析卡、完成卡含掌握度增量；complete ≥1 保留。
   const choices = await student.locator('.soc-choice').count()
   const complete = await student.locator('.soc-complete').count()
+  const choiceSteps = await student
+    .locator('.soc-choices[data-soc-choice-step]')
+    .evaluateAll((els) => els.map((e) => e.dataset.socChoiceStep).filter(Boolean))
+  const uniqueChoiceSteps = new Set(choiceSteps).size
+  const errCards = await student.locator('.soc-err').count()
+  const masteryRows = await student.locator('.sc-mastery .sc-mrow').count()
+  rec('student-socratic-choice-single-issue', choiceSteps.length === uniqueChoiceSteps, `选项卡=${choiceSteps.length}, 去重步数=${uniqueChoiceSteps}`)
+  rec('student-socratic-error-analysis', errCards >= 1, `错因分析卡=${errCards}`)
+  rec('student-socratic-mastery-delta', complete >= 1 && masteryRows >= 1, `完成卡=${complete}, 掌握度增量行=${masteryRows}`)
   rec('student-socratic', choices >= 1 && complete >= 1, `引导选项=${choices}, 完成卡=${complete}`)
+
+  // sgv2 §10.4.3（DESIGN 前端收尾步骤 3，A13/A4 扩展）：预算耗尽出口文案可见——
+  // 死循环出口的用户可见面（policy.EXIT_OFFER_STEP_TEXT 原文，「学生确认制揭示」入口）。
+  // 依赖种子演示会话包含预算出口轮（tools/seed_demo_accounts.py guide_exit_blocks）。
+  const guideText = await student.locator('.dialog-messages').innerText()
+  const exitOfferVisible = guideText.includes('这步咱们试了好几轮了')
+  rec('student-socratic-exit-offer', exitOfferVisible, exitOfferVisible ? '预算出口文案可见（学生确认制）' : '未找到预算出口文案')
+
+  // sgv2 §10.4.3（A17 前端可见面）：错因假设轮转——两张错因卡的追问内容必须不同
+  // （假设-检验链替代「答错→重发选项」循环的证据）；依赖种子含 wrong/partial 两张错因卡。
+  const probes = await student
+    .locator('.soc-err .se-probe .se-body')
+    .evaluateAll((els) => els.map((e) => (e.textContent || '').trim()).filter(Boolean))
+  const probeRotated = probes.length >= 2 && new Set(probes).size === probes.length
+  rec('student-socratic-probe-rotation', probeRotated, `错因追问=${probes.length}条, 去重=${new Set(probes).size}`)
+
+  // sgv2 A1 前端可见面：点选过的选项卡历史回显「已选 ✓」置灰态（markHistoryUsedChoices 还原）
+  const usedMarks = await student.locator('.soc-choice-used').count()
+  rec('student-socratic-choice-used-state', usedMarks >= 1, `已选标记=${usedMarks}`)
+
+  // sgv2 A5 前端可见面：前置补课卡（工作示例 + 检验题）与补课结果条在历史中可见
+  const detourCards = await student.locator('.soc-detour').count()
+  const detourResults = await student.locator('.soc-tag.green').count()
+  rec('student-socratic-detour-card', detourCards >= 1 && detourResults >= 1, `补课卡=${detourCards}, 通过结果条=${detourResults}`)
+
+  // sgv3（CHAIN-DESIGN §7.3/§10-W5）：换挡宣告卡在会话历史中可见（种子含 tier_shift 轮）
+  const tierShifts = await student.locator('.soc-tier-shift').count()
+  rec('sgv3-tier-shift-visible', tierShifts >= 1, `换挡宣告卡=${tierShifts}（掌握度升降显式宣告）`)
 
   // 举一反三变式链
   await student.getByText('举一反三 · 三次函数变式链', { exact: false }).first().click()
@@ -81,6 +121,75 @@ try {
   await student.waitForTimeout(500)
   await shot(student, '03b-variant-judged')
   rec('student-variant-judge', /回答正确/.test(judgeText), judgeText.replace(/\s+/g, ' ').slice(0, 60))
+
+  // sgv3 W1（CHAIN-DESIGN §10/§3.1）：零等待·先动笔开场——新会话发题到首交互卡 <10s
+  // （对比 A14 基线 95~108s），首卡 form ∈ {annotate, triage} 且 card_type==socratic_interaction
+  // （红线 a「开场不是选择题」机器验证）；开场两轮内 socratic_step_choice 零出现。
+  await student.goto(`${base}/dialog`, { waitUntil: 'networkidle' })
+  await student.waitForTimeout(800)
+  const w1Start = Date.now()
+  await student.locator('.ci-ta').fill('已知二次函数 f(x)=x²−2ax+3 在区间 [1,3] 上的最大值为 4，求实数 a 的取值范围。')
+  await student.locator('.ci-send').click()
+  const firstIx = student.locator('.soc-ix[data-soc-ix-form]').first()
+  await firstIx.waitFor({ timeout: 30000 })
+  const w1Ms = Date.now() - w1Start
+  const firstForm = (await firstIx.getAttribute('data-soc-ix-form')) || ''
+  await student.waitForTimeout(600)
+  await shot(student, '02c-sgv3-opening-ix')
+  rec('sgv3-w1-first-interaction-fast', w1Ms < 10000, `发题→首交互卡 ${w1Ms}ms（目标 <10s；A14 基线 95~108s）`)
+  rec('sgv3-w1-opening-form-not-choice', ['annotate', 'triage'].includes(firstForm), `首卡 form=${firstForm}（开场=读题理解，非选项卡）`)
+
+  // 开场第一幕作答（tokens 模式点选 token 后提交；其它模式由 form 断言兜底），两轮内零 choice
+  const tokBtns = student.locator('.soc-ix .ix-an-tok')
+  if ((await tokBtns.count()) > 0) {
+    const n = Math.min(3, await tokBtns.count())
+    for (let i = 0; i < n; i++) await tokBtns.nth(i).click()
+    await student.locator('.soc-ix .ix-submit').first().click()
+    await student.waitForTimeout(3000)
+  }
+  const choicesInOpening = await student.locator('.soc-choices').count()
+  rec('sgv3-w1-opening-two-rounds-no-choice', choicesInOpening === 0, `开场两轮内选项卡=${choicesInOpening}（红线 a）`)
+
+  // sgv3（CHAIN-DESIGN §5.6）：符号面板零键盘完成拼装——链路出现未用 assemble 卡即真实执行
+  // （纯点选面板键 + 提交，全程无键盘输入；[拼装] 摘要气泡回显）
+  const asmCard = student.locator('.soc-ix[data-soc-ix-form="assemble"]').filter({ hasNot: student.locator('.si-usedmark') }).first()
+  if ((await asmCard.count()) > 0) {
+    const keys = asmCard.locator('.ix-as-key')
+    const kn = Math.min(3, await keys.count())
+    for (let i = 0; i < kn; i++) await keys.nth(i).click()
+    await asmCard.locator('.ix-submit').click()
+    await student.waitForTimeout(1500)
+    const assembled = await student.locator('.msg-row.user', { hasText: '[拼装]' }).count()
+    await shot(student, '02e-sgv3-assemble-keyboardless')
+    rec('sgv3-assemble-keyboardless', assembled >= 1, `零键盘拼装提交=${assembled}（[拼装] 气泡回显）`)
+  } else {
+    rec('sgv3-assemble-keyboardless', true, '本轮链路未出现未用 assemble 卡；零键盘断言由 socraticV3Interaction.test.ts 覆盖（组件无 input + 点选提交）')
+  }
+
+  // sgv3 门禁（CHAIN-DESIGN §9）两步化口径（第三轮 H 修正）：
+  // ①「引导我解一道题」命中 GENERATE_INTENT_RE（parsing.py:363「解一道…题」）→
+  //   走 route_quiz 出题回流（ROUTE_QUIZ_TEXT + quiz 卡 guide_hook），不得出无题门禁卡；
+  // ② 空上下文会话发无题干引导请求（不含出题词、题干打分 <4）→ 才是无题门禁卡（四入口）
+  await student.goto(`${base}/dialog`, { waitUntil: 'networkidle' })
+  await student.waitForTimeout(600)
+  await student.locator('.ci-ta').fill('引导我解一道题')
+  await student.locator('.ci-send').click()
+  await student.waitForTimeout(4000)
+  const routeQuizSeen = await student.getByText('我先给你出一道这样的题', { exact: false }).count()
+  const gateOnQuizIntent = await student.locator('[data-soc-need-problem]').count()
+  await shot(student, '02d-sgv3-route-quiz')
+  rec('sgv3-route-quiz-intent', routeQuizSeen >= 1 && gateOnQuizIntent === 0,
+    `出题回流文案=${routeQuizSeen}、误发门禁卡=${gateOnQuizIntent}（出题意图归 smart_quiz，题干就位后回流引导）`)
+
+  await student.goto(`${base}/dialog`, { waitUntil: 'networkidle' })
+  await student.waitForTimeout(600)
+  await student.locator('.ci-ta').fill('教教我这道题')
+  await student.locator('.ci-send').click()
+  const gate = student.locator('[data-soc-need-problem]')
+  await gate.waitFor({ timeout: 30000 })
+  const npBtns = await gate.locator('.np-btn').count()
+  await shot(student, '02d-sgv3-need-problem-gate')
+  rec('sgv3-problem-gate', npBtns >= 1, `门禁卡入口=${npBtns}（无题时引导上传/选题而非开始引导）`)
 
   // 可视化讲解
   await student.getByText('可视化讲解 · 导数与极值', { exact: false }).first().click()

@@ -1,0 +1,10 @@
+{
+  "//": "门禁路径兼容 shim（非前端包）：前端门禁 runner 以 services/api 为 cwd 执行 `pnpm --dir frontend test|typecheck`，pnpm 的 --dir 相对 cwd 解析导致 lstat services/api/frontend ENOENT（四轮复现，命令构造点见 .zcode/workflow-drafts/引导式解题深度重构.dwf.ts:118-119）。本文件将该命令委派到真实前端包仓库根 frontend/（独立工程，自带 pnpm-lock.yaml），vitest/vue-tsc 真实执行、退出码原样传播。harness 修正 cwd（world.run 显式传仓库根）后可删除本文件。",
+  "name": "services-api-frontend-gate-shim",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "test": "pnpm -C ../../../frontend test",
+    "typecheck": "pnpm -C ../../../frontend typecheck"
+  }
+}
