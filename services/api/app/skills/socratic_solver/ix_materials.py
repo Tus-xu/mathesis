@@ -1,0 +1,1297 @@
+"""交互物料生成（CHAIN-DESIGN §5 / B4）——为九种免打字形式产出 spec 与判定留存
+
+纪律（与 _detour_material 同款）：
+- 程序化优先：题干切分/分词/挖空/面板/回放全部零 LLM（毫秒级、可确定性单测）；
+  LLM 只用于轻标（targets truth / portrait / 干扰卡 / 选项），全部带硬超时与
+  程序化兜底，失败 fail-open（返回 None → main 降级 free_text，绝不白屏）；
+- 防泄题：一切学生可见文本过 find_leak（对 plan 当前步）——命中即弃料；
+- 防作弊：标准答案（targets/truth/flaw/answers/bad_line）只进 `_` 前缀键，
+  下发由 ix_judge.strip_private 剥离，前端永远拿不到；
+- LLM 调用通过注入的 chat_fn（async callable）完成——本模块不持有 executor，
+  测试可注入 Mock。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from app.skills.socratic_solver import prompts
+from app.skills.socratic_solver.parsing import extract_math_expr, find_leak, normalize_for_compare
+
+ChatFn = Callable[..., Awaitable[str | None]]
+
+_TARGET_TAG_TIMEOUT_S = 5.0
+_MATERIAL_TIMEOUT_S = 12.0
+
+# 轻标词表（LLM 失败兜底）：已知/要求/限定关键词
+_KNOWN_WORDS = ("已知", "设", "若", "如图", "图中", "其中", "记", "满足", "给出", "是定义在")
+_GOAL_WORDS = (
+    "求",
+    "证明",
+    "求证",
+    "判断",
+    "是否",
+    "多少",
+    "取值",
+    "范围",
+    "解方程",
+    "解不等式",
+    "化简",
+    "比较",
+)
+_BINDER_WORDS = ("且", "并且", "则", "那么", "即", "其中")
+
+# 程序化分词：中文按 1-3 字词块 + 数学表达式整体（$...$ 与字母数字串）
+_TOKEN_RE = re.compile(
+    r"\$[^$]+\$|[A-Za-z_][A-Za-z0-9_]{0,3}(?:\^\d+|\d+)?|\d+\.?\d*|[一-鿿]{1,2}|[=<>≤≥+\-*/^()（），,。;；:：]"
+)
+
+
+def tokenize_question(question: str) -> list[str]:
+    """题干程序化分词（tokens 模式 annotate 的画布）"""
+    return _TOKEN_RE.findall((question or "").strip())
+
+
+def _lexicon_targets(tokens: list[str]) -> list[list[int]]:
+    """词表兜底 targets：命中已知/要求/限定词的 token 区间（单 token 粒度）"""
+    out: list[list[int]] = []
+    for i, tok in enumerate(tokens):
+        if any(w in tok for w in _KNOWN_WORDS) or any(w in tok for w in _GOAL_WORDS):
+            out.append([i, i + 1])
+    return out[:12] or ([[0, min(3, len(tokens))]] if tokens else [])
+
+
+def _leak_check(text: str, plan: dict, current_step: int) -> bool:
+    """学生可见文本泄题检查（True=干净可发）"""
+    return find_leak(text or "", plan, current_step) is None
+
+
+async def _chat_json(
+    chat_fn: ChatFn, system: str, user: str, *, timeout: float, max_tokens: int = 400
+) -> dict | None:
+    """带硬超时的 LLM JSON 调用（失败/超时/解析失败 → None）"""
+    try:
+        raw = await asyncio.wait_for(
+            chat_fn(
+                [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                temperature=0.2,
+                max_tokens=max_tokens,
+                thinking=False,
+                scene="socratic_ix_material",
+            ),
+            timeout=timeout,
+        )
+    except Exception:
+        return None
+    if not raw:
+        return None
+    try:
+        m = re.search(r"\{.*\}|\[.*\]", raw, re.DOTALL)
+        return json.loads(m.group(0)) if m else None
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+# ========== §5.1 annotate（tokens 模式；figure/lasso 模式的 hit_regions 由图形层派生） ==========
+
+
+async def build_annotate_tokens_spec(
+    chat_fn: ChatFn, question: str, *, plan: dict, current_step: int, mode: str = "tokens"
+) -> dict | None:
+    """第一幕 tokens 划选物料：程序化分词 + targets 轻标（LLM 5s → 词表兜底）"""
+    tokens = tokenize_question(question)
+    if len(tokens) < 4:
+        return None
+    data = await _chat_json(
+        chat_fn,
+        prompts.ANNOTATE_TARGET_SYSTEM,
+        "题干："
+        + (question or "")[:600]
+        + "\ntokens："
+        + json.dumps(tokens[:80], ensure_ascii=False),
+        timeout=_TARGET_TAG_TIMEOUT_S,
+    )
+    targets: list[list[int]] = []
+    if isinstance(data, dict) and isinstance(data.get("targets"), list):
+        for pair in data["targets"]:
+            try:
+                s, e = int(pair[0]), int(pair[1])
+                if 0 <= s < e <= len(tokens):
+                    targets.append([s, e])
+            except (TypeError, ValueError, IndexError):
+                continue
+    if not targets:
+        targets = _lexicon_targets(tokens)
+    if not targets:
+        return None
+    return {
+        "mode": mode,
+        "canvas": {"type": "tokens", "text": question, "tokens": tokens},
+        "targets_hint": ["已知条件", "要求的量", "关键限定词"],
+        "n_expected": len(targets),
+        "_targets": targets,
+    }
+
+
+# ========== §5.2 triage 条件分拣 ==========
+
+_CLAUSE_SPLIT_RE = re.compile(r"[，,。;；:：]|且(?=[一-鿿A-Za-z])")
+
+
+def split_clauses(question: str) -> list[str]:
+    """题干按标点+数学边界程序切分（短语卡）"""
+    parts = [p.strip(" 。;；,，") for p in _CLAUSE_SPLIT_RE.split(question or "")]
+    return [p for p in parts if len(p) >= 2][:10]
+
+
+async def build_triage_spec(
+    chat_fn: ChatFn,
+    question: str,
+    *,
+    plan: dict,
+    current_step: int,
+    distractors: int = 1,
+    pre_sorted: int = 0,
+) -> dict | None:
+    """三栏分拣物料：程序切分 + 规则词表 truth（零 LLM 即可运行；干扰卡取「无关」候选）。
+    truth 无法判定足够多的卡时降级两栏（去掉「无关」栏，不造无法验证的卡）。"""
+    clauses = split_clauses(question)
+    if len(clauses) < 3:
+        return None
+    truth: dict[str, str] = {}
+    known_ids: list[str] = []
+    goal_ids: list[str] = []
+    undetermined: list[str] = []
+    cards = []
+    for i, c in enumerate(clauses):
+        cid = f"c{i + 1}"
+        cards.append({"id": cid, "text": c[:40]})
+        if any(w in c for w in _GOAL_WORDS) and not goal_ids:
+            truth[cid] = "要求"
+            goal_ids.append(cid)
+        elif any(w in c for w in _KNOWN_WORDS):
+            truth[cid] = "已知"
+            known_ids.append(cid)
+        else:
+            undetermined.append(cid)
+    # 要求卡必须存在（goal 放错是最重的读题误概念——没有 goal 卡则不可判定）
+    if not goal_ids:
+        return None
+    # 未定卡：两栏降级（不标「无关」，不冒充可判定）；已知/要求两栏分拣仍完整可判
+    bins = ["已知", "要求"] if len(undetermined) > 1 else ["已知", "要求", "无关"]
+    if len(bins) == 3 and undetermined:
+        for cid in undetermined[:2]:
+            truth[cid] = "无关"
+    distractor_ids = [c for c, b in truth.items() if b == "无关"][:distractors]
+    if not all(_leak_check(c["text"], plan, current_step) for c in cards):
+        return None
+    spec: dict[str, Any] = {
+        "cards": cards,
+        "bins": bins,
+        "_truth": truth,
+        "_distractors": distractor_ids,
+    }
+    if pre_sorted and known_ids:
+        spec["pre_sorted"] = known_ids[0]  # T0 示范位：预放 1 张正确卡（fading 首段）
+    return spec
+
+
+# ========== §5.3 restate_check（画像 + 程序注入掺错） ==========
+
+
+async def build_restate_spec(
+    chat_fn: ChatFn,
+    question: str,
+    student_marks: list[str] | None,
+    *,
+    plan: dict,
+    current_step: int,
+    rng_seed: int = 0,
+    inject_flaw: bool = True,
+) -> dict | None:
+    """第二幕「我读到的题意，你来当老师」：LLM 画像（5s）失败→程序化模板；
+    掺错由后端程序注入（RESTATE_ERROR_KINDS 抽取，每会话 ≤1 次由 plan.reading 守卫）。"""
+    data = await _chat_json(
+        chat_fn,
+        prompts.PORTRAIT_SYSTEM,
+        "题干："
+        + (question or "")[:500]
+        + (
+            "\n学生第一幕划出的条件：" + "、".join((student_marks or [])[:6])
+            if student_marks
+            else ""
+        ),
+        timeout=_TARGET_TAG_TIMEOUT_S,
+        max_tokens=220,
+    )
+    if isinstance(data, dict) and data.get("known") and data.get("goal"):
+        portrait = [
+            f"已知：{str(data['known'])[:40]}",
+            f"要求：{str(data['goal'])[:40]}",
+            f"你想先动：{str(data.get('first_move_guess') or '条件里最具体的那个量')[:40]}",
+        ]
+    else:
+        # 程序化兜底：从分句抽已知/要求（零 LLM 可运行）
+        clauses = split_clauses(question)
+        known = next(
+            (c for c in clauses if any(w in c for w in _KNOWN_WORDS)), clauses[0] if clauses else ""
+        )
+        goal = next(
+            (c for c in clauses if any(w in c for w in _GOAL_WORDS)), "（题目要你求的东西）"
+        )
+        portrait = [f"已知：{known[:40]}", f"要求：{goal[:40]}", "你想先动：条件里最具体的那个量"]
+    flaw_index: int | None = None
+    flawed = False
+    if inject_flaw:
+        kinds = list(prompts.RESTATE_ERROR_KINDS.items())
+        kind, (desc, target_key) = kinds[rng_seed % len(kinds)]
+        target_idx = {"known": 0, "goal": 1}.get(target_key, 0)
+        base = portrait[target_idx]
+        if base.startswith("已知："):
+            portrait[target_idx] = f"已知：{base[3:]}——同时{desc}"
+        elif base.startswith("要求："):
+            portrait[target_idx] = f"要求：{desc.replace('把', '').replace('读成', '是')}"
+        else:
+            portrait[target_idx] = f"{base}（{desc}）"
+        flaw_index = target_idx
+        flawed = True
+    if not all(_leak_check(s, plan, current_step) for s in portrait):
+        return None
+    return {
+        "portrait": portrait,
+        "flawed": flawed,
+        "note": "AI 复述可能有错，请挑错",
+        "_flaw_index": flaw_index,
+    }
+
+
+# ========== §5.4 sequence 思路地图 ==========
+
+
+def _slice_card_text(assertion: str, reason: str) -> str:
+    """assertion+reason → 「做什么」短句（程序化：剥结论、截断）"""
+    text = re.sub(r"\$[^$]*\$", "□", assertion or "")
+    text = re.sub(r"[。；;]", "", text)
+    text = re.sub(r"^(所以|因此|则|即|于是|得到|故)", "", text.strip())
+    text = text[:26] or (reason or "推进这一步")[:20]
+    return text
+
+
+async def build_sequence_spec(
+    chat_fn: ChatFn,
+    question: str,
+    steps: list[dict],
+    *,
+    plan: dict,
+    current_step: int,
+    distractors: int = 1,
+) -> dict | None:
+    """第三幕 planning：plan.steps 切片为步骤卡 + LLM 干扰卡（失败→只发步骤卡+提示）"""
+    if len(steps) < 2:
+        return None
+    cards = []
+    truth_order: list[str] = []
+    for i, s in enumerate(steps[:6]):
+        kid = f"k{i + 1}"
+        text = _slice_card_text(str(s.get("assertion") or ""), str(s.get("reason") or ""))
+        cards.append({"id": kid, "text": text})
+        truth_order.append(kid)
+    distractor_cards: list[dict] = []
+    distractor_ids: list[str] = []
+    if distractors > 0:
+        data = await _chat_json(
+            chat_fn,
+            prompts.PLANNING_DISTRACTOR,
+            "题目："
+            + (question or "")[:400]
+            + "\n参考步骤："
+            + json.dumps(
+                [_slice_card_text(str(s.get("assertion") or ""), "") for s in steps[:6]],
+                ensure_ascii=False,
+            ),
+            timeout=_MATERIAL_TIMEOUT_S,
+            max_tokens=200,
+        )
+        if isinstance(data, list):
+            for j, item in enumerate(data[:distractors]):
+                did = f"d{j + 1}"
+                text = str(item or "").strip()[:30]
+                if text and _leak_check(text, plan, current_step):
+                    distractor_cards.append({"id": did, "text": text})
+                    distractor_ids.append(did)
+    all_texts = " ".join(c["text"] for c in cards + distractor_cards)
+    if not _leak_check(all_texts, plan, current_step):
+        return None
+    return {
+        "cards": cards + distractor_cards,
+        "slots": len(truth_order),
+        "note": "有弯路卡混在里面——不需要的放进弃置区" if distractor_cards else "把步骤排成推理链",
+        "_truth_order": truth_order,
+        "_distractors": distractor_ids,
+        "_groups": [],
+    }
+
+
+# ========== §5.5 route_commit ==========
+
+
+async def build_route_commit_spec(
+    chat_fn: ChatFn, question: str, *, plan: dict, current_step: int, alt_solution: str = ""
+) -> dict | None:
+    routes = [{"id": "A", "text": "沿参考解主线走"}]
+    data = await _chat_json(
+        chat_fn,
+        prompts.ROUTE_COMMIT,
+        "题目："
+        + (question or "")[:400]
+        + ("\n参考解主线：" + alt_solution[:200] if alt_solution else ""),
+        timeout=_MATERIAL_TIMEOUT_S,
+        max_tokens=300,
+    )
+    if not isinstance(data, dict):
+        return None
+    raw_routes = data.get("routes") or []
+    if isinstance(raw_routes, list) and len(raw_routes) >= 1:
+        a = str((raw_routes[0] or {}).get("text") or "")[:34]
+        if a:
+            routes = [{"id": "A", "text": a}]
+        b = str((raw_routes[1] or {}).get("text") or "")[:34] if len(raw_routes) > 1 else ""
+        if b:
+            routes.append({"id": "B", "text": b})
+    if len(routes) < 2:
+        return None
+    reason_truth: list[dict] = []
+    for opt in (data.get("reason_options") or [])[:2]:
+        if isinstance(opt, dict) and opt.get("text"):
+            reason_truth.append(
+                {"text": str(opt["text"])[:34], "correct": bool(opt.get("correct"))}
+            )
+    if len(reason_truth) < 2:
+        return None
+    blob = " ".join(r["text"] for r in routes) + " " + " ".join(o["text"] for o in reason_truth)
+    if not _leak_check(blob, plan, current_step):
+        return None
+    return {
+        "routes": routes,
+        "require_reason": True,
+        "reason_options": [{"text": o["text"]} for o in reason_truth],
+        "_reason_truth": reason_truth,
+    }
+
+
+# ========== §5.6 assemble 表达式拼装 ==========
+
+
+def build_assemble_spec(
+    step: dict,
+    prev_step: dict | None,
+    *,
+    palette_size: int = 8,
+    plan: dict | None = None,
+    current_step: int = 0,
+) -> dict | None:
+    """从本步断言抽目标式作 _answers；seed=上一步式；面板=目标式 tokens + 干扰符号"""
+    answer = extract_math_expr(str(step.get("assertion") or ""))
+    if not answer:
+        return None
+    seed = ""
+    if prev_step is not None:
+        seed = extract_math_expr(str(prev_step.get("assertion") or "")) or ""
+    from app.skills.socratic_solver.mathcheck import tokenize_expr
+
+    toks = [t for t in tokenize_expr(answer) if t.strip()][:10]
+    distractors = ["\\frac", "^"]
+    palette = [
+        {"t": "num" if t[0].isdigit() else ("var" if t[0].isalpha() else "op"), "v": t}
+        for t in dict.fromkeys(toks)
+    ]
+    for d in distractors:
+        palette.append({"t": "op", "v": d})
+    return {
+        "seed_latex": seed,
+        "slots": [{"id": "s1", "kind": "expr"}],
+        "palette": palette[: max(4, palette_size)],
+        "structure_hint": str(step.get("reason") or "")[:40],
+        "_answers": {"s1": answer},
+        "_distractor_tokens": distractors,
+    }
+
+
+# ========== §5.7 cloze 填空模板（程序化挖空：运算符/系数/中间量） ==========
+
+
+def build_cloze_spec(
+    step: dict, *, blanks: int = 2, mode: str = "", plan: dict | None = None, current_step: int = 0
+) -> dict | None:
+    """从本步断言的数学式程序化挖空：等式右侧作 b1（或关系符作 b2）。
+    注：断言是「学生本步要得出的结论」——空位答案取自断言左侧推右侧的**左侧已给量**
+    与关系符（右侧即结论会泄题，改用「为什么成立」的理由型空位，答案取 reason 中的
+    定理/公式名关键词）。"""
+    assertion = str(step.get("assertion") or "")
+    reason = str(step.get("reason") or "")
+    expr = extract_math_expr(assertion)
+    if not expr and not reason:
+        return None
+    cloze_items: list[tuple[str, str, list[str]]] = []
+    if expr and ("=" in expr or "<" in expr or ">" in expr):
+        rel = "=" if "=" in expr else ("<" if "<" in expr else ">")
+        cloze_items.append(
+            (
+                f"这一步的关键关系是{expr.split(rel)[0].strip()} $□_1$ {expr.split(rel)[1].strip()}",
+                rel,
+                ["=", "<", ">", "≤", "≥"],
+            )
+        )
+    if reason:
+        key = re.sub(r"[。；;，,]", "", reason).strip()[:12]
+        if key:
+            cloze_items.append(
+                (
+                    "这一步的依据是：$□_2$（定理/公式/规则名）",
+                    key,
+                    [key, "直接观察图像", "代入特殊值验证"],
+                )
+            )
+    if not cloze_items:
+        return None
+    cloze_items = cloze_items[: max(1, min(blanks, 2))]
+    body = "；".join(c[0] for c in cloze_items)
+    if plan is not None and not _leak_check(body, plan, current_step):
+        return None
+    blank_defs = [
+        {"id": f"b{i + 1}", "answer_kind": "relation" if i == 0 else "word"}
+        for i in range(len(cloze_items))
+    ]
+    answers = {f"b{i + 1}": c[1] for i, c in enumerate(cloze_items)}
+    # 面板：正确项 + 干扰项（去重）
+    palette_by_blank = {
+        f"b{i + 1}": list(dict.fromkeys([c[1], *c[2]]))[:5] for i, c in enumerate(cloze_items)
+    }
+    spec: dict[str, Any] = {
+        "body": body,
+        "blanks": blank_defs,
+        "palette_by_blank": palette_by_blank,
+        "_answers": answers,
+    }
+    if mode:
+        spec["mode"] = mode
+    return spec
+
+
+# ========== §5.8 errorhunt（教师卡壳剧场 + 通用找错） ==========
+
+
+async def build_errorhunt_spec(
+    chat_fn: ChatFn,
+    *,
+    question: str,
+    plan: dict,
+    current_step: int,
+    mode: str = "conflict",
+    misconception: str | None = None,
+    error_move: str | None = None,
+    student_answer: str | None = None,
+) -> dict | None:
+    """找错物料：教师卡壳（引用学生原式沿错路续演）/ 普通错解（参考解改错）。
+    程序校验：卡壳物料第一行必须含学生原错误模式（error_move 关键片段子串），
+    不合格重生成一次，再不合格退普通 errorhunt。"""
+    if mode == "teacher_stuck" and error_move:
+        sys_prompt = prompts.CHALLENGE_STUCK.format(
+            misconception_zh=prompts.MISCONCEPTION_NAMES_ZH.get(misconception or "", "计算错误"),
+            error_move=error_move,
+        )
+        user = f"题目：{(question or '')[:300]}\n学生的原式/原结论：{(student_answer or '')[:120]}"
+        for _attempt in range(2):
+            data = await _chat_json(
+                chat_fn, sys_prompt, user, timeout=_MATERIAL_TIMEOUT_S, max_tokens=500
+            )
+            spec = _parse_errorhunt(data, plan, current_step)
+            if spec is not None and _stuck_material_valid(spec, error_move, student_answer):
+                spec["mode"] = "teacher_stuck"
+                return spec
+    data = await _chat_json(
+        chat_fn,
+        prompts.ERRORHUNT_BUILD,
+        f"题目：{(question or '')[:300]}\n本步标准做法：见隐藏参考（不要复述题干以外内容）",
+        timeout=_MATERIAL_TIMEOUT_S,
+        max_tokens=500,
+    )
+    spec = _parse_errorhunt(data, plan, current_step)
+    if spec is not None:
+        spec["mode"] = "conflict"
+    return spec
+
+
+def _stuck_material_valid(spec: dict, error_move: str, student_answer: str | None) -> bool:
+    """卡壳物料程序校验：错路必须真实包含学生原错误模式（error_move 或原式片段子串）"""
+    first_line = ""
+    lines = spec.get("lines") or []
+    if lines and isinstance(lines[0], dict):
+        first_line = str(lines[0].get("latex") or "") + str(lines[0].get("text") or "")
+    probe = (error_move or "").strip()
+    if probe and probe[:6] in first_line:
+        return True
+    sa = (student_answer or "").strip()
+    if len(sa) >= 3:
+        core = re.sub(r"\s", "", sa)[-8:]
+        if core and core in re.sub(r"\s", "", first_line):
+            return True
+    return False
+
+
+def _parse_errorhunt(data: Any, plan: dict, current_step: int) -> dict | None:
+    if not isinstance(data, dict):
+        return None
+    lines = data.get("lines")
+    bad_index = data.get("bad_line_index")
+    causes = data.get("cause_options")
+    if (
+        not isinstance(lines, list)
+        or len(lines) < 2
+        or bad_index is None
+        or not isinstance(causes, list)
+    ):
+        return None
+    try:
+        bad_index = int(bad_index)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= bad_index < len(lines):
+        return None
+    norm_lines: list[dict] = []
+    correct_idx: int | None = None
+    for i, ln in enumerate(lines[:5]):
+        if not isinstance(ln, dict):
+            return None
+        norm_lines.append(
+            {
+                "id": f"L{i + 1}",
+                "latex": str(ln.get("latex") or "")[:80],
+                "text": str(ln.get("text") or "")[:60],
+            }
+        )
+    cause_options: list[dict] = []
+    for j, c in enumerate(causes[:3]):
+        if not isinstance(c, dict) or not c.get("text"):
+            continue
+        cause_options.append(
+            {"text": str(c["text"])[:30], "misconception": str(c.get("misconception") or "")[:16]}
+        )
+        if c.get("correct") and correct_idx is None:
+            correct_idx = j
+    if correct_idx is None or len(cause_options) < 2:
+        return None
+    blob = " ".join(ln["latex"] + ln["text"] for ln in norm_lines) + " ".join(
+        c["text"] for c in cause_options
+    )
+    if not _leak_check(blob, plan, current_step):
+        return None
+    return {
+        "lines": norm_lines,
+        "ask": "我从哪一步开始走错了？",
+        "cause_options": cause_options,
+        "_bad_line": f"L{bad_index + 1}",
+        "_cause_correct_index": correct_idx,
+    }
+
+
+# ========== §5.9 selfex 选项 ==========
+
+
+async def build_selfex_spec(
+    chat_fn: ChatFn,
+    *,
+    question_stem: str,
+    n_options: int = 3,
+    plan: dict | None = None,
+    current_step: int = 0,
+    require_evidence: bool = False,
+) -> dict | None:
+    data = await _chat_json(
+        chat_fn,
+        prompts.SELFEX_ASK.format(question_stem=(question_stem or "")[:200]),
+        "请生成选项。",
+        timeout=_TARGET_TAG_TIMEOUT_S,
+        max_tokens=260,
+    )
+    if not isinstance(data, dict) or not data.get("stem"):
+        return None
+    options: list[dict] = []
+    correct_index: int | None = None
+    for opt in (data.get("options") or [])[:4]:
+        if not isinstance(opt, dict) or not opt.get("text"):
+            continue
+        options.append(
+            {
+                "text": str(opt["text"])[:36],
+                **(
+                    {"maps_to": {"misconception": str(opt.get("misconception") or "concept")[:16]}}
+                    if not opt.get("correct")
+                    else {}
+                ),
+            }
+        )
+        if opt.get("correct") and correct_index is None:
+            correct_index = len(options) - 1
+    if correct_index is None or len(options) < 2:
+        return None
+    blob = str(data["stem"]) + " ".join(o["text"] for o in options)
+    if plan is not None and not _leak_check(blob, plan, current_step):
+        return None
+    return {
+        "stem": str(data["stem"])[:60],
+        "options": options[: max(2, n_options)],
+        "require_evidence": require_evidence,
+        "_correct_index": correct_index,
+    }
+
+
+# ========== W6 reflecting 轨迹回放（程序化数据，禁止套话） ==========
+
+
+def build_replay_data(plan: dict, session: Any, *, fsrs_days: float | None = None) -> dict | None:
+    """回放卡数据 = plan.steps/step_stats/hypotheses/uptakes 的程序化投影；
+    无会话数据（零作答零提示零错因）返回 None（该块不渲染——禁套话有测试）。
+
+    W6 排期收口：fsrs_days 来自 learner_snapshot.fsrs_days（内部即 fsrs.days_until
+    (max stability)）——回放卡「X 天后复习」与 FSRS 排期同源同值，不另算口径；
+    无 FSRS 数据（无关联错题）时不带 review_schedule 键（前端不渲染排期行）。"""
+    steps = plan.get("steps") or []
+    stats = plan.get("step_stats") or {}
+    rows: list[dict] = []
+    wrong_total = 0
+    hint_total = 0
+    hypo_events = 0
+    for i, s in enumerate(steps, start=1):
+        if not isinstance(s, dict):
+            continue
+        st = stats.get(str(i)) or {}
+        wrong = int(s.get("wrong_count") or 0)
+        hypo = s.get("hypotheses") or []
+        wrong_total += wrong
+        hint_total += int(st.get("hints") or 0)
+        hypo_events += sum(int(h.get("count") or 0) for h in hypo if isinstance(h, dict))
+        rows.append(
+            {
+                "no": i,
+                "what": _slice_card_text(str(s.get("assertion") or ""), ""),
+                "wrong_count": wrong,
+                "attempts": int(st.get("attempts") or 0),
+                "hints": int(st.get("hints") or 0),
+                "scaffold_max": int(s.get("max_scaffold_reached") or 0),
+                "misconceptions": sorted(
+                    {
+                        str(h.get("misconception"))
+                        for h in hypo
+                        if isinstance(h, dict) and h.get("misconception") not in (None, "null")
+                    }
+                ),
+                "correct_count": int(s.get("correct_count") or 0),
+            }
+        )
+    detours = [d for d in (plan.get("detours") or []) if isinstance(d, dict)]
+    interaction_forms = [
+        h.get("form") for h in (plan.get("interaction_history") or []) if isinstance(h, dict)
+    ]
+    # V4（§5.6 数据飞轮可见性）：脆弱点行——routing_state 内 fragile 节点 ×
+    # 步 kp_name 列表（「慢而对」不是熟练，回放卡可见）
+    fragile_points: list[dict] = []
+    routing_state = plan.get("routing_state") if isinstance(plan.get("routing_state"), dict) else {}
+    for key, node in routing_state.items():
+        if not (isinstance(key, str) and key.startswith("s") and isinstance(node, dict)):
+            continue
+        if not node.get("fragile"):
+            continue
+        try:
+            sno = int(key[1:])
+        except ValueError:
+            continue
+        step = steps[sno - 1] if 1 <= sno <= len(steps) and isinstance(steps[sno - 1], dict) else {}
+        fragile_points.append(
+            {"step_no": sno, "kp_name": str(step.get("kp_name") or step.get("kp_code") or "")}
+        )
+    if wrong_total == 0 and hint_total == 0 and hypo_events == 0 and not detours and not fragile_points:
+        return None
+    out = {
+        "steps": rows,
+        "totals": {
+            "rounds": int(plan.get("rounds_total") or 0),
+            "wrong_total": wrong_total,
+            "hint_total": hint_total,
+            "hypo_events": hypo_events,
+            "detours": len(detours),
+        },
+        "forms_used": sorted({f for f in interaction_forms if f}),
+        "tier_path": [
+            {"tier": h.get("tier"), "reason": h.get("reason")}
+            for h in ((plan.get("tier_state") or {}).get("history") or [])
+            if isinstance(h, dict)
+        ],
+    }
+    # V4：脆弱点行（「慢而对」回流可见；空列表不带键防前端渲染空行）
+    if fragile_points:
+        out["fragile_points"] = fragile_points
+    # W6：FSRS 排期（与 fsrs.days_until 同源同值；无数据不带键）
+    if fsrs_days is not None:
+        try:
+            days = round(float(fsrs_days), 1)
+        except (TypeError, ValueError):
+            days = None
+        if days is not None and days >= 0:
+            out["review_schedule"] = {"days_until": days}
+    return out
+
+
+# ========== W7 transfer 改条件点选 ==========
+
+
+async def build_transfer_mods(chat_fn: ChatFn, question: str) -> dict | None:
+    data = await _chat_json(
+        chat_fn,
+        prompts.TRANSFER_POSE,
+        "题目：" + (question or "")[:400],
+        timeout=_MATERIAL_TIMEOUT_S,
+        max_tokens=280,
+    )
+    if not isinstance(data, dict) or not isinstance(data.get("mods"), list):
+        return None
+    mods = []
+    for m in data["mods"][:3]:
+        if isinstance(m, dict) and m.get("target") and isinstance(m.get("options"), list):
+            opts = [str(o)[:24] for o in m["options"][:2] if o]
+            if len(opts) >= 2:
+                mods.append({"target": str(m["target"])[:16], "options": opts})
+    return {"mods": mods[:3]} if mods else None
+
+
+def text_summary(form: str, payload: dict) -> str:
+    """交互回传的文本化摘要（历史回显 + LLM 判答兜底双用途，§6.2）"""
+    if not isinstance(payload, dict):
+        return "[作答]"
+    if form == "annotate":
+        sel = payload.get("selected_tokens") or payload.get("picked_regions") or []
+        return f"[圈画] 选中 {len(sel)} 处"
+    if form == "triage":
+        a = payload.get("assignment") or {}
+        return "[分拣] " + "、".join(f"{k}→{v}" for k, v in list(a.items())[:6])
+    if form == "restate_check":
+        if payload.get("all_correct"):
+            return "[挑错] 我认为全部正确"
+        return f"[挑错] 第 {payload.get('bad_sentence')} 句有问题"
+    if form == "sequence":
+        return "[排序] " + "→".join(payload.get("order") or [])
+    if form == "route_commit":
+        return f"[押注] 押 {payload.get('wager')}（理由 {int(payload.get('reason') or 0) + 1}）"
+    if form == "assemble":
+        parts = [
+            str((v or {}).get("latex") if isinstance(v, dict) else v) for v in payload.values() if v
+        ]
+        return "[拼装] " + " ; ".join(parts[:3])
+    if form == "cloze":
+        b = payload.get("blanks") or {}
+        return "[填空] " + "、".join(f"{k}={v}" for k, v in list(b.items())[:4])
+    if form == "errorhunt":
+        return f"[找错] {payload.get('bad_line')}，错因 {int(payload.get('cause_choice') or 0) + 1}"
+    if form == "selfex":
+        return f"[解释] 选了 {int(payload.get('chosen') or 0) + 1}"
+    if form == "binary":
+        return f"[判断] 选了 {payload.get('choice')}"
+    if form == "numline":
+        return "[数轴标注] " + str(payload.get("segments") or payload.get("drops") or "")[:60]
+    if form == "figure_probe":
+        return f"[图上点选] {len(payload.get('picked') or [])} 个点"
+    if form == "figure_slider":
+        return f"[滑块] {payload.get('values')}"
+    if form == "expr_input":
+        return f"[表达式] {str(payload.get('latex') or '')[:40]}"
+    return "[作答] " + str(payload)[:60]
+
+
+def normalize_expr_for_display(s: str) -> str:
+    return normalize_for_compare(s or "")
+
+
+# ===================================================================== #
+#  V4（student-guided-solving-v4 DESIGN §4.3 / B5）：5 新形式程序化物料构建
+#  沿 build_assemble_spec/build_cloze_spec 样板：零 LLM 可确定性单测，标准答案
+#  只进 `_` 前缀键；学生可见文本过 _leak_check；拿不到物料返回 None（fail-open，
+#  main 下发层沿降级链 expr_input → free_text(last_resort)）。
+# ===================================================================== #
+
+# 符号判断关键词（与 main._traits_of is_sign_judgment 同词表——单一事实源放此，
+# main 引用本常量避免两份漂移）
+SIGN_JUDGMENT_RE = re.compile(
+    r"单调|递增|递减|符号|正负|取正|取负|大于零|小于零|充要|充分|必要|奇偶"
+)
+_INTERVAL_SEMANTICS_RE = re.compile(r"区间|∪|\(-∞|-∞<|x<|x>|x≤|x≥|, *[-0-9]")
+
+
+def is_sign_judgment_step(step: dict) -> bool:
+    """步断言/reason 是否符号判断时刻（R-二元必二元的识别器，traits owner）。"""
+    blob = str((step or {}).get("assertion") or "") + str((step or {}).get("reason") or "")
+    return bool(SIGN_JUDGMENT_RE.search(blob))
+
+
+def _extract_boundary_points(text: str) -> list[float]:
+    """从断言抽取区间端点/临界点（程序化启发式：-∞ 排除；整数/一位小数）。"""
+    pts: list[float] = []
+    for m in re.finditer(r"-?\d+(?:\.\d)?", text or ""):
+        try:
+            v = float(m.group(0))
+        except ValueError:
+            continue
+        if abs(v) <= 1000 and v not in pts:
+            pts.append(v)
+    return pts[:6]
+
+
+def build_binary_spec(
+    step: dict,
+    *,
+    plan: dict | None = None,
+    current_step: int = 0,
+    question: str | None = None,
+) -> dict | None:
+    """binary 判断按钮组物料（R-二元必二元）：从步断言识别正/负/为零语义 →
+    三元按钮组；错误项绑定 maps_to 误解（hinge：答错即定位前置误解）。
+    无符号判断语义返回 None（fail-open → 下一形式）。"""
+    assertion = str((step or {}).get("assertion") or "")
+    reason = str((step or {}).get("reason") or "")
+    blob = f"{assertion} {reason}"
+    if not SIGN_JUDGMENT_RE.search(blob):
+        return None
+    positive = bool(re.search(r"> ?0|为正|取正|大于零|恒正|递增", blob))
+    negative = bool(re.search(r"< ?0|为负|取负|小于零|恒负|递减", blob))
+    options: list[dict] = [
+        {"id": "pos", "label": "正（> 0）", "maps_to": {"misconception": "concept"}},
+        {"id": "neg", "label": "负（< 0）", "maps_to": {"misconception": "sign_flip"}},
+        {"id": "zero", "label": "为零（= 0）", "maps_to": {"misconception": "calculation"}},
+    ]
+    if positive and not negative:
+        correct = "pos"
+    elif negative and not positive:
+        correct = "neg"
+    else:
+        return None  # 正负语义混同/无法判定 → 不冒充可判
+    q = question or f"结合条件判断：{assertion[:40]}——它取正还是取负？"
+    if plan is not None and not _leak_check(q, plan, current_step):
+        return None
+    # 正确项不放 maps_to；干扰项带误解映射
+    for opt in options:
+        if opt["id"] == correct:
+            opt.pop("maps_to", None)
+    return {
+        "question": q[:120],
+        "options": options,
+        "_correct": correct,
+    }
+
+
+_NUM_INEQ_RE = re.compile(
+    r"(?:x\s*([<>≤≥])\s*(-?\d+(?:\.\d+)?))|(?:(-?\d+(?:\.\d+)?)\s*([<>≤≥])\s*x)"
+)
+
+
+def build_numline_spec(
+    step: dict,
+    *,
+    mode: str = "sign",
+    plan: dict | None = None,
+    current_step: int = 0,
+) -> dict | None:
+    """numline 数轴物料（R-区间答案不让学生打字：解集/符号表一律 numline）。
+    mode=sign：从断言抽区间边界与正负语义 → 符号段标准（_segments）；
+    mode=drag：边界点作拖放定位目标（驻点/零点估值）。
+    抽取失败返回 None。"""
+    assertion = str((step or {}).get("assertion") or "")
+    reason = str((step or {}).get("reason") or "")
+    blob = f"{assertion} {reason}"
+    pts = _extract_boundary_points(blob)
+    if not pts:
+        return None
+    lo = min(pts) - 2
+    hi = max(pts) + 2
+    ticks = sorted({round(v, 2) for v in ([lo] + pts + [hi])})
+    if mode == "drag":
+        targets = [
+            {"id": f"t{i + 1}", "x": v, "tol": 0.5} for i, v in enumerate(pts[:3])
+        ]
+        prompt = "把关键点（零点/驻点）拖到数轴上大致的位置"
+        if plan is not None and not _leak_check(prompt, plan, current_step):
+            return None
+        return {
+            "mode": "drag",
+            "axis": {"min": lo, "max": hi, "points": ticks},
+            "prompt": prompt,
+            "targets": targets,
+        }
+    # mode=sign：从断言抽「x<k 上为负 / x>k 上为正」型符号段（启发式）
+    segments: list[dict] = []
+    positive = bool(re.search(r"为正|取正|大于零|递增", blob))
+    negative = bool(re.search(r"为负|取负|小于零|递减", blob))
+    if not (positive or negative):
+        return None
+    sign = "pos" if positive and not negative else "neg"
+    m = _NUM_INEQ_RE.search(blob)
+    if m:
+        op, right, left, op2 = m.groups()
+        k = float(right if right is not None else left)
+        if (op or op2) in ("<", "≤"):
+            segments.append({"from": lo, "to": k, "sign": sign})
+            segments.append({"from": k, "to": hi, "sign": "neg" if sign == "pos" else "pos"})
+        else:
+            segments.append({"from": k, "to": hi, "sign": sign})
+            segments.append({"from": lo, "to": k, "sign": "neg" if sign == "pos" else "pos"})
+    else:
+        segments.append({"from": lo, "to": hi, "sign": sign})
+    prompt = "在数轴上标出每个区间内式子的符号（正/负）"
+    if plan is not None and not _leak_check(prompt, plan, current_step):
+        return None
+    return {
+        "mode": "sign",
+        "axis": {"min": lo, "max": hi, "points": ticks},
+        "prompt": prompt,
+        "_segments": segments,
+    }
+
+
+def build_figure_probe_spec(
+    step: dict,
+    figure: dict | None,
+    *,
+    plan: dict | None = None,
+    current_step: int = 0,
+) -> dict | None:
+    """figure_probe 图上点选物料：消费 plan.steps[].figure 现有 jsxgraph plan JSON
+    （MathFigure 渲染底座），从图对象中取可点目标（标记点/极值点）。
+    无 figure plan 或图内无点对象 → None（无图题自动不命中，DESIGN §12.4）。"""
+    if not isinstance(figure, dict):
+        return None
+    # jsxgraph plan 约定：{objects/points/elements: [...]}——宽匹配取带 x/y 的点
+    raw_points: list[dict] = []
+    for key in ("points", "objects", "elements"):
+        val = figure.get(key)
+        if isinstance(val, list):
+            raw_points = [p for p in val if isinstance(p, dict) and {"x", "y"} <= set(p.keys())]
+            if raw_points:
+                break
+    if not raw_points:
+        return None
+    targets = [
+        {"id": str(p.get("id") or f"p{i + 1}"), "x": float(p["x"]), "y": float(p["y"]), "tol": 0.5}
+        for i, p in enumerate(raw_points[:3])
+    ]
+    prompt = str((step or {}).get("assertion") or "")[:60] or "在图上点出题目要求的关键点"
+    if plan is not None and not _leak_check(prompt, plan, current_step):
+        return None
+    return {
+        "figure": figure,
+        "mode": "point",
+        "prompt": prompt,
+        "targets": targets,
+    }
+
+
+def build_figure_slider_spec(
+    step: dict,
+    figure: dict | None,
+    *,
+    plan: dict | None = None,
+    current_step: int = 0,
+) -> dict | None:
+    """figure_slider 滑块参数试探物料：从 figure plan 抽参数化对象（含 a/b/k 等
+    参数键）→ 滑块组；_answer 由断言中的参数值给出。抽不到 → None。"""
+    if not isinstance(figure, dict):
+        return None
+    params = figure.get("params") if isinstance(figure.get("params"), dict) else None
+    if not params:
+        return None
+    sliders = []
+    answers: dict[str, dict] = {}
+    for k, v in list(params.items())[:3]:
+        try:
+            val = float(v)
+        except (TypeError, ValueError):
+            continue
+        sliders.append({"id": str(k), "min": val - 3, "max": val + 3, "step": 0.5, "value": val})
+        answers[str(k)] = {"value": val, "tol": 0.5}
+    if not sliders:
+        return None
+    prompt = str((step or {}).get("assertion") or "")[:60] or "拖动滑块，让图与题目条件一致"
+    if plan is not None and not _leak_check(prompt, plan, current_step):
+        return None
+    return {
+        "figure": figure,
+        "sliders": sliders,
+        "prompt": prompt,
+        "_answer": answers,
+    }
+
+
+_DEFAULT_KEYPAD = ["x", "^2", "(", ")", "/", "√", "π", "+", "-"]
+
+
+def build_expr_input_spec(
+    step: dict,
+    *,
+    plan: dict | None = None,
+    current_step: int = 0,
+    prompt: str | None = None,
+) -> dict | None:
+    """expr_input（last_resort 专用，非裸 LaTeX 文本框）：从本步断言提目标式作
+    _answers.expr；keypad 按题裁剪（目标式 tokens + 基础键）。抽不到式子 → None。"""
+    answer = extract_math_expr(str((step or {}).get("assertion") or ""))
+    if not answer:
+        return None
+    from app.skills.socratic_solver.mathcheck import tokenize_expr
+
+    toks = [t for t in tokenize_expr(answer) if t.strip()]
+    keypad = list(dict.fromkeys([t for t in toks if len(t) <= 4] + _DEFAULT_KEYPAD))[:14]
+    lead = prompt or "写出这一步的完整式子（点选面板输入）"
+    if plan is not None and not _leak_check(lead, plan, current_step):
+        return None
+    return {
+        "prompt": lead[:120],
+        "keypad": keypad,
+        "_answers": {"expr": answer},
+    }
+
+
+def build_step_substeps(
+    step: dict,
+    prev_step: dict | None = None,
+    *,
+    plan: dict | None = None,
+    current_step: int = 0,
+) -> list[dict] | None:
+    """L3 当前步拆解（DESIGN §5.5）：把当前步拆为 2-3 个结构化子交互
+    （做选择而非写答案）：binary 符号判断 → cloze 关系空位 → assemble 终式。
+    程序化从断言提取；可拆的子交互 <2 → None（退 L2 概念卡）。"""
+    substeps: list[dict] = []
+    binary = build_binary_spec(step, plan=plan, current_step=current_step)
+    if binary is not None:
+        substeps.append({"form": "binary", "spec": binary, "lead": "先判断这一步的符号方向"})
+    cloze = build_cloze_spec(step, blanks=1, mode="imitate", plan=plan, current_step=current_step)
+    if cloze is not None:
+        substeps.append({"form": "cloze", "spec": cloze, "lead": "补上这一步的关键关系"})
+    if len(substeps) < 2:
+        assemble = build_assemble_spec(
+            step, prev_step, plan=plan, current_step=current_step, palette_size=6
+        )
+        if assemble is not None:
+            substeps.append({"form": "assemble", "spec": assemble, "lead": "拼出这一步的式子"})
+    if len(substeps) < 2:
+        return None
+    return substeps[:3]
+
+
+async def build_transfer_check_spec(
+    chat_fn: ChatFn,
+    *,
+    question: str,
+    check_question: str,
+    check_answer: str,
+    plan: dict,
+    current_step: int,
+) -> dict | None:
+    """平行迁移题物料（§7.3）：以检验题为模板**同构不同数**——LLM 生成 +
+    程序校验（答案必须与原检验题不同但结构同存），过泄题检查；失败返回 None
+    （迁移是巩固不是第二道门，调用方 fail-open 直接 bridge）。"""
+    data = await _chat_json(
+        chat_fn,
+        prompts.TRANSFER_MATERIAL_SYSTEM,
+        "原检验小题：" + (check_question or "")[:200]
+        + "\n原检验答案形态（仅参考结构，禁止原样复用数值）：" + (check_answer or "")[:60]
+        + "\n原题背景（禁止泄入小题）：" + (question or "")[:200],
+        timeout=_MATERIAL_TIMEOUT_S,
+        max_tokens=400,
+    )
+    if not isinstance(data, dict):
+        return None
+    tq = str(data.get("question") or "").strip()
+    ta = str(data.get("answer") or "").strip()
+    if not tq or not ta:
+        return None
+    if normalize_for_compare(ta) == normalize_for_compare(check_answer):
+        return None  # 同数不算迁移题
+    if not _leak_check(tq, plan, current_step):
+        return None
+    return {"question": tq[:300], "answer": ta[:200]}
+
+
+async def build_probe_spec(
+    chat_fn: ChatFn,
+    *,
+    gap_kp_name: str,
+    misconception: str | None,
+    mastery_desc: str,
+    plan: dict,
+    current_step: int,
+) -> dict | None:
+    """probe 探测题物料（§7.1）：gap KP 不在原题 plan 内、无断言可程序化提取——
+    LLM 单题生成（~30 秒可答的判断/快筛题 + 2-3 选项含 maps_to），包装为 binary
+    spec。生成失败 → None（fail-open：跳过 probe 直接 teach，probe 是证实根因的
+    手段不是闸门）。泄题拦截由 main._detour_material_leak 扩列 probe_question 承担。"""
+    data = await _chat_json(
+        chat_fn,
+        prompts.PROBE_MATERIAL_SYSTEM,
+        prompts.PROBE_MATERIAL_USER.format(
+            kp_name=gap_kp_name,
+            misconception_zh=prompts.MISCONCEPTION_NAMES_ZH.get(misconception or "", "未定位"),
+            mastery_desc=mastery_desc,
+        ),
+        timeout=_MATERIAL_TIMEOUT_S,
+        max_tokens=300,
+    )
+    if not isinstance(data, dict):
+        return None
+    q = str(data.get("question") or "").strip()
+    if not q:
+        return None
+    options: list[dict] = []
+    correct_id: str | None = None
+    for i, opt in enumerate((data.get("options") or [])[:3]):
+        if not isinstance(opt, dict) or not opt.get("text"):
+            continue
+        oid = f"o{i + 1}"
+        item: dict = {"id": oid, "label": str(opt["text"])[:30]}
+        if not opt.get("correct"):
+            item["maps_to"] = {"misconception": str(opt.get("misconception") or "concept")[:16]}
+        else:
+            correct_id = oid
+        options.append(item)
+    if correct_id is None or len(options) < 2:
+        return None
+    return {"question": q[:160], "options": options, "_correct": correct_id}
+
+
+# ========== V4 RC4/A8：T9/L4 同构不同数孪生题（确定性程序化换数，零 LLM） ==========
+
+_TWIN_FUNC_DEF_RE = re.compile(r"([a-zA-Z]\w*)\(\s*([a-zA-Z])\s*\)\s*=\s*([^，。；,;\n$]+)")
+_TWIN_EVAL_POINT_RE = re.compile(r"([a-zA-Z]\w*)\(\s*(-?\d+(?:\.\d+)?)\s*\)")
+_TWIN_INLINE_MATH_RE = re.compile(r"\$([^$]+)\$")
+_TWIN_NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def _latex_expr_to_python(tex: str) -> str | None:
+    """受限 LaTeX→Python 表达式转换（幂/分数/根号/乘号/隐式乘法）；
+    转换异常返回 None（调用方诚实降级，不硬猜）。"""
+    try:
+        s = str(tex or "").strip()
+        if not s:
+            return None
+        s = re.sub(r"\\left|\\right", "", s)
+        s = s.replace("\\cdot", "*").replace("\\times", "*").replace("\\div", "/")
+        s = re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}", r"((\1)/(\2))", s)
+        s = re.sub(r"\\sqrt\{([^{}]+)\}", r"sqrt(\1)", s)
+        s = s.replace("^", "**")
+        s = re.sub(r"\\[a-zA-Z]+", "", s)  # 残余 LaTeX 命令剥离（转不出的形态交给 sympy 失败）
+        s = re.sub(r"[{}$]", "", s)
+        s = re.sub(r"(\d)([a-zA-Z(])", r"\1*\2", s)
+        s = re.sub(r"([a-zA-Z)])(\()", r"\1*\2", s)
+        s = re.sub(r"\)(\d|[a-zA-Z])", r")*\1", s)
+        return s
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _twin_sample_point(original_numbers: set[str], seed: str) -> int | None:
+    """确定性采样新代入点：md5(seed) 决定候选遍历序，避开原题全部数字（「与原题
+    不同数」的程序保证）；1-12 全部撞上才返回 None。"""
+    import hashlib
+
+    digest = hashlib.md5(str(seed).encode()).hexdigest()
+    order = sorted(range(1, 13), key=lambda i: digest[i % len(digest)])
+    num_set: set[float] = set()
+    for n in original_numbers:
+        try:
+            num_set.add(float(n))
+        except ValueError:
+            continue
+    for cand in order:
+        if float(cand) not in num_set:
+            return cand
+    return None
+
+
+async def build_twin_check_spec(
+    *,
+    check_question: str,
+    check_answer: str,
+    plan: dict,
+    current_step: int,
+    seed: str,
+) -> dict | None:
+    """T9/L4 同构不同数孪生题（RC4/A8；确定性程序化，零 LLM——rt_twin 不再复用
+    detour 状态机的 LLM 补课链）。源 = detour 检验题（已下发给学生的公开物料，
+    无泄题面）。构造 = **代入求值型换数**：对题干中的赋值点「x=a」换确定性采样
+    点 t（md5(seed) 定序、避开原题全部数字），函数式经受限 LaTeX→Python 转换后
+    sympy 沙箱程序化重算答案——同构（同一函数式/同一方法）、不同数（t 与重算
+    答案均 ≠ 原值）、确定性（零 LLM）。
+    题干不是可重算形态（无赋值点 / 函数式多变量 / 转换或求值失败）→ 返回 None
+    （调用方显式降级为 nudge 卡收尾，绝不静默冒充换数）。"""
+    question = str(check_question or "").strip()
+    if not question:
+        return None
+    # 函数定义式（f(x)=3x^2-2x+1）：inline math 段优先，退回全文匹配
+    func_def = None
+    for seg in [m.strip() for m in _TWIN_INLINE_MATH_RE.findall(question)] + [question]:
+        m = _TWIN_FUNC_DEF_RE.search(seg)
+        if m is not None:
+            func_def = m
+            break
+    if func_def is None:
+        return None
+    fname, var, rhs = func_def.group(1), func_def.group(2), func_def.group(3).strip()
+    if not rhs:
+        return None
+    # 求值点（f(2)）：须与函数定义同名（「求 f(2) 的值」形态）
+    eval_points = [
+        (m.group(1), m.group(2)) for m in _TWIN_EVAL_POINT_RE.finditer(question)
+    ]
+    if not any(fn == fname for fn, _v in eval_points):
+        return None
+    # 变量唯一性：函数式自由变量（排除函数名 token）必须恰为定义变量
+    from app.skills.socratic_solver.mathcheck import FN_TOKENS
+
+    letters = set(re.findall(r"[a-zA-Z]+", rhs)) - set(FN_TOKENS) - {fname}
+    if letters != {var}:
+        return None
+    nums = set(_TWIN_NUMBER_RE.findall(question)) | set(_TWIN_NUMBER_RE.findall(str(check_answer or "")))
+    t = _twin_sample_point(nums, seed)
+    if t is None:
+        return None
+    py_expr = _latex_expr_to_python(rhs)
+    if not py_expr:
+        return None
+    from app.providers.sandbox import run_sandbox
+
+    code = (
+        "from sympy import *\n"
+        "x = symbols('x')\n"
+        f"val = ({py_expr}).subs(x, {t})\n"
+        "print(nsimplify(val))\n"
+    )
+    try:
+        res = await run_sandbox(code, timeout_ms=4000)
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(res, dict) or res.get("exec_status") != "pass":
+        return None
+    stdout = str(res.get("stdout") or "").strip()
+    answer = stdout.splitlines()[-1].strip() if stdout else ""
+    if not answer or len(answer) > 24:
+        return None
+    twin_question = (
+        f"同款方法，换一组数再练一次：已知 ${fname}({var}) = {rhs}$，求 ${fname}({t})$ 的值。"
+    )
+    if not _leak_check(twin_question, plan, current_step):
+        return None
+    return {"question": twin_question, "answer": answer, "mode": "substitution", "sample_point": t}

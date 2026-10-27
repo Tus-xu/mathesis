@@ -61,7 +61,7 @@ from app.models.coursework import (
 )
 from app.models.database import get_db
 from app.models.event import Event
-from app.models.growth import KpPrerequisite, UserDailyStat
+from app.models.growth import UserDailyStat  # KpPrerequisite 查询迁至服务层 kp_graph
 from app.models.knowledge_point import KnowledgePoint
 from app.models.mastery_snapshot import MasterySnapshot
 from app.models.tutor_session import TutorSession
@@ -1565,31 +1565,18 @@ async def report_honesty(
 
 
 async def _kp_prereq_edges(db: AsyncSession) -> list[tuple[str, str]]:
-    """全部前置依赖边 (kp_code, prereq_code)"""
-    rs = await db.execute(select(KpPrerequisite.kp_code, KpPrerequisite.prereq_code))
-    return [(a, b) for a, b in rs.all()]
+    """全部前置依赖边 (kp_code, prereq_code)（sgv2：薄封装，逻辑在服务层 kp_graph，
+    只消费 status='approved' 边；GraphView 四端点行为不变）"""
+    from app.services.kp_graph import approved_prereq_edges
+
+    return await approved_prereq_edges(db)
 
 
 def _prereq_chain(edges: list[tuple[str, str]], kp_code: str, max_depth: int = 4) -> list[str]:
-    """沿 kp_prerequisites 反向 BFS（深度 ≤4），返回有序去重的前置链（不含起点）"""
-    adj: dict[str, list[str]] = {}
-    for code, prereq in edges:
-        adj.setdefault(code, []).append(prereq)
-    chain: list[str] = []
-    visited = {kp_code}
-    frontier = [kp_code]
-    for _ in range(max_depth):
-        nxt = []
-        for node in frontier:
-            for pre in adj.get(node, []):
-                if pre not in visited:
-                    visited.add(pre)
-                    chain.append(pre)
-                    nxt.append(pre)
-        if not nxt:
-            break
-        frontier = nxt
-    return chain
+    """前置链反向 BFS（sgv2：薄封装，与 socratic_solver detour 共用同一服务层实现）"""
+    from app.services.kp_graph import prereq_chain as _chain
+
+    return _chain(edges, kp_code, max_depth)
 
 
 @router.get("/knowledge-graph/pie")

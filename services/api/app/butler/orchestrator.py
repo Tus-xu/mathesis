@@ -51,7 +51,16 @@ class ButlerOrchestrator:
                 return
 
             # 事件 → 技能映射
-            if event_type in ("quiz_judge", "error_recorded", "mastery_changed", "error_reviewed"):
+            # G4b（DESIGN §5.2）：socratic_completed 并入学情刷新映射——引导会话结束的
+            # 掌握度/错因变化实时进画像，不等下一次登录；socratic_step 高频事件只落表
+            # 不触发刷新（防骚扰）
+            if event_type in (
+                "quiz_judge",
+                "error_recorded",
+                "mastery_changed",
+                "error_reviewed",
+                "socratic_completed",
+            ):
                 # 学情变化：静默刷新画像（不主动打扰）
                 await state.refresh_profile_from_mastery(db, user_id)
             elif event_type == "login":

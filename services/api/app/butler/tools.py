@@ -24,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.butler.contracts import ActorRole, ToolRisk
 from app.butler.executor import ToolExecutionContext
 from app.butler.registry import ToolDefinition, ToolRegistry
-from app.models.growth import KpPrerequisite
 from app.models.knowledge_point import KnowledgePoint
 from app.services import growth as growth_svc
 from app.services.platform_context import match_platform_item
@@ -107,16 +106,46 @@ async def query_weak_points(
     ]
 
 
-async def query_kp_deps(db: AsyncSession, kp_code: str) -> dict[str, Any]:
-    """知识图谱：查询某知识点的前置依赖链（ALEKS precedence relation）。"""
-    rs = await db.execute(select(KpPrerequisite).where(KpPrerequisite.kp_code == kp_code))
-    prereqs = [r.prereq_code for r in rs.scalars().all()]
-    kp = await db.execute(select(KnowledgePoint).where(KnowledgePoint.code == kp_code))
-    kp_row = kp.scalar_one_or_none()
+async def query_kp_deps(
+    db: AsyncSession, kp_code: str, user_id: uuid.UUID | None = None
+) -> dict[str, Any]:
+    """知识图谱：查询某知识点的前置依赖（G4b/G12：委托 kp_graph 服务层，与引导回溯
+    同口径，消除三套前置链口径并存）——只消费 status='approved' 边（未审批 draft 边
+    不参与）、一跳直接前置、名称经 knowledge_points 归一；user_id 提供时交叉掌握度
+    并按薄弱升序（缺掌握度记录的排最前=最薄弱）。
+
+    响应向后兼容：kp_code/kp_name/prereqs 原样；deps 为增量字段（registry 输出模型
+    同步扩可选字段）。registry handler 保持 (db, kp_code) 两参调用——图谱结构是全局的，
+    user_id 不进 registry 路径（test_handler_ignores_model_provided_user_id 契约）；
+    call_tool（orchestrator Function Calling 路径）带 user_id。"""
+    from app.services.kp_graph import approved_prereq_edges, kp_name_map, load_mastery_by_code
+
+    kp_row = (
+        await db.execute(select(KnowledgePoint.name).where(KnowledgePoint.code == kp_code))
+    ).scalar_one_or_none()
+    edges = await approved_prereq_edges(db)
+    prereqs = [pre for code, pre in edges if code == kp_code]
+    deps: list[dict[str, Any]] = []
+    if prereqs:
+        names = await kp_name_map(db, prereqs)
+        mastery_map: dict[str, float | None] = {}
+        if user_id is not None:
+            mastery_map = await load_mastery_by_code(db, user_id)
+        deps = [
+            {
+                "kp_code": c,
+                "kp_name": names.get(c) or c,
+                "mastery": mastery_map.get(c),
+            }
+            for c in prereqs
+        ]
+        if user_id is not None:
+            deps.sort(key=lambda d: (d["mastery"] if d["mastery"] is not None else 0.0))
     return {
         "kp_code": kp_code,
-        "kp_name": kp_row.name if kp_row else kp_code,
+        "kp_name": kp_row or kp_code,
         "prereqs": prereqs,
+        "deps": deps,
     }
 
 
@@ -232,7 +261,9 @@ async def call_tool(
             out: dict[str, Any] = fn(params.get("action", ""))
             return out
         if name == "query_kp_deps":
-            out = await fn(db, params.get("kp_code", ""))
+            # G4b：Function Calling 路径带 context user_id → deps 交叉掌握度
+            # （registry handler 路径不带——图谱结构全局、user_id 不进该契约）
+            out = await fn(db, params.get("kp_code", ""), user_id)
             return out
         if name == "supply_variants":
             out = await fn(
@@ -506,10 +537,19 @@ class PrerequisitesReadInput(BaseModel):
     kp_code: str = Field(min_length=1, max_length=64)
 
 
+class PrereqDepItem(BaseModel):
+    """前置依赖明细（G4b/G12 增量字段：名称归一 + 掌握度交叉，user_id 缺省时 mastery=None）"""
+
+    kp_code: str
+    kp_name: str
+    mastery: float | None = None
+
+
 class PrerequisitesReadOutput(BaseModel):
     kp_code: str
     kp_name: str
     prereqs: list[str]
+    deps: list[PrereqDepItem] = []  # G4b：增量字段，旧调用方无此键仍可校验
 
 
 class VariantsCreateInput(BaseModel):

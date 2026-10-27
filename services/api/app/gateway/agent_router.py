@@ -292,7 +292,10 @@ class ChatContext(BaseModel):
     workspace: str = "student"
     client_msg_id: str = Field(..., min_length=1, max_length=64)
     # 引导式解题会话内动作：hint / answer / answer_confirm / attempt（可空，空 = 学生作答）
+    # V3（CHAIN-DESIGN §6.2）：interact=交互卡结构化作答 / transfer=完成卡「考考 AI」出口
     tutor_action: str | None = None
+    # V3：交互卡回传（tutor_action=interact 时携带）——interaction_id 防伪 + form + payload
+    tutor_interaction: dict | None = None
     # 引导选项卡回传：精确恢复被点击的会话与步骤，禁止把选项当新题
     tutor_session_id: str | None = Field(default=None, max_length=64)
     tutor_step_no: int | None = Field(default=None, ge=1, le=64)
@@ -750,19 +753,67 @@ async def _build_chat_stream(
                     "tutor_session_id": body.context.tutor_session_id,
                     "tutor_action": body.context.tutor_action or "attempt",
                     "tutor_step_no": body.context.tutor_step_no,
+                    # sgv2（DESIGN §5.1）：client_msg_id 透传（学情事件幂等键）——
+                    # 三层 RouteDecision 分支都要带，漏任何一层该来源的幂等键缺失
+                    "client_msg_id": body.context.client_msg_id,
+                    # V3（§6.2）：交互卡回传透传（tutor_action=interact 时）
+                    **(
+                        {"tutor_interaction": body.context.tutor_interaction}
+                        if body.context.tutor_action == "interact" and body.context.tutor_interaction
+                        else {}
+                    ),
                 },
             )
         elif active_tutor is not None:
             log.info("chat.tutor_session_sticky", tutor_session_id=str(active_tutor.id))
             tutor_params: dict = {"question": user_message}
-            if body.context.tutor_action in ("hint", "answer", "answer_confirm", "attempt"):
+            # sgv2（DESIGN §6.1/CONTRACT §4.1）：白名单扩 detour_skip/resume——
+            # 两处白名单（此处与下方无会话动作兜底分支）必须同步扩值，只扩一处时
+            # degraded/abandoned 边界下的新动作会掉进 else 意图路由（历史上掉路由
+            # 曾致幻觉出题，下方分支注释即该事故补丁）
+            # V3（CHAIN-DESIGN §6.2）：扩 interact（交互卡作答）与 transfer（考考 AI）；
+            # tutor_interaction（interaction_id/form/payload）随之透传进 socratic_solver
+            # V4（DESIGN §11）：扩 help（「我没思路」结构化求助）/ demo_confirm /
+            # demo_retry（示范确认卡）/ nudge_resume / nudge_hint（对话回合收尾卡）
+            if body.context.tutor_action in (
+                "hint",
+                "answer",
+                "answer_confirm",
+                "attempt",
+                "detour_skip",
+                "resume",
+                "interact",
+                "transfer",
+                "help",
+                "demo_confirm",
+                "demo_retry",
+                "nudge_resume",
+                "nudge_hint",
+            ):
                 tutor_params["tutor_action"] = body.context.tutor_action
+                if body.context.tutor_action == "interact" and body.context.tutor_interaction:
+                    tutor_params["tutor_interaction"] = body.context.tutor_interaction
+            tutor_params["client_msg_id"] = body.context.client_msg_id
             decision = RouteDecision(
                 skill_id="socratic_solver",
                 confidence=0.99,
                 params=tutor_params,
             )
-        elif body.context.tutor_action in ("hint", "answer", "answer_confirm", "attempt"):
+        elif body.context.tutor_action in (
+            "hint",
+            "answer",
+            "answer_confirm",
+            "attempt",
+            "detour_skip",
+            "resume",
+            "interact",
+            "transfer",
+            "help",
+            "demo_confirm",
+            "demo_retry",
+            "nudge_resume",
+            "nudge_hint",
+        ):
             # 无 active 会话的动作消息（会话刚 revealed/completed）：仍交 socratic 状态机，
             # 技能侧粘连最近会话幂等重发完整解答或诚实兜底——
             # 绝不走意图路由（掉路由后模型幻觉自编题目，M2.2 修复）
@@ -770,7 +821,17 @@ async def _build_chat_stream(
             decision = RouteDecision(
                 skill_id="socratic_solver",
                 confidence=0.99,
-                params={"question": user_message, "tutor_action": body.context.tutor_action},
+                params={
+                    "question": user_message,
+                    "tutor_action": body.context.tutor_action,
+                    "client_msg_id": body.context.client_msg_id,
+                    # V3：交互回传透传（interact 动作；tutor_session_id 分支同样带上）
+                    **(
+                        {"tutor_interaction": body.context.tutor_interaction}
+                        if body.context.tutor_action == "interact" and body.context.tutor_interaction
+                        else {}
+                    ),
+                },
             )
         else:
             # L1-1 状态机 · 预检管线（迭代15 B7）：情绪 > 考试 > 变式 确定性有序检测，

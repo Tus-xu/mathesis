@@ -354,3 +354,44 @@ def extract_math_expr(text: str) -> str | None:
         if any(c.isdigit() for c in frag) and any(op in frag for op in "=+*/^"):
             return frag
     return None
+
+
+# ========== V3（CHAIN-DESIGN §9）：题目门禁共享常量与确定性打分（单一事实源） ==========
+# socratic_solver._problem_gate 与 kernel/router.py L0 直通共用——两处不各自维护。
+# 「引导我解一道二次函数题」的正确归宿是先出题（smart_quiz），不是无题引导。
+
+GENERATE_INTENT_RE = re.compile(
+    r"出[一二一几道个]?[道个套]?.{0,10}题"
+    r"|来[一二一几]?[道个套]?.{0,8}题"
+    r"|给我[查找].{0,10}题"
+    r"|[解做][一二一]?[道个].{0,12}题"
+    r"|考考我"
+    r"|出个题|来道题|出一套|帮我出题|找一道|随便出"
+    r"|^[来出][一二一]?[道个套]$|^[来出]两?[道个][^.。！!？?]{0,6}$"
+)
+
+# 题干特征打分（零 LLM，§9.1 ③）：设问词 +2 / 数学记号 +2 / 结构词 +1 / 长度 +1；≥4 过闸
+_QUESTION_ASK_RE = re.compile(
+    r"求|证明|计算|判断|是否|多少|取值|范围|解方程|解不等式|化简|怎么解|怎么算|怎么求|解出|算出|求出"
+)
+_MATH_NOTATION_RE = re.compile(
+    r"=|<|>|\\?\^|√|\\frac|\\sqrt|\\pi|[（(][^)）]*[,，][^)）]*[)）]|\\degree|°"
+)
+_STRUCTURE_RE = re.compile(r"已知|设[ a-zA-Z]|若[ a-zA-Z一-龥]|如图|图中|其中|记为")
+
+
+def problem_gate_score(text: str) -> int:
+    """确定性题干特征打分（≥4 → 视为带了真实题干；kernel router 与门禁共用）"""
+    t = (text or "").strip()
+    if not t:
+        return 0
+    score = 0
+    if _QUESTION_ASK_RE.search(t):
+        score += 2
+    if _MATH_NOTATION_RE.search(t):
+        score += 2
+    if _STRUCTURE_RE.search(t):
+        score += 1
+    if len(t) >= 12:
+        score += 1
+    return score

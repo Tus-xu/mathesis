@@ -1,6 +1,6 @@
 """学生库（math_arena :8000）语料维护脚本（PLAN §3.3 / §7.4，B3）。
 
-三个幂等数据动作（默认 dry-run，``--apply`` 才写库；物理数据一律保留）：
+幂等数据动作（默认 dry-run，``--apply`` 才写库；物理数据一律保留）：
 
 1. ``backfill-pep-chunk-meta``
    5 册白名单 PEP 学生教材 chunk 的 meta 补 ``origin/rights/batch_id`` 溯源标记
@@ -13,12 +13,19 @@
 3. ``clean-kp-prerequisites``
    ``kp_prerequisites`` 悬空边清理（R4 §3.3：9 条种子边引用 HS-01/DR-01 风格码，
    ``knowledge_points`` 一个都不存在；补边另立项）。
+   **sgv2（DESIGN §4.2 步骤 0/2，A15）：悬空检查从清理建议升级为硬失败**——
+   dry-run 检出悬空边即返回非零（阻断流水线语义）；--apply 清理后重新断言
+   全表覆盖率 = 100% 才算达成目标状态。
+4. ``check-code-alignment``
+   sgv2 A15 对齐校验：kp_prerequisites 全部 DISTINCT 码对 knowledge_points.code
+   的 JOIN 覆盖率必须 = 100%（<100% 返回非零，附缺失码与覆盖率）。
 
 用法（cwd = services/api）::
 
     uv run python -m scripts.maintain_student_corpus backfill-pep-chunk-meta [--apply]
     uv run python -m scripts.maintain_student_corpus soft-delete-test-pngs [--apply]
     uv run python -m scripts.maintain_student_corpus clean-kp-prerequisites [--apply]
+    uv run python -m scripts.maintain_student_corpus check-code-alignment
 """
 
 from __future__ import annotations
@@ -140,6 +147,9 @@ async def soft_delete_test_pngs(*, apply: bool) -> int:
 
 
 async def clean_kp_prerequisites(*, apply: bool) -> int:
+    """sgv2（DESIGN §4.2 步骤 0/2，A15）：悬空边检查升级为**硬失败**——
+    dry-run 检出悬空边即返回 1（阻断流水线：边码悬空 = 前置链恒空 = detour 空转，
+    不得以「清理建议」状态放行）；--apply 清理后重新断言覆盖率 100% 才返回 0。"""
     from app.models.database import async_session_factory
 
     async with async_session_factory() as db:
@@ -162,8 +172,13 @@ async def clean_kp_prerequisites(*, apply: bool) -> int:
             print("[OK] 无悬空边（幂等：目标状态已达成）")
             return 0
         if not apply:
-            print(f"[DRY-RUN] 未写库；加 --apply 删除 {len(rows)} 条悬空边（补边另立项）")
-            return 0
+            print(
+                f"[HARD-FAIL] 检出 {len(rows)} 条悬空边（sgv2 A15：编码空间未对齐）——"
+                "悬空边使前置链恒空、detour 静默空转，dry-run 按硬失败退出。"
+                "处理：先把细粒度知识点写入 knowledge_points（挂 MATH-G 章节父节点），"
+                "或加 --apply 删除悬空边（课标骨架边另行重建）。"
+            )
+            return 1
         result = await db.execute(text("""
                 DELETE FROM kp_prerequisites pr
                 WHERE NOT EXISTS (SELECT 1 FROM knowledge_points kp WHERE kp.code = pr.kp_code)
@@ -171,13 +186,48 @@ async def clean_kp_prerequisites(*, apply: bool) -> int:
                 """))
         await db.commit()
         print(f"[APPLIED] 已删除 {result.rowcount} 条悬空边")
+        # 清理后必须全表对齐 100%，否则清理不彻底（半对齐状态同样阻断）
+        from app.services.kp_graph import assert_code_alignment
+
+        report = await assert_code_alignment(db)
+        if report["coverage"] < 1.0:
+            print(
+                f"[HARD-FAIL] 清理后覆盖率仍 {report['coverage']:.0%} < 100%"
+                f"（missing={report['missing'][:10]}）——存在未清理干净的悬空码"
+            )
+            return 1
+        print("[OK] 清理后全表对齐覆盖率 100%（A15 达成）")
         return 0
+
+
+async def check_code_alignment() -> int:
+    """sgv2 A15 对齐校验：覆盖率 = 100% 才通过（供流水线/部署前置检查）"""
+    from app.models.database import async_session_factory
+    from app.services.kp_graph import assert_code_alignment
+
+    async with async_session_factory() as db:
+        report = await assert_code_alignment(db)
+    print(
+        f"kp_prerequisites 编码对齐：{report['total']} 个 DISTINCT 边码，"
+        f"覆盖率 {report['coverage']:.0%}"
+    )
+    if report["missing"]:
+        print(f"缺失码（不在 knowledge_points.code）：{report['missing']}")
+    if report["coverage"] < 1.0:
+        print(
+            "[HARD-FAIL] 覆盖率 < 100%（A15）——detour 将降级为强制加档并告警，"
+            "绕行功能在对齐前不得标记上线（CONTRACT §6.9）"
+        )
+        return 1
+    print("[OK] 全部边码存在于 knowledge_points.code（A15 达成）")
+    return 0
 
 
 ACTIONS = {
     "backfill-pep-chunk-meta": backfill_pep_chunk_meta,
     "soft-delete-test-pngs": soft_delete_test_pngs,
     "clean-kp-prerequisites": clean_kp_prerequisites,
+    "check-code-alignment": check_code_alignment,
 }
 
 
@@ -186,7 +236,11 @@ def main() -> None:
     parser.add_argument("action", choices=sorted(ACTIONS), help="维护动作")
     parser.add_argument("--apply", action="store_true", help="实际写库（缺省 dry-run）")
     args = parser.parse_args()
-    sys.exit(asyncio.run(ACTIONS[args.action](apply=args.apply)))
+    action = ACTIONS[args.action]
+    # check-code-alignment 是只读校验，无 --apply 语义
+    if action is check_code_alignment:
+        sys.exit(asyncio.run(action()))
+    sys.exit(asyncio.run(action(apply=args.apply)))
 
 
 if __name__ == "__main__":

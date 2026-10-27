@@ -388,3 +388,139 @@ def get_learning_profile_service() -> LearningProfileService:
     if _service is None:
         _service = LearningProfileService()
     return _service
+
+
+# ===================================================================== #
+#  V3（CHAIN-DESIGN §7.1）：学情信号总线 learner_snapshot——四源聚合窄接口
+#  （mastery + BKT 后验 + FSRS 可提取性 + 画像薄弱 + 前置链健康度）。
+#  BKT 与 FSRS 由此首次进入引导决策（tier 分层的输入，policy.tier_of 消费）。
+#  fail-open：任何源失败返回部分快照（缺项 None），绝不抛给引导链路。
+# ===================================================================== #
+
+
+async def learner_snapshot(
+    db: AsyncSession,
+    user_id: str | uuid.UUID,
+    *,
+    kp_codes: list[str] | None = None,
+) -> dict:
+    """引导分层用的学情快照（§7.1 表逐源落码）：
+
+    返回 {
+      "mastery": float|None,        # 本题 kp 集合的平均掌握度（MasteryRecord）
+      "bkt_p": float|None,          # BKT 后验（should_use_bkt 达标才有——首个真实调用方）
+      "answer_count": int,          # 单人累计作答量（BKT 门槛判据）
+      "fsrs_r": float|None,         # 相关 kp 关联错题的最低可提取性（遗忘惩罚输入）
+      "fsrs_days": float|None,      # 对应复习排期天数（reflecting 回放展示用）
+      "weak_hit": bool,             # 本题 kp 命中画像 weak_top3
+      "prereq_gap": bool,           # 前置链存在 <0.4 祖先
+      "prereq_unavailable": bool,   # 前置源 fail-open（零邻接/编码未对齐——可观测不静默）
+    }
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text as _text
+
+    from app.services import bkt as bkt_svc
+
+    uid = str(user_id)
+    snap: dict = {
+        "mastery": None,
+        "bkt_p": None,
+        "answer_count": 0,
+        "fsrs_r": None,
+        "fsrs_days": None,
+        "weak_hit": False,
+        "prereq_gap": False,
+        "prereq_unavailable": False,
+        "fragile_hit": False,
+    }
+    codes = [c for c in (kp_codes or []) if c]
+
+    # 源 1+2：mastery + 作答量（kp 集合过滤；无 codes → 全量口径）
+    with contextlib_suppress():
+        rows = (
+            await db.execute(
+                _text(
+                    "SELECT mr.mastery, mr.practice_count, mr.correct_count, kp.code "
+                    "FROM mastery_records mr JOIN knowledge_points kp ON kp.id = mr.kp_id "
+                    "WHERE mr.user_id = :uid"
+                    + (" AND kp.code = ANY(:codes)" if codes else "")
+                ),
+                {"uid": uid, **({"codes": codes} if codes else {})},
+            )
+        ).all()
+        vals = [float(r[0]) for r in rows if r[0] is not None]
+        if vals:
+            snap["mastery"] = round(sum(vals) / len(vals), 4)
+        snap["answer_count"] = int(sum(int(r[1] or 0) for r in rows))
+        # 源 2：BKT 后验（数据达标自动生效；块式重建：correct 序 + wrong 序近似）
+        if rows and bkt_svc.should_use_bkt(snap["answer_count"]):
+            total_c = sum(int(r[2] or 0) for r in rows)
+            snap["bkt_p"] = bkt_svc.bkt_mastery_after_block(
+                0.4, total_c, snap["answer_count"]
+            )
+
+    # 源 3：FSRS 可提取性（相关 kp 错题缓存列的最低 R——「学过但正在遗忘」）
+    with contextlib_suppress():
+        frows = (
+            await db.execute(
+                _text(
+                    "SELECT er.fsrs_retrievability, er.fsrs_stability FROM error_records er "
+                    "WHERE er.user_id = :uid AND er.deleted_at IS NULL "
+                    "AND er.fsrs_retrievability IS NOT NULL"
+                    + (" AND er.kp_code = ANY(:codes)" if codes else "")
+                ),
+                {"uid": uid, **({"codes": codes} if codes else {})},
+            )
+        ).all()
+        rs = [float(r[0]) for r in frows if r[0] is not None]
+        if rs:
+            snap["fsrs_r"] = min(rs)
+            stab = [float(r[1]) for r in frows if r[1] is not None]
+            if stab:
+                from app.services.fsrs import days_until
+
+                snap["fsrs_days"] = days_until(max(stab))
+
+    # 源 4：画像薄弱命中（weak_top3 与本题 kp 交集）
+    with contextlib_suppress():
+        svc = get_learning_profile_service()
+        card = await svc.build_profile_card(db, uid, role="student")
+        weak_codes = {str(w.get("code")) for w in (card or {}).get("weak_top3") or []}
+        snap["weak_hit"] = bool(codes) and bool(weak_codes & set(codes))
+
+    # 源 5：前置链健康度（首 kp 的 locate_gap；零邻接 → prereq_unavailable 可观测标记）
+    if codes:
+        with contextlib_suppress():
+            from app.services.kp_graph import locate_gap
+
+            gap = await locate_gap(db, uuid.UUID(uid), codes[0])
+            if getattr(gap, "zero_adjacency", False):
+                snap["prereq_unavailable"] = True
+            elif getattr(gap, "gap_kp", None):
+                snap["prereq_gap"] = True
+    # 源 6（V4 §5.6 数据飞轮）：fragile_hit——近 7 天该 kp 存在「慢而对」fragile
+    # LearningEvent（payload.fragile=true，record_step_outcome 落）→ tier 封顶不升
+    with contextlib_suppress():
+        frows = (
+            await db.execute(
+                _text(
+                    "SELECT COUNT(*) FROM learning_events "
+                    "WHERE user_id = :uid AND event_type = 'socratic_step' "
+                    "AND created_at >= :cut "
+                    "AND payload->>'fragile' = 'true'"
+                    + (" AND payload->>'kp_code' = ANY(:codes)" if codes else "")
+                ),
+                {"uid": uid, "cut": datetime.now(UTC) - timedelta(days=_LOOKBACK_DAYS), **({"codes": codes} if codes else {})},
+            )
+        ).scalar()
+        snap["fragile_hit"] = bool(int(frows or 0))
+    _ = datetime.now(UTC)  # 保持 import 对称（快照不含时间戳——调用方按需取）
+    return snap
+
+
+def contextlib_suppress():
+    import contextlib
+
+    return contextlib.suppress(Exception)

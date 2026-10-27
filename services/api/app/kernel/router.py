@@ -94,6 +94,30 @@ def _has_task_substance(text: str) -> bool:
     return any(sig in compact for sig in _TASK_SIGNAL_CHARS)
 
 
+def _quiz_intent_redirect(message: str) -> str | None:
+    """V3（CHAIN-DESIGN §9.2）：出题意图改派——「引导我解一道二次函数题」的正确归宿
+    是先出题。命中 GENERATE_INTENT_RE 且无题干特征（problem_gate_score<4）→
+    改派 "smart_quiz"（共享常量从 socratic_solver.parsing 导入，两处不各自维护）。
+    返回 None = 非出题意图，调用方维持原判。
+    """
+    from app.skills.socratic_solver.parsing import GENERATE_INTENT_RE, problem_gate_score
+
+    text = (message or "").strip()
+    if not text:
+        return None
+    if GENERATE_INTENT_RE.search(text) and problem_gate_score(text) < 4:
+        return "smart_quiz"
+    return None
+
+
+def _socratic_gate_ok(message: str) -> bool:
+    """V3（§9.2）：L2 不可用回落 socratic 的升级门——problem_gate 确定性打分 <4
+    视为「无题干」，不得回落解题技能（宁可 chat 澄清，绝不无题引导）。"""
+    from app.skills.socratic_solver.parsing import problem_gate_score
+
+    return problem_gate_score(message or "") >= 4
+
+
 # ADR-022 影子评测：本地 skill_id ↔ 星辰 intent 8 值枚举映射（用于 agree 判定）
 _INTENT_SKILL_MAP: dict[str, str] = {
     "chat": "chat",
@@ -209,6 +233,17 @@ class IntentRouter:
             and l0_hint.skill_id != "chat"
             and _has_task_substance(route_message)
         ):
+            # V3（§9.2）：直通保持（意图识别不背锅），但 socratic 直通前查出题意图——
+            # 出题意图命中且无题干 → 改派 smart_quiz（先出题再回流引导）
+            if l0_hint.skill_id == "socratic_solver":
+                redirected = _quiz_intent_redirect(route_message)
+                if redirected:
+                    log.info("router.quiz_intent_redirect", skill_id=redirected, latency_ms=0)
+                    decision = RouteDecision(
+                        skill_id=redirected, confidence=0.9, params={"question": message}
+                    )
+                    self._fire_shadow_eval(message, decision, surface, user_id)
+                    return decision
             log.info(
                 "router.l0_fastpath",
                 skill_id=l0_hint.skill_id,
@@ -288,19 +323,48 @@ class IntentRouter:
             # slash 兜底：消息有实质内容才回落点亮技能，否则回 chat
             # （避免"/解题 你好"这类消息被强行拖进解题管线）
             if _has_task_substance(route_message):
-                log.info("router.l0_hit", skill_id=l0_hint.skill_id, degraded="l2_unavailable")
-                self._fire_shadow_eval(message, l0_hint, surface, user_id)
-                return l0_hint
-            log.info("router.l0_hint_dropped", hint=l0_hint.skill_id, reason="no_task_substance")
+                # V3（§9.2）：_has_task_substance 升级——回落 socratic 需过题目门禁
+                # （确定性打分 ≥4 或出题改派），否则宁可 chat 澄清
+                if l0_hint.skill_id == "socratic_solver":
+                    redirected = _quiz_intent_redirect(route_message)
+                    if redirected:
+                        log.info(
+                            "router.quiz_intent_redirect", skill_id=redirected, degraded="l2_unavailable"
+                        )
+                        decision = RouteDecision(
+                            skill_id=redirected, confidence=0.9, params={"question": message}
+                        )
+                        self._fire_shadow_eval(message, decision, surface, user_id)
+                        return decision
+                    if not _socratic_gate_ok(route_message):
+                        log.info(
+                            "router.l0_hint_dropped",
+                            hint=l0_hint.skill_id,
+                            reason="problem_gate_low_score",
+                        )
+                        l0_hint = None  # 落到下方 chat 兜底
+                if l0_hint is not None:
+                    log.info("router.l0_hit", skill_id=l0_hint.skill_id, degraded="l2_unavailable")
+                    self._fire_shadow_eval(message, l0_hint, surface, user_id)
+                    return l0_hint
+            else:
+                log.info("router.l0_hint_dropped", hint=l0_hint.skill_id, reason="no_task_substance")
         elif pinned_ids and _has_task_substance(route_message):
             # 点亮兜底：L2 不可用且有实质内容时按首个点亮技能路由
+            fallback_skill = pinned_ids[0]
+            if fallback_skill == "socratic_solver":
+                redirected = _quiz_intent_redirect(route_message)
+                if redirected:
+                    fallback_skill = redirected
+                elif not _socratic_gate_ok(route_message):
+                    fallback_skill = "chat"
             decision = RouteDecision(
-                skill_id=pinned_ids[0],
+                skill_id=fallback_skill,
                 confidence=0.5,
                 params={"question": message},
                 need_clarify=False,
             )
-            log.info("router.pinned_fallback", skill_id=pinned_ids[0], degraded="l2_unavailable")
+            log.info("router.pinned_fallback", skill_id=fallback_skill, degraded="l2_unavailable")
             self._fire_shadow_eval(message, decision, surface, user_id)
             return decision
         decision = RouteDecision(
@@ -456,6 +520,16 @@ class IntentRouter:
             )
             and not any(kw in followup for kw in ("不用", "先不", "别引导", "不需要引导"))
         ):
+            # V3（§9.2）：出题意图命中且无题干（"引导我解一道二次函数题"）→ 改派
+            # smart_quiz 先出题，题干就位后回流 socratic——无题绝不引导
+            redirected = _quiz_intent_redirect(message)
+            if redirected:
+                return RouteDecision(
+                    skill_id=redirected,
+                    confidence=0.85,
+                    params={"question": message},
+                    need_clarify=False,
+                )
             return RouteDecision(
                 skill_id="socratic_solver",
                 confidence=0.85,

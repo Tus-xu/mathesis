@@ -54,16 +54,26 @@ def should_use_bkt(user_answer_count: int) -> bool:
     return int(user_answer_count or 0) >= BKT_MIN_ANSWERS
 
 
-def bkt_update(prior_mastery: float, correct: bool, params: BKTParams | None = None) -> float:
+def bkt_update(
+    prior_mastery: float,
+    correct: bool,
+    params: BKTParams | None = None,
+    *,
+    evidence_weight: float = 1.0,
+) -> float:
     """标准 BKT 概率更新（接口预留，供数据达标后接入）。
 
     prior_mastery：当前 P(掌握) 后验（0~1）；correct：本次作答是否正确。
+    V3（CHAIN-DESIGN §5.0/B11）：evidence_weight 可选参（0~1，默认 1.0）——
+    证据粒度权重（点选 0.5 / 拼装 1.0），pT 按权重缩放（弱证据的学习迁移
+    也弱）；贝叶斯后验本身不缩放（观测就是观测，权重只作用于迁移项）。
     返回更新后的 P(掌握)，clamp [0,1]。
     """
     p = params or DEFAULT_PARAMS
     p_l = float(prior_mastery)
     if not 0.0 <= p_l <= 1.0:
         raise ValueError(f"prior_mastery 必须在 [0,1]，收到 {p_l}")
+    w = max(0.0, min(float(evidence_weight or 1.0), 1.0))
     if correct:
         # P(掌握 | 答对) = P(L)·(1-pS) / (P(L)·(1-pS) + (1-P(L))·pG)
         num = p_l * (1 - p.p_s)
@@ -74,10 +84,10 @@ def bkt_update(prior_mastery: float, correct: bool, params: BKTParams | None = N
         denom = num + (1 - p_l) * (1 - p.p_g)
     if denom <= 0:
         return p_l
-    # 再叠加迁移：答对后下一时刻的掌握概率 = 后验 + (1-后验)·pT
+    # 再叠加迁移：答对后下一时刻的掌握概率 = 后验 + (1-后验)·pT（按证据权重缩放）
     posterior = num / denom
     if correct:
-        posterior = posterior + (1 - posterior) * p.p_t
+        posterior = posterior + (1 - posterior) * p.p_t * w
     return round(min(1.0, max(0.0, posterior)), 4)
 
 
@@ -86,6 +96,8 @@ def bkt_mastery_after_block(
     correct_count: int,
     total: int,
     params: BKTParams | None = None,
+    *,
+    evidence_weight: float = 1.0,
 ) -> float:
     """连续作答块后的掌握度（逐题顺序更新，接口预留）。"""
     m = float(prior_mastery)
@@ -93,5 +105,5 @@ def bkt_mastery_after_block(
         return m
     seq = [True] * max(0, correct_count) + [False] * max(0, total - correct_count)
     for ok in seq:
-        m = bkt_update(m, ok, params)
+        m = bkt_update(m, ok, params, evidence_weight=evidence_weight)
     return m

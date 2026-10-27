@@ -1,4 +1,4 @@
-"""知识点前置依赖种子脚本（M2 迭代16 第二批 W5）
+"""知识点前置依赖种子脚本（M2 迭代16 第二批 W5；sgv2 §4.2 步骤 2 对齐断言）
 
 向 kp_prerequisites 表扩充高中数学主干前置依赖边（ALEKS precedence
 relation，追根溯源数据源）。第一批迁移 m2_010_growth_foundation 已种子
@@ -12,14 +12,21 @@ relation，追根溯源数据源）。第一批迁移 m2_010_growth_foundation �
     DR-   导数                    JH-   解析几何    SG-  立体几何
     PL-   概率统计
 
+⚠️ sgv2 编码对齐断言（DESIGN §4.2 步骤 2 / A15，阻断式）：
+执行时断言「kp_prerequisites 存量边 ∪ 本次待插入边」全部 DISTINCT 码对
+knowledge_points.code 的 JOIN 覆盖率 = 100%，低于即 fail、**不写入任何边**——
+边码与知识点表不同空间时会静默悬空（前置链恒空、detour 空转），这是
+student-guided-solving-v2 明确禁止的静默空壳。未对齐时先补齐
+knowledge_points 细粒度码（挂 MATH-G 章节父节点）或清理悬空边
+（scripts.maintain_student_corpus clean-kp-prerequisites --apply）。
+
+写入值：source='curriculum'、status='approved'（DESIGN §4.2 步骤 1 课标骨架语义；
+查询侧只消费 approved）。
+
 用法：
     cd services/api
-    python -m scripts.seed_kp_prerequisites            # 幂等写入（ON CONFLICT DO NOTHING）
+    python -m scripts.seed_kp_prerequisites            # 对齐断言 + 幂等写入
     python -m scripts.seed_kp_prerequisites --check    # 只打印将插入的边，不连数据库
-
-重要说明：依赖边按 code 引用，kp_prerequisites 对 knowledge_points 无外键约束；
-knowledge_points 表当前只有 MATH-G1-FUNC-001 等章节级码，可能不含本表细粒度码。
-kp 表无对应码的边会静默存在，待题库标注对齐后生效，不影响写入。
 幂等：ON CONFLICT DO NOTHING，可重复执行。
 """
 
@@ -84,6 +91,74 @@ EDGES: list[tuple[str, str]] = [
 ]
 
 
+# V3 A15（CHAIN-DESIGN §9.4）：SET-/HS-/DR- 系码 ↔ MATH-G 系码映射表。
+# 部署库的 knowledge_points 可能只有 MATH-G 空间码（growth_router.py:795 的
+# MATH-G1-SET-101 / import 脚本的 MATH-G1-FUNC-104 / MATH-G1-TRIG-001 为证），
+# 边表码与知识点码两空间不交集 → locate_gap 零邻接 → detour 空转。
+# seed 时按库内实际存在的码空间探测式翻译：SET 系码在库 → 原样；不在库而
+# MATH-G 别名在库 → 翻译后写入；两者都不在 → 保持原码由对齐断言如实阻断。
+CODE_ALIASES: dict[str, list[str]] = {
+    "SET-01": ["MATH-G1-SET-101", "MATH-G1-SET"],
+    "HS-01": ["MATH-G1-FUNC-101", "MATH-G1-FUNC"],
+    "HS-02": ["MATH-G1-FUNC-102", "MATH-G1-FUNC"],
+    "HS-03": ["MATH-G1-FUNC-103", "MATH-G1-FUNC"],
+    "EL-01": ["MATH-G1-EXP-101", "MATH-G2-EXP-101"],
+    "EL-02": ["MATH-G1-EXP-102", "MATH-G2-EXP-102"],
+    "TG-01": ["MATH-G1-TRIG-001", "MATH-G1-TRIG"],
+    "TG-02": ["MATH-G1-TRIG-002", "MATH-G1-TRIG"],
+    "TG-03": ["MATH-G1-TRIG-003", "MATH-G1-TRIG"],
+    "TG-04": ["MATH-G1-TRIG-004", "MATH-G1-TRIG"],
+    "VE-01": ["MATH-G1-VEC-101", "MATH-G1-VEC"],
+    "VE-02": ["MATH-G2-VEC-101", "MATH-G2-VEC"],
+    "SL-01": ["MATH-G1-SEQ-101", "MATH-G1-SEQ"],
+    "SL-02": ["MATH-G1-SEQ-102", "MATH-G1-SEQ"],
+    "SL-03": ["MATH-G1-SEQ-103", "MATH-G1-SEQ"],
+    "DR-01": ["MATH-G2-DERIV-101", "MATH-G2-DERIV"],
+    "DR-02": ["MATH-G2-DERIV-102", "MATH-G2-DERIV"],
+    "DR-03": ["MATH-G2-DERIV-103", "MATH-G2-DERIV"],
+    "JH-01": ["MATH-G2-ANA-101", "MATH-G2-ANA"],
+    "JH-02": ["MATH-G2-ANA-102", "MATH-G2-ANA"],
+    "JH-03": ["MATH-G2-ANA-103", "MATH-G2-ANA"],
+    "SG-01": ["MATH-G2-SOL-101", "MATH-G2-SOL"],
+    "SG-02": ["MATH-G2-SOL-102", "MATH-G2-SOL"],
+    "SG-03": ["MATH-G2-SOL-103", "MATH-G2-SOL"],
+    "PL-01": ["MATH-G2-PROB-101", "MATH-G2-PROB"],
+    "PL-02": ["MATH-G2-PROB-102", "MATH-G2-PROB"],
+    "PL-03": ["MATH-G2-PROB-103", "MATH-G2-PROB"],
+    "PL-04": ["MATH-G2-PROB-104", "MATH-G2-PROB"],
+    "PL-05": ["MATH-G2-PROB-105", "MATH-G2-PROB"],
+}
+
+
+async def resolve_codes_to_space(db, edges: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """A15 探测式码空间翻译：库内存在 SET 系码 → 原样；否则逐码查 CODE_ALIASES
+    命中库内存在的 MATH-G 码 → 翻译。翻译结果仍交对齐断言把关（解析不到保持
+    原码，由 assert 阻断并报缺失码——绝不静默写悬空边）。"""
+    from sqlalchemy import select
+
+    from app.models.knowledge_point import KnowledgePoint
+
+    rs = await db.execute(select(KnowledgePoint.code))
+    in_db = {r[0] for r in rs.all()}
+    codes = {c for e in edges for c in e}
+    if codes and codes <= in_db:
+        return edges  # SET 系码全部在库：两空间一致，无需翻译
+    alias_hit: dict[str, str] = {}
+    for code in sorted(codes):
+        if code in in_db:
+            continue
+        for alias in CODE_ALIASES.get(code) or []:
+            if alias in in_db:
+                alias_hit[code] = alias
+                break
+    if not alias_hit:
+        return edges
+    translated = [
+        (alias_hit.get(kp, kp), alias_hit.get(pre, pre)) for kp, pre in edges
+    ]
+    return translated
+
+
 def check() -> None:
     """--check 模式：只打印边表，不连数据库"""
     print("=" * 60)
@@ -99,18 +174,52 @@ def check() -> None:
         seen.add((kp_code, prereq_code))
         print(f"  {kp_code:<8} 依赖  {prereq_code}{tag}")
     print(f"\n共 {len(EDGES)} 条边（去重后 {len(seen)} 条，重复 {dup} 条）")
-    print("提示: 依赖边按 code 引用，kp 表无对应码的边静默存在、待题库标注对齐后生效。")
+    print(
+        "对齐断言（A15）：实跑时将断言「存量边 ∪ 本次边」全部码存在于 knowledge_points.code，"
+        "覆盖率 <100% 即阻断写入（不在 knowledge_points 的边会静默悬空）。"
+    )
+
+
+async def assert_edges_alignable(db, edges: list[tuple[str, str]]) -> dict:
+    """sgv2 §4.2 步骤 2（A15）：写入前预检——「存量边 ∪ 本次待插入边」全部 DISTINCT 码
+    对 knowledge_points.code 的 JOIN 覆盖率必须 = 100%，否则抛 RuntimeError 阻断。"""
+    from sqlalchemy import select
+
+    from app.models.growth import KpPrerequisite
+    from app.models.knowledge_point import KnowledgePoint
+
+    codes = {c for edge in edges for c in edge}
+    rs = await db.execute(select(KpPrerequisite.kp_code).distinct())
+    codes |= {r[0] for r in rs.all()}
+    rs2 = await db.execute(select(KpPrerequisite.prereq_code).distinct())
+    codes |= {r[0] for r in rs2.all()}
+    if not codes:
+        return {"total": 0, "missing": [], "coverage": 1.0}
+    kp_rs = await db.execute(select(KnowledgePoint.code))
+    kp_codes = {r[0] for r in kp_rs.all()}
+    missing = sorted(codes - kp_codes)
+    coverage = (len(codes) - len(missing)) / len(codes)
+    if missing:
+        raise RuntimeError(
+            "kp_prerequisites 编码对齐断言失败（A15，阻断写入）："
+            f"{len(missing)}/{len(codes)} 个边码不存在于 knowledge_points.code，"
+            f"覆盖率 {coverage:.0%} < 100%。缺失码样例：{missing[:10]}。"
+            "处理：先把细粒度知识点写入 knowledge_points（挂 MATH-G 章节父节点），"
+            "或执行 scripts.maintain_student_corpus clean-kp-prerequisites --apply 清理悬空边。"
+            "未对齐就写入会让前置链恒空、detour 静默空转（DESIGN §4.2 硬前置）。"
+        )
+    return {"total": len(codes), "missing": [], "coverage": 1.0}
 
 
 async def seed() -> None:
-    """幂等写入：ON CONFLICT DO NOTHING"""
+    """对齐断言（阻断式）+ 幂等写入：ON CONFLICT DO NOTHING"""
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.models.database import async_session_factory, init_db
     from app.models.growth import KpPrerequisite
 
     print("=" * 60)
-    print("kp_prerequisites 前置依赖种子（M2 迭代16 W5）")
+    print("kp_prerequisites 前置依赖种子（M2 迭代16 W5；sgv2 对齐断言）")
     print("=" * 60)
 
     # 确保表存在（开发用；生产由 Alembic 保证）
@@ -118,16 +227,40 @@ async def seed() -> None:
     print("[OK] 数据库表已就绪")
 
     async with async_session_factory() as db:
+        # V3 A15：先按库内实际码空间探测式翻译（SET 系 → MATH-G 系），再断言
+        # 「存量 ∪ 本次」覆盖率 100%，不满足则不写任何边
+        from scripts.seed_kp_prerequisites import resolve_codes_to_space
+
+        edges = await resolve_codes_to_space(db, EDGES)
+        report = await assert_edges_alignable(db, edges)
+        print(f"[OK] 编码对齐断言通过：{report['total']} 个边码覆盖率 100%")
+
         stmt = pg_insert(KpPrerequisite).values(
-            [{"kp_code": kp, "prereq_code": pre} for kp, pre in EDGES]
+            [
+                {"kp_code": kp, "prereq_code": pre, "source": "curriculum", "status": "approved"}
+                for kp, pre in edges
+            ]
         )
         stmt = stmt.on_conflict_do_nothing(constraint="uq_kp_prereq")
         result = await db.execute(stmt)
         await db.commit()
         inserted = result.rowcount if result.rowcount is not None else -1
 
-    print(f"[DONE] 共 {len(EDGES)} 条边，实际新插入 {inserted} 条（其余已存在，幂等跳过）")
-    print("提示: 依赖边按 code 引用，kp 表无对应码的边静默存在、待题库标注对齐后生效。")
+        # V3 A15：seed 后复查（写后覆盖率必须 100%， kp_graph.assert_code_alignment
+        # 与启动检查 / /api/health 同一口径；此处失败即打印缺失码并抛错——
+        # 「seed 成功但边悬空」的假绿不许出现）
+        from app.services.kp_graph import assert_code_alignment
+
+        post = await assert_code_alignment(db)
+        if float(post.get("coverage") or 0) < 1.0:
+            raise RuntimeError(
+                "seed 后编码对齐复查失败（A15）："
+                f"覆盖率 {post.get('coverage')}，缺失码 {post.get('missing')}"
+            )
+        print(f"[OK] seed 后对齐复查通过：{post['total']} 个边码覆盖率 100%")
+
+    print(f"[DONE] 共 {len(edges)} 条边，实际新插入 {inserted} 条（其余已存在，幂等跳过）")
+    print("[OK] 写入语义：source=curriculum / status=approved（查询侧只消费 approved）")
 
 
 def main() -> None:

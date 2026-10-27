@@ -1746,8 +1746,12 @@ async def get_warnings(
     warnings: list[dict] = []
 
     # 周口径：自然周（周一 00:00 起，UTC）
+    # 日期取 UTC 口径（与 created_at 同源）：date.today() 是本地时区日期，
+    # 本地 UTC+8 周一 00:00-08:00 窗口内 UTC 仍是上周日，会把"本周"数据
+    # 全部错分进 last 桶（hint_dependency_up 误漏报）——以 UTC 日期对齐 UTC 时间戳。
+    utc_today = now.date()
     week_start = datetime.combine(
-        date.today() - timedelta(days=date.today().weekday()), time.min, tzinfo=UTC
+        utc_today - timedelta(days=utc_today.weekday()), time.min, tzinfo=UTC
     )
     last_week_start = week_start - timedelta(days=7)
 
@@ -2871,6 +2875,7 @@ async def _update_mastery(
     *,
     correct: bool,
     hint_count: int = 0,
+    weight: float = 1.0,
 ) -> bool:
     """BKT-lite 后验更新掌握度：答对向 1 收敛、答错向 0 收敛，clamp [0,1]
 
@@ -2878,6 +2883,17 @@ async def _update_mastery(
     正确增益 ×0.5 衰减——前置没打牢，学后续知识事倍功半，学情如实反映。
 
     迭代15：返回值改为 bool——知识点未入库返回 False（调用方可如实上报 mastery_updated）。
+
+    sgv2（DESIGN §5.1）：新增可选 weight（软正确信号，0~1，默认 1.0）——
+    引导链软正确信号入掌握度用：独立答对 1.0 / 档2 辅助 0.7 / 档3 示范后 0.5 /
+    partial 0.5 / 补课检验通过 0.3 / wrong 以 correct=False weight=1.0（错误也是证据，
+    p*0.8 分支不受 weight 影响）。默认 1.0 使既有两个调用方零改动。
+
+    V4（DESIGN §5.4 B7，bkt.py docstring 预留点落地）：should_use_bkt 达标
+    （单人答题量 ≥BKT_MIN_ANSWERS=20）时内核从 BKT-lite 切换为标准四参数
+    bkt.bkt_update(p, correct, evidence_weight=weight)——pT 按证据权重缩放；
+    未达标保持 BKT-lite（开发库中位数 2 题的现实不回退）。tier_of 已在消费
+    bkt_p（learning_profile 块式重建）——换内核后零上游改动。
     """
     kp_row = await db.execute(select(KnowledgePoint).where(KnowledgePoint.code == kp_code))
     kp_obj = kp_row.scalar_one_or_none()
@@ -2891,15 +2907,28 @@ async def _update_mastery(
         await db.flush()
 
     # 前置依赖惩罚：父节点存在且未掌握（无记录视为未学=未掌握）→ 正确增益 ×0.5
-    gain = 0.2
-    if correct and kp_obj.parent_id:
-        p_mr = await db.get(MasteryRecord, (user_id, kp_obj.parent_id))
-        p_mastery = float(p_mr.mastery) if p_mr is not None else 0.0
-        if p_mastery < 0.4:
-            gain = 0.2 * 0.5  # 前置未掌握，子节点学习收益减半
-
+    w = max(0.0, min(float(weight or 1.0), 1.0))  # clamp 防御异常权重
     p = float(mr.mastery)
-    p = p + (1.0 - p) * gain if correct else p * 0.8
+    from app.services import bkt as bkt_svc
+
+    if bkt_svc.should_use_bkt(int(mr.practice_count or 0)):
+        # 全量 BKT 内核（V4）：pT 按证据权重缩放；前置惩罚映射为正确的额外权重衰减
+        eff_w = w
+        if correct and kp_obj.parent_id:
+            p_mr = await db.get(MasteryRecord, (user_id, kp_obj.parent_id))
+            p_mastery = float(p_mr.mastery) if p_mr is not None else 0.0
+            if p_mastery < 0.4:
+                eff_w = w * 0.5  # 前置未掌握，学习迁移减半（与 BKT-lite 口径对齐）
+        p = bkt_svc.bkt_update(p, bool(correct), evidence_weight=max(0.1, eff_w))
+    else:
+        # BKT-lite（数据未达标，现状内核 KEEP）
+        gain = 0.2 * w
+        if correct and kp_obj.parent_id:
+            p_mr = await db.get(MasteryRecord, (user_id, kp_obj.parent_id))
+            p_mastery = float(p_mr.mastery) if p_mr is not None else 0.0
+            if p_mastery < 0.4:
+                gain = gain * 0.5  # 前置未掌握，子节点学习收益减半（与 weight 独立相乘）
+        p = p + (1.0 - p) * gain if correct else p * 0.8
     mr.mastery = min(1.0, max(0.0, p))
     mr.practice_count = (mr.practice_count or 0) + 1
     mr.correct_count = (mr.correct_count or 0) + (1 if correct else 0)
@@ -2925,31 +2954,107 @@ async def _update_mastery(
     return True
 
 
+# RC1（kp_code 归一断裂修复）：LLM KC 标注自由命名 → DB KP 名称的轻量归一词表。
+# 停用词：常见连接/修饰虚词（去除后不影响考点语义）；同义短语：LLM 高频自由名
+# → DB 章级名核心词（有序数组，长短语优先替换——「瞬时变化率」先于「变化率」）。
+_KP_STOPWORDS = ("的", "与", "和", "及", "以及", "及其", "相关", "基本")
+_KP_NAME_SYNONYMS: tuple[tuple[str, str], ...] = (
+    # 长短语优先（整短语先替换，再落短词——防碎片误评分）
+    ("瞬时变化率与极限", "导数"),
+    ("瞬时变化率", "导数"),
+    ("平均变化率", "导数"),
+    ("变化率", "导数"),
+    ("导函数", "导数"),
+    ("求导", "导数"),
+)
+
+
+def _normalize_kp_name(name: str) -> str:
+    """轻量归一：全角→半角、去空白与标点、同义短语替换、去停用词（零依赖）。"""
+    s = str(name or "").strip().lower()
+    s = s.translate(str.maketrans("，。（）：；！", ",.():;!"))
+    s = re.sub(r"[^\w\u4e00-\u9fff]+", "", s)
+    for src, dst in _KP_NAME_SYNONYMS:
+        s = s.replace(src, dst)
+    for w in _KP_STOPWORDS:
+        s = s.replace(w, "")
+    return s
+
+
+def _kp_bigrams(s: str) -> frozenset[str]:
+    """字符 bigram 集合（中文无分词依赖的轻量相似度基元；单字退化为自身）。"""
+    if len(s) >= 2:
+        return frozenset(s[i : i + 2] for i in range(len(s) - 1))
+    return frozenset({s}) if s else frozenset()
+
+
 async def _resolve_kp_code(
     db: AsyncSession, kp_code: str | None, kp_name: str | None
 ) -> str | None:
-    """知识点编码解析（迭代15）：AI 侧 kp_code（如 "derivative"）与学情侧编码
-    （如 MATH-G2-DERIV-103）不一致——直接落 mastery 会静默跳过。
-    解析顺序：精确 code → 精确 name → name 包含（取编码最小者=章级父节点兜底）。
+    """知识点编码解析（迭代15；RC1 归一修复）：AI 侧 kp_code（如 "derivative"）与
+    学情侧编码（如 MATH-G2-DERIV-103）不一致——直接落 mastery 会静默跳过。
+    解析顺序（DB KP 量级 ≤数百，一次载入内存匹配，避免逐条 SQL）：
+      ① 精确 code；
+      ② 精确 name / aliases（含归一化后相等）；
+      ③ DB name contains(LLM名)（原方向 KEEP；同分取编码最小=章级父节点兜底）；
+      ④ LLM名 contains(DB name)（反向：LLM 命名更细长时含完整 DB 名）；
+      ⑤ 归一化（同义短语/去停用词）后双向 contains；
+      ⑥ 字符 bigram 重叠评分 ≥0.34（轻量模糊兜底，取最高分，并列取编码最小）。
+    全部未命中 → warning 日志（不再静默返回 None——调用方可观测归一断裂）。
     """
     if kp_code:
         row = await db.execute(select(KnowledgePoint.id).where(KnowledgePoint.code == kp_code))
         if row.scalar_one_or_none() is not None:
             return kp_code
-    if kp_name:
-        name = kp_name.strip()
-        row = await db.execute(select(KnowledgePoint).where(KnowledgePoint.name == name))
-        obj = row.scalar_one_or_none()
-        if obj is not None:
+    name = str(kp_name or "").strip()
+    if not name:
+        return None
+    objs = (
+        (await db.execute(select(KnowledgePoint).order_by(KnowledgePoint.code))).scalars().all()
+    )
+    norm_name = _normalize_kp_name(name)
+
+    def _alias_list(obj: KnowledgePoint) -> list[str]:
+        return [str(a) for a in (obj.aliases or [])]
+
+    # ② 精确 name / aliases / 归一化相等
+    for obj in objs:
+        nm = str(obj.name or "")
+        if name == nm or name in _alias_list(obj) or (norm_name and norm_name == _normalize_kp_name(nm)):
             return obj.code
-        row = await db.execute(
-            select(KnowledgePoint)
-            .where(KnowledgePoint.name.contains(name))
-            .order_by(KnowledgePoint.code)
-        )
-        obj = row.scalars().first()
-        if obj is not None:
+    # ③④ 双向 contains（原名与归一名；≤1 字的短名不参与 contains，防单字误命中）
+    for obj in objs:
+        nm = str(obj.name or "")
+        if (len(name) >= 2 and name in nm) or (len(nm) >= 2 and nm in name):
             return obj.code
+    if norm_name:
+        for obj in objs:
+            nm = _normalize_kp_name(str(obj.name or ""))
+            if nm and len(nm) >= 2 and (norm_name in nm or nm in norm_name):
+                return obj.code
+        # aliases contains（归一口径）
+        for obj in objs:
+            for alias in _alias_list(obj):
+                na = _normalize_kp_name(alias)
+                if na and (norm_name in na or na in norm_name):
+                    return obj.code
+    # ⑥ bigram 重叠评分（轻量模糊兜底）
+    name_grams = _kp_bigrams(norm_name)
+    if name_grams:
+        best_code: str | None = None
+        best_score = 0.0
+        for obj in objs:
+            grams = set(_kp_bigrams(_normalize_kp_name(str(obj.name or ""))))
+            for alias in _alias_list(obj):
+                grams |= _kp_bigrams(_normalize_kp_name(alias))
+            if not grams:
+                continue
+            score = len(name_grams & grams) / len(name_grams)
+            if score > best_score:
+                best_code, best_score = obj.code, score
+        if best_code is not None and best_score >= 0.34:
+            return best_code
+    logger.warning("student_router.kp_code_unresolved", name=name[:40])
     return None
 
 

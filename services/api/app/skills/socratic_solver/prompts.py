@@ -213,7 +213,7 @@ GUIDE_OPENING = """\
 
 【题目】
 {question}
-{profile}
+{profile}{teaching}
 【隐藏参考解·第 1 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -236,7 +236,7 @@ GUIDE_NEXT_STEP = """\
 {question}
 
 【进度】学生刚独立做对了第 {done_step} 步，现在进入第 {step_no} 步（共 {steps_count} 步）。
-
+{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -255,7 +255,7 @@ HINT_POINT = """\
 
 【题目】
 {question}
-
+{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -275,7 +275,7 @@ HINT_TEACH = """\
 
 【题目】
 {question}
-
+{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -295,7 +295,7 @@ HINT_BOTTOM = """\
 
 【题目】
 {question}
-
+{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -306,6 +306,7 @@ HINT_BOTTOM = """\
 - 明确告诉学生下一步的具体操作（对哪个式子、用什么公式、得到什么形式的中间结果）；
 - 但仍禁止说出最终答案和后续步骤；
 - 鼓励学生照着操作后把结果发给你检查；
+- 示范完请学生用自己的话说一遍「为什么这么做」（复述是本步过关条件）；
 - 语气像真人老师在旁边聊天：自然口语（可以说“咱们”“你看”“其实”），不念教案、不端架子；
 - 公式用 $...$ 分隔符。
 """
@@ -319,8 +320,9 @@ WRONG_FEEDBACK = """\
 【学生的作答】
 {student_answer}
 {attempts_history}
-【判答分析】错误类型：{misconception}；给老师的反馈建议：{feedback_hint}
-
+【判答分析】错误类型：{misconception}；错在哪个具体动作：{error_move}；
+学生原话关键依据：{evidence_quote}；建议的追问骨架：{probe_hint}
+{hypothesis_block}{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -329,11 +331,23 @@ WRONG_FEEDBACK = """\
 
 【本轮任务——{level_desc}】
 {level_task}
-- 针对学生的具体错误反问，引导他自己发现错在哪，禁止直接说“你错了，正确应该是……”；
+- 你的追问必须针对「错在哪个具体动作」，必须引用学生原话或题干具体条件，禁止泛泛开场；
+- 针对该错因一次只问一个问题（问句不超过60字），引导他自己发现错在哪，
+  禁止直接说“你错了，正确应该是……”；
+- V4（R-二元必二元）：若你的追问是判断类问题（取正/取负、大于/小于、是否成立），
+  把它改写成可点选的判断题干（如「这一步左边取正还是取负？」），判断按钮组由路由
+  下发，你只负责题干文字，不要让学生打式子作答；
 - 若错误类型是概念混淆（concept）：先用一句话点明他把哪两个概念/公式对象混在了一起
   （引用他的原话），再给一个最小对照或反例让他自己看出差别，然后才回到本步；
-- 一次只问一个问题，语气鼓励；
+- 禁止模板腔：「好的呀」「很棒的问题」「让我们」「接下来」；
 - 公式用 $...$ 分隔符。
+"""
+
+# G2（DESIGN §3.3.4a）：追问靶点显式对齐当前 top-1 错因假设——追问前让老师知道
+# 「现在的主假设是什么」，probe 缺失时按它的 error_move 构造靶点，而非泛化 feedback_hint
+HYPOTHESIS_BLOCK = """
+【当前主假设（本轮追问靶点，必须对准它）】
+错因最可能是「{misconception_zh}」——{error_move}（已出现 {count} 次）。你的追问要围绕它展开。
 """
 
 PARTIAL_FOLLOWUP = """\
@@ -345,8 +359,8 @@ PARTIAL_FOLLOWUP = """\
 【学生的作答】
 {student_answer}
 {attempts_history}
-【判答分析】给老师的反馈建议：{feedback_hint}
-
+【判答分析】给老师的反馈建议：{feedback_hint}；建议的追问骨架：{probe_hint}
+{hypothesis_block}{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -355,7 +369,8 @@ PARTIAL_FOLLOWUP = """\
 
 【本轮任务】
 - 先具体肯定他说对的部分；
-- 再指出他的表述里含糊/缺失的那个点（只点一个），用一个问题请他补充清楚；
+- 再指出他的表述里含糊/缺失的那个点（只点一个），用一个问题请他补充清楚
+  （问句不超过60字，必须引用他的原话或题干条件）；
 - 不升级提示强度，不给结论；公式用 $...$ 分隔符。
 """
 
@@ -367,7 +382,7 @@ CLARIFICATION_FOLLOWUP = """\
 
 【学生的追问】
 {student_message}
-{attempts_history}
+{attempts_history}{teaching}
 【隐藏参考解·第 {step_no} 步（禁止泄露）】
 断言：{assertion}
 原因：{reason}
@@ -387,6 +402,21 @@ ATTEMPTS_HISTORY_BLOCK = """
 {attempts_lines}
 """
 
+# V2 每轮教学上下文块（DESIGN §5.2：≤150 token，fail-open，装配失败留空）
+TEACHING_CONTEXT_BLOCK = """
+【学情上下文（本轮引导依据，fail 时留空）】
+{teaching}
+"""
+
+# 判答上下文扩展（DESIGN §3.3.4）：全题已完成步骤的断言链（前情提要）——
+# 让「他在哪个前置概念断了」有判断依据
+STEP_CHAIN_BLOCK = """
+【全题已给出步骤的断言链（前情提要，学生已走过这些步）】
+{chain_lines}
+"""
+
+# JUDGE 输出契约扩展（DESIGN §3.3）：error_move/evidence_quote/probe_question/uptake/
+# hypothesis_kp 为 V2 新字段——缺字段时 _parse_judge 回落现状行为（向后兼容）。
 JUDGE_SYSTEM = """\
 你是一位高中数学阅卷老师，负责判断学生在引导式解题中的作答质量。
 先分析，后判定。只输出一个 JSON 对象，禁止输出任何其他文字。
@@ -396,7 +426,12 @@ JUDGE_SYSTEM = """\
   "analysis": "用一两句话分析学生作答与当前步断言的差距",
   "verdict": "correct | partial | wrong | clarification | new_problem | off_topic",
   "misconception": "concept | formula | calculation | logic | reading | null",
-  "feedback_hint": "给引导老师的具体建议：该追问/纠正哪个点（wrong/partial 时必填，否则填 null）"
+  "feedback_hint": "给引导老师的具体建议：该追问/纠正哪个点（wrong/partial 时必填，否则填 null）",
+  "error_move": "步内定位：学生错在哪个具体动作（与参考解该步对齐），如『把判别式算成了 b²-4ac 的相反数』；定位不出填 null",
+  "evidence_quote": "学生原话中的关键依据句（不超过30字，原样摘引；没有填 null）",
+  "probe_question": "针对该错因的一个追问——不包含答案、一次一问、问句不超过60字（wrong/partial 时必填，否则填 null）",
+  "uptake": "absorbed | not_absorbed | unclear（学生这轮回应是否指向当前被支持的决策点）",
+  "hypothesis_kp": "错因最可能关联的知识点名称（自由文本，定位不出填 null）"
 }
 
 【verdict 判定标准】
@@ -449,8 +484,20 @@ JUDGE_SYSTEM = """\
   （如方程解代入不成立、结果数值对不上）→ 判 wrong，不要用 partial 折中；
   partial 只留给"方向对但确实不完整/表述含糊"的情形。
 
+【交互卡作答纪律（免打字交互的文本化摘要）】
+- 学生的作答可能是结构化交互的文本化摘要（如「[拼装] 2x = 10」「[圈画] 已知：…」
+  「[排序] 先…再…」「[找错] 第 2 行，错因：漏讨论」）——方括号标记交互形式；
+- 这类摘要代表学生的真实操作结果，按其数学内容正常判定（宽容纪律同样适用）；
+- 「[跳过]」「不知道怎么拼」这类放弃表达：判 wrong 或 partial 并在 feedback_hint
+  建议降低该步粒度，不算 clarification。
+
 【misconception 分类】
 concept=概念不清，formula=公式用错，calculation=计算错误，logic=推理逻辑错误，reading=审题错误。
+
+【语言纪律（probe_question / feedback_hint 同样适用）】
+- 一次只问一个问题，问句不超过60字；
+- 必须针对 error_move 的具体动作发问，禁止"我们来看看这道题"式泛泛开场；
+- 禁止模板腔：「好的呀」「很棒的问题」「让我们」「接下来」。
 """
 
 JUDGE_USER = """\
@@ -462,12 +509,262 @@ JUDGE_USER = """\
 
 【当前步原因（依据）】
 {reason}
-{attempts_history}{tutor_block}
+{chain_block}{attempts_history}{teaching_block}{tutor_block}{interaction_block}
 【学生的作答】
 {student_answer}
 
 请判定。\
 """
+
+# 收敛确认轮（DESIGN §3.2 S4）：最后一步答对后的自我解释邀请（不计分）
+CONVERGE_INVITE = """\
+你是耐心的高中数学老师。学生刚刚把这道题的{steps_count}步全部做对了，这是最后一轮。
+
+【题目】
+{question}
+
+【本轮任务】
+1. 用一句话真诚具体地肯定他做完了整道题（说出他哪一步做得漂亮，禁止空洞表扬）；
+2. 然后请他用一句话说说：这道题的关键是哪一步、为什么那一步要这么做
+   （自我解释能帮他真正吃透方法，不是考试，说错也没关系）；
+3. 2~3 句话，一次只问一个问题，语气轻松；公式用 $...$ 分隔符。
+"""
+
+# 档 2 补全模板（DESIGN §3.4 新增 GUIDE_COMPLETION）
+GUIDE_COMPLETION = """\
+你是耐心的高中数学老师。学生在这道题的第 {step_no} 步卡住了，需要半成品补全提示。
+
+【题目】
+{question}
+{teaching}
+【隐藏参考解·第 {step_no} 步（禁止泄露）】
+断言：{assertion}
+原因：{reason}
+
+{leak_rule}
+
+【本轮任务——补全级提示（中等）】
+- 给出该步的半成品结构：把已经能写的式子/变形列出来，留一个关键的空（用 __ 或「？？」标出）；
+- 只留一个空，让学生补最关键的一步，禁止替他写出这个空；
+- 用一个问题收尾（如「这个空该填什么？」），一次只问一个问题；
+- 语气像真人老师在旁边聊天：自然口语（可以说「咱们」「你看」），不念教案；
+- 公式用 $...$ 分隔符。
+"""
+
+# 档 4 揭示该步模板（DESIGN §3.4：仅限非最后一步，学生确认制，绝不自动揭示）
+GIVE_STEP = """\
+你是耐心的高中数学老师。学生在这道题的第 {step_no} 步反复受阻，已明确同意看这一步的完整做法。
+
+【题目】
+{question}
+
+【隐藏参考解·第 {step_no} 步】
+断言：{assertion}
+原因：{reason}
+
+【本轮任务——揭示该步（学生已确认）】
+1. 完整示范这一步怎么做（可以给出本步的结论，这是学生确认后应得的）；
+2. 但仍然禁止说出后续任何步骤的结论与最终答案；
+3. 示范后请学生说一句「为什么这么做」，为下一步独立重做做准备；
+4. 语气自然，公式用 $...$ 分隔符。
+"""
+
+# 前置绕行补课（DESIGN §3.5）：一次调用生成工作示例 + 同构检验题
+DETOUR_MATERIAL_SYSTEM = """\
+你是高中数学老师，正在给一个前置知识有缺口的学生做 5 分钟微补课。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输出 JSON 契约】
+{
+  "worked_example": "最小工作示例的 Markdown（2~3 步，针对该知识点最典型的一个形态，每步一句话+一行式子，公式用 $...$）",
+  "check_question": "一道同构检验小题的题干（能口头/笔头一分钟内完成，与工作示例同构但不相同）",
+  "check_answer": "检验小题的期望结论（简短的数学结论，如 x=5 或 60°，供程序判对错）"
+}
+
+【硬性要求】
+1. 工作示例只覆盖该知识点最核心的一个形态，禁止展开成完整课时；
+2. 检验小题必须与工作示例同构（学生照着示例的方法能做出来）；
+3. 全部内容禁止出现原题的信息（学生正在补前置，原题对他完全隐藏）——
+   禁止出现任何具体方程、函数、图形或数值结论，除非它们属于本知识点的标准示例；
+4. 公式只用 $...$ 或 $$...$$。
+"""
+
+DETOUR_MATERIAL_USER = """\
+【要补的知识点】{kp_name}
+
+【学生状态】该知识点掌握度 {mastery_desc}；{origin_context}
+{chain_block}
+请生成微补课 JSON（工作示例 + 同构检验小题）。\
+"""
+
+# G10（DESIGN §3.5）：前置链上下文——让微课显式「从你已会的 X 讲到不会的 Y」
+# （outer-fringe 补课的衔接要求；无已掌握前置时由代码侧组装另一句，块整体可空）
+DETOUR_CHAIN_BLOCK = """
+【前置链衔接（工作示例必须显式做到）】
+从学生已会的「{known_names}」出发，一路讲到还没打牢的「{weak_names}」，
+让学生看到新旧知识是怎么连起来的。
+"""
+
+# 检验失败退层重试时的禁令（评审：缓存同题=学生重做同一道检验题）
+DETOUR_RETRY_NOTE = """
+【重试要求】学生上一轮的检验小题没有通过。这次必须换一个**不同的形态/情境**：
+换一组数字、换一个背景（如从方程换成不等式、从代数式换成几何语境），禁止复用上一轮的小题。
+"""
+
+# ---- V4（DESIGN §6）：教材溯源 grounded 生成——LLM 仅围绕检索到的真实内容组织讲解 ----
+DETOUR_MATERIAL_GROUNDED_SYSTEM = """\
+你是高中数学老师，正在给一个前置知识有缺口的学生做 5 分钟微补课。
+
+【内容来源硬约束】你的讲解**只能基于下方给你的教材内容片段**组织：
+- 不得引入给定片段之外的新知识声明（常识性衔接语除外）；
+- 讲解中引用到某片段的内容时，在输出 citations_used 里标注该片段的出处编号；
+- 片段之间互相矛盾时以编号靠前（相关度更高）的片段为准。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输入】
+{chunks_block}
+（以上 [出处n] 即片段编号）
+
+【输出 JSON 契约】
+{{
+  "worked_example": "最小工作示例的 Markdown（2~3 步，仅基于上述教材内容，每步一句话+一行式子，公式用 $...$）",
+  "check_question": "一道同构检验小题的题干（与工作示例同构但不相同，能一分钟内完成）",
+  "check_answer": "检验小题的期望结论（简短数学结论，如 x=5）",
+  "citations_used": [1, 2]
+}}
+
+【硬性要求】
+1. 讲解只基于给定教材片段组织，禁止编造片段中没有的定理/公式/结论；
+2. 工作示例只覆盖该知识点最核心的一个形态；
+3. 全部内容禁止出现原题的信息（学生正在补前置，原题对他完全隐藏）；
+4. 公式只用 $...$ 或 $$...$$。
+"""
+
+DETOUR_MATERIAL_GROUNDED_USER = """\
+【要补的知识点】{kp_name}
+【学生状态】该知识点掌握度 {mastery_desc}；{origin_context}
+{chain_block}
+请仅基于上方教材内容片段生成微补课 JSON，并在 citations_used 里标注用到的出处编号。\
+"""
+
+# L2 概念卡（DESIGN §5.5）：教材溯源讲解（同一 kp_content 服务供货的第二消费方）
+CONCEPT_CARD_SYSTEM = """\
+你是高中数学老师。学生当前这步卡住了，现在给他一张「概念卡」——
+基于给你的教材内容片段，讲清一个最关键的概念/公式/规则。
+【内容来源硬约束】讲解只基于给定片段组织，不得引入片段之外的新知识声明；
+引用片段内容时在 citations_used 里标注出处编号。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输入】
+{chunks_block}
+
+【输出 JSON 契约】
+{{
+  "content_md": "概念讲解 Markdown（3~6 句 + 至多 1 个最小例子，公式用 $...$）",
+  "citations_used": [1]
+}}
+"""
+
+CONCEPT_CARD_USER = """\
+【知识点】{kp_name}
+【学生卡住的语境】{context_desc}
+请基于教材片段生成概念卡 JSON。\
+"""
+
+# probe 探测题（DESIGN §7.1：gap KP 无断言可程序化提取——LLM 单题生成的唯一路径）
+PROBE_MATERIAL_SYSTEM = """\
+你是高中数学教研员。学生在一道综合题里卡住，前置诊断定位到薄弱知识点「{kp_name}」。
+请出一道 **30 秒可答**的判断/快筛小题，用于确认他是不是真的卡在这个前置上。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输出 JSON 契约】
+{{
+  "question": "题干（一句话，直接可答）",
+  "options": [
+    {{"text": "正确选项（不超过12字）", "correct": true}},
+    {{"text": "干扰项（对应一种典型误解）", "correct": false, "misconception": "concept|formula|calculation|logic|reading 五选一"}}
+  ]
+}}
+
+【硬性要求】
+1. 选项 2~3 个，恰好 1 个 correct；
+2. 每个错误选项必须对应一种明确的误解（misconception 字段必填）——答错即定位；
+3. 题目只考「{kp_name}」本身的最基础判断，禁止出现学生原题的任何信息。
+"""
+
+PROBE_MATERIAL_USER = """\
+【薄弱知识点】{kp_name}
+【学生表现】该点掌握度 {mastery_desc}；本次出错误解类型：{misconception_zh}
+请生成探测题 JSON。\
+"""
+
+# 平行迁移题（DESIGN §7.3）：以检验题为模板同构不同数
+TRANSFER_MATERIAL_SYSTEM = """\
+你是高中数学教研员。学生刚通过一道检验小题，现在给一道**平行迁移题**巩固：
+与原检验小题同构（同一方法/同一知识形态），但必须**换一组数字、换一个背景**。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输出 JSON 契约】
+{{"question": "迁移题题干", "answer": "期望结论（简短数学结论）"}}
+
+【硬性要求】
+1. 与原题同构：学生用刚学会的方法能直接做出来；
+2. 数值/情境必须与原题不同（answer 数值不同才算迁移）；
+3. 禁止出现学生原题的任何信息。
+"""
+
+# KC 标注（DESIGN §4.3）：题目→知识点映射（求解成稿后一次，≤3s 硬超时，失败静默跳过）
+# RC1（kp_code 归一断裂修复）：提示词附 DB KP 候选表（名称+编码）——让 LLM 从候选中
+# 选名称而非自由命名，后端 _resolve_kp_code 才能命中（自由命名是 KG 路由全链失效总根源）
+KC_TAG_SYSTEM = """\
+你是高中数学教研员。给出一道题与其分步参考解，请标注题目与每一步归属的知识点名称。
+只输出一个 JSON 对象，禁止输出任何其他文字。
+
+【输出 JSON 契约】
+{"question_kp": "题目整体归属的知识点名称（如『椭圆的标准方程』）",
+ "steps": [{"step": 1, "kp": "第1步归属的知识点名称"}, ...]}
+
+【要求】
+1. kp **优先从下方候选表中原样选名称**（候选表=当前系统已入库知识点，选它才能
+   精确落到学情编码）；候选表确实没有合适项时才允许表外命名，且必须尽量贴近
+   候选表中最近条目的措辞（不要生造教材中不存在的名称）；
+2. steps 数组必须覆盖给出的每一步，step 序号从 1 开始；
+3. 名称具体到考点，不要编号。
+"""
+
+KC_TAG_USER = """\
+【题目】
+{question}
+
+【分步参考解】
+{steps_block}
+
+【知识点候选表（名称 编码）——kp 优先从下表选】
+{kp_candidates}
+
+请输出 KC 标注 JSON。\
+"""
+
+# 复读闸门严指令（DESIGN §3.6：命中复读 → 带禁令重生成一次 → 仍命中 → 确定性变体）
+DEDUP_STRICT_NOTE = (
+    "你刚才的话与学生最近的对话重复了，这是绝对禁止的。"
+    "请换一种说法重新回答：换问法、换切入点，不要重复之前任何一句原话。"
+)
+
+# 档 3 工作示例后的复述邀请注记（拼在示范任务后）
+RETELL_NOTE = (
+    "\n【复述要求】示范完这一步后，请学生用自己的话说一遍「为什么这么做」——"
+    "这是本步的过关条件，不是考试，说得不完整也没关系。"
+)
+
+# misconception 五分类中文名（CONTRACT §4.2：misconception_zh 单一映射源，前端不自建）
+MISCONCEPTION_NAMES_ZH = {
+    "concept": "概念不清",
+    "formula": "公式用错",
+    "calculation": "计算错误",
+    "logic": "推理逻辑错误",
+    "reading": "审题错误",
+}
 
 COMPLETE_SUMMARY = """\
 你是耐心的高中数学老师。学生刚刚{outcome_desc}完成了这道题。
@@ -480,7 +777,7 @@ COMPLETE_SUMMARY = """\
 
 【最终答案】
 {final_answer}
-
+{student_reflection}{session_stats_block}
 【本轮任务】
 写一段简短的收尾总结（3~5 句话）：
 1. 具体肯定学生做得好的地方{independent_note}；
@@ -491,10 +788,30 @@ COMPLETE_SUMMARY = """\
 4. 语气真诚，禁止模板腔；公式用 $...$ 分隔符。
 """
 
+# §5.2 总结个性化：本会话提示使用统计 + 错因分布（学情增量的事实源，
+# 由代码侧组装；空会话（零提示零错因）时组装为空串不注记）
+SESSION_STATS_BLOCK = """
+【本会话学情（总结时如实呼应，禁止编造）】
+提示使用：{hint_stats}；错因分布：{misconceptions}
+"""
+
+# 收敛轮学生的自我解释（S4 → S5 注入总结；无则空串）
+STUDENT_REFLECTION_BLOCK = """
+【学生对「这道题关键是哪一步」的自我解释（总结时呼应他的说法）】
+{self_explanation}
+"""
+
 # 重新生成时的追加约束（泄题拦截后）
 REGEN_STRICT_NOTE = (
     "你刚才的回复泄露了参考解内容（最终答案或后续步骤），这是绝对禁止的。"
     "请重写：只给思考方向和提问，不出现任何结论性内容。"
+)
+
+# G7（DESIGN §3.7）：模板腔拦截后的严指令重生成
+TEMPLATE_STRICT_NOTE = (
+    "你刚才的话用了「好的呀／很棒的问题／让我们／接下来」这类模板腔开场，"
+    "或者开头与学生上一轮的话雷同——这是绝对禁止的。"
+    "请重写：换一个自然的说法，直接从学生刚才的作答或题目的具体条件切入。"
 )
 
 # ========== 代码侧模板（不经 LLM，保证零泄露） ==========
@@ -598,14 +915,55 @@ WRONG_LEVEL_TASK = {
         "带学生回顾他错误涉及的知识点/公式本身，用一个启发性问题收尾，不指出怎么用。",
     ),
     2: (
-        "Teach 级纠偏（思路方向）",
-        "指出他思路跑偏的方向，给出正确入手点和关键一步要做什么，但不替他算出结果。",
+        "补全级纠偏（半成品补全）",
+        "把该步已能写的式子列出来留一个关键空让他补，不替他填出这个空。",
     ),
     3: (
         "Bottom-out 级纠偏（兜底操作）",
         "明确指出他错在哪一步操作，并告诉他正确的具体操作，但禁止说出最终答案与后续步骤。",
     ),
 }
+
+# V2 五档脚手架 → 既有 hint_counts 键映射（完成卡 hint_stats 口径不变）
+SCAFFOLD_HINT_KEY = {0: "point", 1: "point", 2: "teach", 3: "bottom_out", 4: "bottom_out"}
+
+# ---------- V2 代码侧模板（不经 LLM，保证零泄露） ----------
+
+# detour 检验通过后的桥接语（DESIGN §3.5 ③：回原题 + 点明用上刚补的知识）
+DETOUR_BRIDGE_TEXT = "补完了「{kp_name}」，咱们回到原题第 {step_no} 步——这次把它用上。"
+
+# detour 检验失败（沿链退到链底仍不过）后的兜底桥接语
+DETOUR_FAILED_BRIDGE_TEXT = "前置这条路咱们先放到一边，我直接把第 {step_no} 步完整做一遍给你看。"
+
+# detour 跳过后的桥接语（学生选择跳过 → 强制工作示例档）
+DETOUR_SKIPPED_BRIDGE_TEXT = "好，先不补了。第 {step_no} 步我直接做给你看，你看完说说为什么这么做。"
+
+# detour 物料生成失败 / 前置链不可用的降级提示（绝不白屏、绝不冒充已绕行）
+DETOUR_UNAVAILABLE_TEXT = "这步对你来说缺了点基础，我直接换个更细的讲法带你做。"
+
+# off_topic 在 detour 期间的拉回语境（检验题作答跑题）
+DETOUR_OFF_TOPIC_PREFIX = "先做完这道小题，马上回原题——"
+
+# ---- G8 冷启动微评估（placement，DESIGN §3.5 / §10.3 步骤 10） ----
+# 新用户（无任何 mastery_records）开场门控不做 detour——「未学 ≠ 不会」——
+# 先发一道 30 秒级开前测小题：答对记中性后验正常开场；答错/跳过 → 进 detour。
+
+PLACEMENT_ASK_TEXT = (
+    "正式开始之前，先花 30 秒做一道「{kp_name}」的小题——我看看这块基础在不在，"
+    "决定从哪儿讲起最合适。做不出来也没关系，直接说不会就行。"
+)
+
+PLACEMENT_PASS_TEXT = "不错，「{kp_name}」这块你其实是会的，那咱们不绕路，直接看题目本身。"
+
+PLACEMENT_FAIL_TEXT = (
+    "看来「{kp_name}」这块确实还没打牢——不怪你，咱们先花几分钟把它补上，马上回来。"
+)
+
+PLACEMENT_SKIPPED_TEXT = "好，那不测了。这块我直接先给你补几分钟，补完马上回题目。"
+
+PLACEMENT_RESUMED_TEXT = "好，那咱们直接看题目本身——这块基础回头需要了再补。"
+
+PLACEMENT_CHECK_LABEL = "开前测小题（不是考试，看看基础在不在）"
 
 
 # ---- 引导式解题「每步思路选项」（对话内点选，避免学生空手打字） ----
@@ -640,3 +998,242 @@ STEP_CHOICES = """\
 
 其中第 1 项必须是正确的入手方向，其余 2 项顺序随机。\
 """
+
+
+# ===================================================================== #
+#  V3（CHAIN-DESIGN §3/§8/§9）：读题三幕 / 押注 / 剧本 / 门禁 / 迁移模板族
+# ===================================================================== #
+
+# ---------- §9 题目门禁 ----------
+
+PROBLEM_GATE_LLM_SYSTEM = """\
+你是学生端数学学习助手的意图分类器。判断学生这句话属于哪一类：
+- solve：发来了一道**具体的数学题**（含题干与设问，如「已知…求…」「解方程…」「证明…」），想学会解它
+- ask_concept：问数学概念/知识点本身（如「什么是单调性」「导数怎么定义」），没有具体题目
+- request_problem：想要 AI **出一道题**（如「出一道二次函数题」「来一道难一点的」「考考我」，但消息里没有题干）
+- chat：其它（闲聊/平台功能/学情查询）
+
+只输出一个 JSON：{"intent": "solve | ask_concept | request_problem | chat", "reason": "一句话依据"}\
+"""
+
+NEED_PROBLEM_CARD = {
+    "card_type": "socratic_need_problem",
+    "entries": [
+        {"kind": "upload", "label": "📷 拍照上传题目", "action": "trigger_upload"},
+        {"kind": "type", "label": "⌨️ 把题目打出来", "action": "focus_input"},
+        {"kind": "pick", "label": "📚 从题库挑一道（按薄弱点推荐）", "action": "open_kp_picker"},
+        {"kind": "quiz", "label": "🎲 让 AI 出一道再带我解", "action": "route_quiz"},
+    ],
+    "hint": "把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行",
+}
+
+NEED_PROBLEM_TEXT = (
+    "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、"
+    "从题库挑一道，或者让我出一道再带你一步步解。"
+)
+
+ROUTE_QUIZ_TEXT = "好，我先给你出一道这样的题——拿到题后点「带我一步步解」，我们再开工。"
+
+# ---------- §3.2 读题三幕 ----------
+
+# 第一幕引导语（mark：圈画/分拣；确定性短文案，不走 LLM）
+READING_MARK_LEADS = {
+    "annotate_figure": "先把题目「读进眼睛」：在图上点出题目告诉你的关键位置（点/线/区域），点完提交。",
+    "annotate_tokens": "先别急着算——把题干里「有用的条件」划出来（点选词块，可多选），漏了没关系，先划你看到的。",
+    "triage": "这道题条件不少。把每张卡分进三栏：**已知**（题目给的）、**要求**（要算/要证的）、**无关**（看着像但用不上）。",
+}
+
+# targets 轻标（LLM 5s 超时 → 词表兜底；见 ix_materials）
+ANNOTATE_TARGET_SYSTEM = """\
+你是数学读题标注器。把题干切分为 token 序列后，标出「已知条件」「要求的量」「关键限定词」
+三类关键区间。只输出 JSON：
+{"targets": [[start, end], ...]}（token 下标区间，含头不含尾）
+不要标注题干之外的任何内容，不要给出解题信息。\
+"""
+
+# 第二幕画像（PORTRAIT：基于题干+学生标注组装三句；掺错由后端程序注入）
+PORTRAIT_SYSTEM = """\
+你是数学老师，正在向学生复述你读到的题意。只输出一个 JSON：
+{"known": "已知…（一句话，引用题干具体条件）",
+ "goal": "要求…（一句话）",
+ "first_move_guess": "你想先动…（学生大概率先动手的对象，一句话）"}
+三句都要短（每句 ≤30 字）；只复述题面信息，禁止给出任何解题步骤或结论。\
+"""
+
+# 掺错类型库（Eedi 误概念模式；按题型抽取，程序注入到画像某一句）
+RESTATE_ERROR_KINDS = {
+    "quantifier": ("把「任意」读成「存在」（或反过来）", "known"),
+    "domain": ("漏掉定义域/取值范围的限制", "known"),
+    "distractor_as_known": ("把题目中无关的量当成了已知条件", "known"),
+    "goal_swap": ("把「求 a 的范围」读成「求 a 的值」（目标类型变了）", "goal"),
+    "condition_drop": ("丢掉一个限制条件（如闭区间/正整数）", "known"),
+}
+
+# 第三幕 planning：步骤卡切片改写（assertion+reason → 12-26 字「做什么」短句）
+PLANNING_SLICE = """\
+你是数学教研员。把参考解的每一步改写成「做什么」的短句卡（供学生排序）。
+只输出 JSON 数组，每项：{"step": 步骤号, "text": "12~26 字短句，只说做什么，禁止出现结论/数值结果"}。
+示例风格：「讨论对称轴与区间的位置关系」「用求根公式表示两根」「代入端点值比较大小」。\
+"""
+
+# 干扰弯路卡（本步常见弯路；沿 STEP_CHOICES 弯路纪律，产物从选项变卡片）
+PLANNING_DISTRACTOR = """\
+给这道题的解题链想 1~2 条「常见弯路」：方向听起来合理、但走不通或绕远的第一步。
+只输出 JSON 数组：["弯路一（12~26 字）", "弯路二（12~26 字）"]。禁止把正确思路写成弯路。\
+"""
+
+# 押注路线（R8：多解法题，参考解 + 一条似是而非路线）
+ROUTE_COMMIT = """\
+给这道题生成「押注」用的两条路线：A 是参考解的主线路线（只说做什么，12~30 字）；
+B 是一条似是而非的路线（看似可行但有隐患，12~30 字，禁止荒谬）。
+再给 2 个「为什么押它」的理由选项（1 对 1 错，各 ≤30 字）。
+只输出 JSON：
+{"routes": [{"id": "A", "text": "…"}, {"id": "B", "text": "…"}],
+ "reason_options": [{"text": "…", "correct": true}, {"text": "…", "correct": false}]}\
+"""
+
+# ---------- §8 误概念剧本 ----------
+
+# 剧本常量表（expose → conflict → transfer 的形式选择；零 DB 零新表）
+MISCONCEPTION_PLAYS = {
+    "concept": {
+        "expose": "selfex",
+        "conflict": "errorhunt",
+        "transfer": "annotate",
+        "note": "概念冲突必须用学生自己的话推出矛盾，禁止直接宣讲定义",
+    },
+    "formula": {
+        "expose": "cloze",
+        "conflict": "errorhunt",
+        "transfer": "assemble",
+        "note": "公式错先重写（填空逐项重建），再在应用中验证",
+    },
+    "calculation": {
+        "expose": "assemble",
+        "conflict": "errorhunt",
+        "transfer": "assemble",
+        "note": "计算错不问为什么，直接重算执行；conflict=教师卡壳剧场",
+    },
+    "logic": {
+        "expose": "sequence",
+        "conflict": "errorhunt",
+        "transfer": "sequence",
+        "note": "逻辑错让他重排推理链；错解找错定位推理断点",
+    },
+    "reading": {
+        "expose": "annotate",
+        "conflict": "restate_check",
+        "transfer": "annotate",
+        "note": "审题错回题干重圈；复述反转再核对一遍",
+    },
+}
+
+# 教师卡壳剧场（W4：AI 沿学生原式继续演 2-3 行问「我接着算对吗」）
+CHALLENGE_STUCK = """\
+你是数学老师，正在上演「教师卡壳」：学生上一轮的计算有误（{misconception_zh}：{error_move}）。
+你**不指出错误**，而是假装顺着他的原式继续往下算 2~3 行——每行都从他那个错误结论
+自然延伸（要真实像那么回事），算到第 2~3 行让矛盾暴露得几乎肉眼可见。
+最后用一句话问学生：「我这么接着算，对吗？」
+
+只输出 JSON：
+{{"lines": [{{"latex": "每行一段推导（含 $...$ 公式）", "text": "一句话说明这步在做什么"}}],
+ "bad_line_index": 陷阱开始的那行下标（0 起，即从他错误延伸的第一行）,
+ "cause_options": [{{"text": "错因描述（≤20字）", "misconception": "五分类之一", "correct": true}}, {{...错因，correct=false}}]}}
+
+硬性要求：
+1. 第一行必须从学生的原式/原结论出发（引用它）；
+2. 行数 3~4 行；矛盾要在最后变得明显（数值对不上/结论荒谬）；
+3. cause_options 恰好 2 项，1 对 1 错。\
+"""
+
+# 找错批注物料（errorhunt 通用：把参考解改错一处）
+ERRORHUNT_BUILD = """\
+把下面这一步的标准做法改写成「错解」：在学生最易错的那个动作处**故意做错**
+（符号/漏讨论/用错公式/代入错值，一种即可），整体仍像一份认真的解答。
+只输出 JSON：
+{"lines": [{"latex": "$...$", "text": "一句话说明"}],
+ "bad_line_index": 错误所在行下标（0 起）,
+ "cause_options": [{"text": "正确错因（≤20字）", "misconception": "五分类之一", "correct": true},
+                   {"text": "似是而非的错因", "correct": false}]}
+行数 3~4 行；错误必须可被「定位行 + 选错因」双重判定。\
+"""
+
+# 自我解释选项（selfex：R18/R5/reflecting 用；错项=已知误概念）
+SELFEX_ASK = """\
+针对「{question_stem}」生成一道自我解释选择题：问学生「这一步为什么成立/为什么这么做」。
+只输出 JSON：
+{{"stem": "问题（≤40 字）",
+ "options": [{{"text": "正确解释（≤30 字）", "correct": true}},
+             {{"text": "误概念解释（≤30 字，对应一种已知错误理解）", "misconception": "五分类之一", "correct": false}},
+             {{"text": "另一误概念解释", "misconception": "...", "correct": false}}]}}
+2~4 个选项，恰好 1 个正确。禁止选项中出现最终答案。\
+"""
+
+# ---------- §7.3 换挡宣告 ----------
+
+TIER_SHIFT_UP_TEXT = (
+    "这两步你都是独立做对的——下一步我只递工具，不搭架子了。"
+    "（支持强度升级：{from_label} → {to_label}）"
+)
+TIER_SHIFT_DOWN_TEXT = (
+    "这步有点难，我陪你拆小一点，一步一步来。" "（支持强度调整：{from_label} → {to_label}）"
+)
+
+# ---------- W6 reflecting 轨迹回放（程序化数据；本模板只做叙述包装） ----------
+
+REFLECT_REPLAY_LEAD = "在你提交最终解释前，先看看你这局自己的攀登路线："
+
+# ---------- W7 transfer 出题反转 ----------
+
+TRANSFER_POSE_TEXT = "轮到你当老师了：改一个条件，把这道题变得更有意思——我来做，你来批改我。"
+
+TRANSFER_POSE = """\
+给这道题抽取 2~3 个「可修改的条件点」（每个给 2 个改法：加强版/换角度版）。
+只输出 JSON：
+{"mods": [{"target": "条件描述（≤15字）", "options": ["改法一（≤20字）", "改法二（≤20字）"]},
+          {"target": "...", "options": ["...", "..."]}]}\
+"""
+
+# ---------- 交互卡确定性引导语（每 form 一条；避免每卡一次 LLM） ----------
+
+IX_LEADS = {
+    "annotate": "在题面上动笔：把你认为关键的部分标出来。",
+    "triage": "把条件分拣进三栏——已知 / 要求 / 无关。",
+    "restate_check": "我复述的题意里藏了一处错误，你来当老师把它抓出来。",
+    "sequence": "把思路卡排成一条能走通的推理链（弯路卡丢进弃置区）。",
+    "route_commit": "两条路线，你押哪条走得通？押完告诉我你的理由。",
+    "assemble": "把这一步的结果用符号面板拼出来（不用打字）。",
+    "cloze": "把关键空补上——每空从面板点选。",
+    "errorhunt": "从哪一步开始走错了？定位它，并选出真正的错因。",
+    "selfex": "说说为什么——选一个你能认同的解释。",
+    "free_text": "用你自己的话写下这一步。",
+    # ---- V4 新形式 lead（DESIGN §4）----
+    "binary": "直接判断——点选你的答案。",
+    "numline": "在数轴上标出符号/关键点。",
+    "figure_probe": "在图上点出题目要求的关键位置。",
+    "figure_slider": "拖动滑块，让图与题目条件一致。",
+    "expr_input": "用下面的点选面板写出这一步的式子。",
+}
+
+# ---- V4（DESIGN §3.3）：last_resort 理由标签表（reason_code → 学生可见文案）----
+# free_text/expr_input 仅四语境可下发且必带理由标签（防伪兜底语境在后端遥测补记，
+# 不向前端补发卡）。keypad 空表示纯理由标签；expr_input 的 keypad 按题裁剪。
+LAST_RESORT_REASONS = {
+    "rt_material_failed": {
+        "reason_zh": "这一步需要你写出完整式子，其他点选形式都不适用",
+        "keypad": ["x", "^2", "(", ")", "/", "√", "+"],
+    },
+    "rt_traits_missing": {
+        "reason_zh": "这一步暂时没有合适的点选形式，需要你写出想法",
+        "keypad": ["x", "^2", "(", ")", "+", "-"],
+    },
+    "rt_expert_withdraw": {
+        "reason_zh": "你已经连续独立做对几步——这次直接用自己的话说思路",
+        "keypad": [],
+    },
+    "rt_anti_fake": {"reason_zh": "", "keypad": []},
+    "rt_judge_fallback": {"reason_zh": "", "keypad": []},
+}
+
+# 门禁 LLM 分类超时回退口径（宁可多问一句，绝不无题引导）
+PROBLEM_GATE_TIMEOUT_VERDICT = "need_problem"

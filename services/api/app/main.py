@@ -83,6 +83,10 @@ from app.skills.registry import get_skill_registry, register_builtin_skills
 
 logger = structlog.get_logger()
 
+# V3（CHAIN-DESIGN §9.4 A15）：kp_prerequisites 编码对齐启动检查结果
+# （fail-open：检查失败/覆盖率 <100% 不阻断服务，只 ERROR 结构化日志 + /health 可见）
+_kp_edge_alignment: dict = {}
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -99,6 +103,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await registry.sync_to_db(session)
         await session.commit()
     logger.info("app.skills_registered")
+    # V3 A15 启动检查：边码覆盖率 <100% → ERROR（detour 将零邻接降级，监控可见不静默）
+    import contextlib
+
+    with contextlib.suppress(Exception):
+        global _kp_edge_alignment
+        from app.services.kp_graph import assert_code_alignment
+
+        async with async_session_factory() as session:
+            _kp_edge_alignment = await assert_code_alignment(session)
+        if float(_kp_edge_alignment.get("coverage") or 0) < 1.0:
+            logger.error(
+                "kp_graph.edge_alignment_low",
+                coverage=_kp_edge_alignment.get("coverage"),
+                missing=(_kp_edge_alignment.get("missing") or [])[:10],
+                hint="kp_prerequisites 边码未全部对齐 knowledge_points，detour 前置回溯将空转",
+            )
     # 后台任务中心：周期扫描自愈（进程重启遗留任务重新拉起，G-3）
     task_runner.start_resume_loop()
     yield
@@ -184,8 +204,9 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 @app.get("/api/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok", "version": "1.0.0"}
+async def health_check() -> dict:
+    # V3 A15：kp_edge_alignment 覆盖率随 health 下发（启动检查结果，缺省 {} = 未检查）
+    return {"status": "ok", "version": "1.0.0", "kp_edge_alignment": _kp_edge_alignment}
 
 
 @app.get("/api/health/models")
