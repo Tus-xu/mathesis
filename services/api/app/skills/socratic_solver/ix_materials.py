@@ -1016,6 +1016,41 @@ def build_numline_spec(
     }
 
 
+def figure_plan_parts(figure: dict | None) -> list[dict]:
+    """figure plan 的多层 params 展开（step.figure 常为 {"params": {type, params:{...}}}）"""
+    if not isinstance(figure, dict):
+        return []
+    parts = [figure]
+    cur = figure
+    for _ in range(2):
+        nxt = cur.get("params") if isinstance(cur, dict) else None
+        if not isinstance(nxt, dict):
+            break
+        parts.append(nxt)
+        cur = nxt
+    return parts
+
+
+def figure_kind_of(figure: dict | None) -> str:
+    for part in figure_plan_parts(figure):
+        kind = part.get("type")
+        if isinstance(kind, str) and kind:
+            return kind
+    return ""
+
+
+def figure_probe_points(figure: dict | None) -> list[dict]:
+    """可点目标：在 figure plan 各层里找带 x/y 的点对象（points/objects/elements）。"""
+    for part in figure_plan_parts(figure):
+        for key in ("points", "objects", "elements"):
+            val = part.get(key)
+            if isinstance(val, list):
+                pts = [p for p in val if isinstance(p, dict) and {"x", "y"} <= set(p.keys())]
+                if pts:
+                    return pts
+    return []
+
+
 def build_figure_probe_spec(
     step: dict,
     figure: dict | None,
@@ -1023,19 +1058,14 @@ def build_figure_probe_spec(
     plan: dict | None = None,
     current_step: int = 0,
 ) -> dict | None:
-    """figure_probe 图上点选物料：消费 plan.steps[].figure 现有 jsxgraph plan JSON
+    """figure_probe 图上点选物料：消费 plan.steps[].figure 现有 plan JSON
     （MathFigure 渲染底座），从图对象中取可点目标（标记点/极值点）。
     无 figure plan 或图内无点对象 → None（无图题自动不命中，DESIGN §12.4）。"""
     if not isinstance(figure, dict):
         return None
-    # jsxgraph plan 约定：{objects/points/elements: [...]}——宽匹配取带 x/y 的点
-    raw_points: list[dict] = []
-    for key in ("points", "objects", "elements"):
-        val = figure.get(key)
-        if isinstance(val, list):
-            raw_points = [p for p in val if isinstance(p, dict) and {"x", "y"} <= set(p.keys())]
-            if raw_points:
-                break
+    if figure_kind_of(figure) != "function":
+        return None  # FigureProbe 只采样 function 曲线（Critic §1.2）
+    raw_points = figure_probe_points(figure)
     if not raw_points:
         return None
     targets = [

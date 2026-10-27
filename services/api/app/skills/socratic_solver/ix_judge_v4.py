@@ -88,19 +88,38 @@ def judge_binary(spec: dict, payload: dict) -> dict:
 # ========== numline 数轴（mode=sign 符号段 / mode=drag 定位拖放） ==========
 
 
+def _canonical_bound(value: Any) -> str:
+    """段边界规范化：数值统一 round(3) 后定点化，消除 -2 vs -2.0 / 0 vs -0 /
+    1 vs 1.00 的字符串不等；非数值保留原串（不静默丢段）。"""
+    try:
+        v = round(float(value), 3)
+        if v == 0:
+            v = 0.0  # -0.0 → 0.0
+        return str(v)  # -2 / -2.0 → "-2.0"（同一 canonical，不补零）
+    except (TypeError, ValueError):
+        return str(value if value is not None else "")
+
+
 def _segments_key(segments: Any) -> set[tuple[str, str, str]]:
     out: set[tuple[str, str, str]] = set()
     for seg in segments or []:
         if not isinstance(seg, dict):
             continue
         try:
-            frm = str(seg.get("from"))
-            to = str(seg.get("to"))
+            a = _canonical_bound(seg.get("from"))
+            b = _canonical_bound(seg.get("to"))
             sign = str(seg.get("sign") or "")
         except Exception:  # noqa: BLE001
             continue
-        if frm and to and sign:
-            out.add((frm, to, sign))
+        if not a or not b or not sign:
+            continue
+        # 区间方向归一：学生把 (hi, k) 写成 (k, hi) 不应判错
+        try:
+            if float(a) > float(b):
+                a, b = b, a
+        except (TypeError, ValueError):
+            pass
+        out.add((a, b, sign))
     return out
 
 
@@ -162,10 +181,20 @@ def judge_numline(spec: dict, payload: dict) -> dict:
         return _base("correct", via="ix_numline", uptake="absorbed", form_detail={"segments_ok": True})
     missing = sorted(truth - got)
     extra = sorted(got - truth)
+    # 无一段命中 → wrong（概念性），不再把「全错」也记 partial：
+    # partial 会累加 stall 并进入换表征/溯源，全错应允许 R15 误概念剧本介入。
+    if not (got & truth):
+        return _base(
+            "wrong",
+            via="ix_numline",
+            misconception="concept",
+            feedback_hint="标出的符号段与正确答案没有一段重合",
+            probe_question="先找出式子的零点，再看每个区间里各个因子的正负",
+            form_detail={"missing_segments": [list(m) for m in missing], "wrong_segments": [list(m) for m in extra]},
+        )
     return _base(
         "partial",
         via="ix_numline",
-        misconception=None if len(got & truth) else "concept",
         feedback_hint="符号段有漏标/错标",
         probe_question="对照你标的区间，逐段检查每个区间里 f(x) 的符号",
         form_detail={"missing_segments": [list(m) for m in missing], "wrong_segments": [list(m) for m in extra]},

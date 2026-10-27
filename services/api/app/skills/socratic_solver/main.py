@@ -755,6 +755,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 "weak_hit": bool(snap.get("weak_hit")),
                 "prereq_gap": bool(snap.get("prereq_gap")),
                 "answer_count": snap.get("answer_count"),
+                "form_pref": snap.get("form_pref"),
             }
             return tier
         except Exception as e:
@@ -888,6 +889,15 @@ class SocraticSolverExecutor(SkillExecutor):
             "has_interval_semantics": bool(
                 ix_materials._INTERVAL_SEMANTICS_RE.search(blob)
             ),
+            # V5 P0-3：figure_probe 只在「function 图 + 有可点目标」时可下发
+            # （FigureProbe 只采样 function 曲线，见 P3 Critic §1.2）
+            "figure_probe_ready": bool(
+                fig
+                and ix_materials.figure_kind_of(fig) == "function"
+                and ix_materials.figure_probe_points(fig)
+            ),
+            # V5 P4 §8.5：表征偏好（只用于等价候选排序，不覆盖安全规则）
+            "pref_family": (plan.get("tier_snapshot") or {}).get("form_pref"),
         }
 
     def _last_perf_of(self, plan: dict, step_no: int) -> dict:
@@ -909,6 +919,8 @@ class SocraticSolverExecutor(SkillExecutor):
             "fragile": bool(node.get("fragile")),
             # 2026-10-28：求助态随上一轮进 choose_form——熟手撤架/自由文本不得吃掉求助学生
             "help_signal": bool(plan.get("last_help_signal")),
+            # V5 快速通道：easy+T2+ 答对后不再追加 selfex 寒暄
+            "fast_path": bool(plan.get("fast_path")),
         }
 
     async def _emit_reading_act1(
@@ -1093,6 +1105,21 @@ class SocraticSolverExecutor(SkillExecutor):
                     yield ev
                 return
             if nxt == "act2":
+                # V5 快速通道：solve 已就绪且 easy∧T2+ → 跳过复述/planning，直接首步
+                if not plan.get("solve_pending") and policy.should_fast_path(
+                    plan, policy.current_tier(plan)
+                ):
+                    plan["fast_path"] = True
+                    meta["routing_reason"] = "rt_fast_path"
+                    self._touch_plan(session)
+                    await ctx.db.flush()
+                    yield {
+                        "type": "token",
+                        "data": {"text": "条件抓到了。这题你有底子，直接上手；卡住我再拆。"},
+                    }
+                    async for ev in self._enter_planning(session, ctx, meta):
+                        yield ev
+                    return
                 self._touch_plan(session)
                 await ctx.db.flush()
                 yield {
@@ -1229,8 +1256,20 @@ class SocraticSolverExecutor(SkillExecutor):
                 for ev in detour_events:
                     yield ev
                 return
-        policy.set_stage(plan, policy.STAGE_PLANNING)
         tier = policy.current_tier(plan)
+        # V5 简单题快速通道（P4 §8.4）：easy∧T2+ 跳过 planning，直接进首步；
+        # 读题第二幕若已跳过（solve 就绪时），整题交互从 6+ 降到 ≤3。
+        if policy.should_fast_path(plan, tier):
+            plan["fast_path"] = True
+            meta["routing_reason"] = "rt_fast_path"
+            yield {
+                "type": "token",
+                "data": {"text": "这题你有底子，直接做；卡住我再拆小。"},
+            }
+            async for ev in self._enter_guiding_first_step(session, ctx):
+                yield ev
+            return
+        policy.set_stage(plan, policy.STAGE_PLANNING)
         traits = self._traits_of(session, None)
         steps = plan.get("steps") or []
         if len(steps) < 2:
@@ -3405,6 +3444,7 @@ class SocraticSolverExecutor(SkillExecutor):
             async for event in self._on_correct(session, steps, ctx, meta, judge=judge):
                 yield event
         elif verdict == "partial":
+            plan["fast_path"] = False  # 首步未过 → 退出快速通道，回正常阶梯
             # V2（DESIGN §3.3）：错因假设驱动的追问——判答后的引导文本针对 top-1
             # 错因假设，不再重发「新一批选项」
             policy.record_hypothesis(
@@ -3902,6 +3942,7 @@ class SocraticSolverExecutor(SkillExecutor):
         spent_ms: int = 0,
     ) -> AsyncGenerator[dict, None]:
         plan = session.plan
+        plan["fast_path"] = False  # 答错 → 退出快速通道，进入正常阶梯（不惩罚）
         session.attempts_on_step += 1
         # V2（DESIGN §3.4 take-up 权变升降，替换按错误次数机械封顶）：
         # wrong/uptake=not_absorbed → 升 1 档（G1 接线：升降统一走 policy.adjust_scaffold，
@@ -6693,6 +6734,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 "prereq_gap": bool(snap.get("prereq_gap")),
                 "answer_count": snap.get("answer_count"),
                 "fragile_hit": bool(snap.get("fragile_hit")),
+                "form_pref": snap.get("form_pref"),
             }
             # 无学情记录（mastery/answer_count 双空）→ tier_of 只剩 0.3 保守先验，
             # 是「无证据」而非「掌握度为零」——不得用它降档，否则步间刷新会把
@@ -7416,6 +7458,9 @@ class SocraticSolverExecutor(SkillExecutor):
             "recent_attempts": [],
             "step_stats": {},
             "figures_planned": 0,
+            # V5 P4 §8.6：超分解标记（21 步微分解不再假装正常；本轮只标记+提示）
+            "oversplit": steps_n > policy.step_cap_for(calibrated_difficulty),
+            "oversplit_steps": steps_n,
         }
 
         # F13：图形规划（主题门控）。planner 失败静默降级为纯文字讲解，
@@ -8613,6 +8658,10 @@ class SocraticSolverExecutor(SkillExecutor):
             "kp_name": step.get("kp_name"),
             "rounds_used": policy.rounds_used(plan, session.current_step),
             "rounds_limit": policy.ROUND_BUDGET_LIMIT,
+            # V5 P4 §8.6：超分解诚实提示（不把 21 步当正常体验）
+            "oversplit": bool(plan.get("oversplit")),
+            "oversplit_steps": int(plan.get("oversplit_steps") or 0),
+            "fast_path": bool(plan.get("fast_path")),
         }
         kp_code = step.get("kp_code")
         if ctx is not None and kp_code:

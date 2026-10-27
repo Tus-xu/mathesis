@@ -319,7 +319,8 @@ class TestJudgesRouteCommit:
 
     def test_wager_recorded(self):
         v = ix_judge.judge("route_commit", self.SPEC, {"wager": "A", "reason": 0})
-        assert v["verdict"] == "correct" and v["form_detail"]["wager"] == "A"
+        # 押注不判分（2026-10-28）：no_score 不更新掌握度、不清 stall、不推进步骤
+        assert v["verdict"] == "no_score" and v["form_detail"]["wager"] == "A"
 
     def test_wrong_reason_maps_mindmodel(self):
         v = ix_judge.judge("route_commit", self.SPEC, {"wager": "B", "reason": 1})

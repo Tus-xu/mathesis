@@ -39,6 +39,54 @@ _CACHE_TTL_SECONDS = 60
 # 真实知识点前缀（与 mock_exam 白名单一致；domain 隔离依据）
 _REAL_KP_PREFIXES = ("MATH-", "MX", "BK")
 
+# V5 表征偏好（P4 §8.5）：从近 90 天 socratic_step 的 form×verdict 统计
+# visual/symbolic/verbal 三族的成功率；样本 ≥5 且成功率 ≥0.6 才生效。
+_PREF_LOOKBACK_DAYS = 90
+_PREF_MIN_SAMPLES = 5
+_PREF_MIN_RATE = 0.6
+_FORM_FAMILY = {
+    "figure_probe": "visual",
+    "figure_slider": "visual",
+    "numline": "visual",
+    "annotate": "visual",
+    "cloze": "symbolic",
+    "assemble": "symbolic",
+    "expr_input": "symbolic",
+    "selfex": "verbal",
+    "free_text": "verbal",
+}
+
+
+def family_of_form(form: str | None) -> str | None:
+    return _FORM_FAMILY.get(str(form or "").strip())
+
+
+def pick_form_pref(rows) -> str | None:
+    """rows: [(form, verdict), ...]；返回 visual/symbolic/verbal 或 None。"""
+    stats: dict[str, list[int]] = {}
+    for row in rows or []:
+        try:
+            form, verdict = row[0], row[1]
+        except (TypeError, IndexError, KeyError):
+            continue
+        fam = family_of_form(form)
+        if not fam:
+            continue
+        bucket = stats.setdefault(fam, [0, 0])
+        bucket[1] += 1
+        if str(verdict or "") in ("correct", "partial"):
+            bucket[0] += 1
+    eligible = [
+        (ok / n, n, fam)
+        for fam, (ok, n) in stats.items()
+        if n >= _PREF_MIN_SAMPLES and ok / n >= _PREF_MIN_RATE
+    ]
+    if not eligible:
+        return None
+    # 成功率优先，同率取样本量更大的（更稳）
+    eligible.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return eligible[0][2]
+
 
 def _est_tokens(text: str) -> int:
     """中英文混合 token 估算（与 context.py 同规则，避免循环依赖）"""
@@ -434,6 +482,7 @@ async def learner_snapshot(
         "prereq_gap": False,
         "prereq_unavailable": False,
         "fragile_hit": False,
+        "form_pref": None,
     }
     codes = [c for c in (kp_codes or []) if c]
 
@@ -516,6 +565,25 @@ async def learner_snapshot(
             )
         ).scalar()
         snap["fragile_hit"] = bool(int(frows or 0))
+    # 源 7（V5 P4 §8.5）：表征偏好——近 90 天 socratic_step 的 form×verdict
+    # 成功率；只进 choose_form 的等价候选排序，不覆盖安全规则。
+    with contextlib_suppress():
+        prows = (
+            await db.execute(
+                _text(
+                    "SELECT payload->>'form' AS form, payload->>'verdict' AS verdict "
+                    "FROM learning_events "
+                    "WHERE user_id = :uid AND event_type = 'socratic_step' "
+                    "AND created_at >= :cut "
+                    "ORDER BY created_at DESC LIMIT 200"
+                ),
+                {
+                    "uid": uid,
+                    "cut": datetime.now(UTC) - timedelta(days=_PREF_LOOKBACK_DAYS),
+                },
+            )
+        ).all()
+        snap["form_pref"] = pick_form_pref(prows)
     _ = datetime.now(UTC)  # 保持 import 对称（快照不含时间戳——调用方按需取）
     return snap
 

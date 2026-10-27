@@ -114,6 +114,10 @@
               <span v-if="masteryZh(c.mastery_state)" class="sp-chip sp-mastery">{{ masteryZh(c.mastery_state) }}</span>
               <span v-if="Number(c.rounds_limit) > 0" class="sp-rounds">本轮 {{ Number(c.rounds_used) || 0 }}/{{ c.rounds_limit }}</span>
             </div>
+            <div v-if="c.fast_path || c.oversplit" class="sp-note">
+              <span v-if="c.fast_path">⚡ 快速通道</span>
+              <span v-if="c.oversplit">本题被拆成 {{ Number(c.oversplit_steps) || c.steps_count }} 个微步（已标记超分解，建议合并）</span>
+            </div>
             <div class="sp-track"><div class="sp-fill" :class="verdictCls(c.verdict)" :style="{ width: progressPct(c) }"></div></div>
           </div>
           <!-- sgv2 错因分析卡：错在哪 + 原话依据 + 追问（misconception_zh 后端下发） -->
@@ -880,6 +884,7 @@ function stageName(stage) {
 .sp-kp { color: var(--primary); background: #eef2ff; }
 .sp-mastery { color: #047857; background: #ecfdf5; }
 .sp-rounds { font-size: 10.5px; color: var(--text-muted); margin-left: auto; }
+.sp-note { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 5px; font-size: 10.5px; color: #b45309; }
 .sp-track { height: 5px; border-radius: 999px; background: var(--bg-subtle, #eef2f7); overflow: hidden; }
 .sp-fill {
   height: 100%; border-radius: 999px;

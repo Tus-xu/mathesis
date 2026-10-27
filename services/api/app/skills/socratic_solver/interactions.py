@@ -273,6 +273,7 @@ def choose_form(
             last_verdict == "correct"
             and last_form in GENERATIVE_FORMS
             and move == "confirm"
+            and not perf.get("fast_path")
             and FORM_SELFEX in legal
         ):
             return _decision(FORM_SELFEX, move, "R18", dims)
@@ -298,6 +299,14 @@ def choose_form(
         # R11 补全档（档2=cloze 天然同构）
         if scaffold_pos == 2 and tier < 3 and FORM_CLOZE in legal:
             return _decision(FORM_CLOZE, move, "R11", dims, blanks=max(1, 4 - tier))
+        # R-figure（V5 P0-3）：function 图 + 有可点目标 → figure_probe 优先于 annotate。
+        # 位置在 R11/R12 之后（低档先沿用 cloze 模仿），R10 之前；符号判断仍由 R-judge 先截胡。
+        if (
+            move in ("elicit", "probe_cause")
+            and traits.get("figure_probe_ready")
+            and FORM_FIGURE_PROBE in legal
+        ):
+            return _decision(FORM_FIGURE_PROBE, move, "R-figure", dims, mode="point")
         # R10 几何/图像步有图 → 图上点选
         if move == "elicit" and traits.get("has_figure") and FORM_ANNOTATE in legal:
             return _decision(FORM_ANNOTATE, move, "R10", dims, mode="figure")
@@ -373,13 +382,20 @@ def choose_form(
     construct_chain = (
         [FORM_ASSEMBLE, FORM_CLOZE, FORM_EXPR_INPUT] if tier >= 3 else COGNITIVE_ACTION_MAP["construct"]
     )
-    for _action, chain in (
+    action_chain = [
         ("construct", construct_chain),
         ("annotate", COGNITIVE_ACTION_MAP["annotate"]),
         ("judge", COGNITIVE_ACTION_MAP["judge"]),
         ("select", COGNITIVE_ACTION_MAP["select"]),
         ("order", COGNITIVE_ACTION_MAP["order"]),
-    ):
+    ]
+    # V5 P4 §8.5：表征偏好只调整等价候选顺序；不覆盖 R-judge/R15/R17 等安全规则
+    pref = str(traits.get("pref_family") or "")
+    if pref == "visual":
+        action_chain.sort(key=lambda x: 0 if x[0] == "annotate" else 1)
+    elif pref == "verbal":
+        action_chain.sort(key=lambda x: 0 if x[0] == "select" else 1)
+    for _action, chain in action_chain:
         for candidate in chain:
             if candidate in legal and candidate != FORM_FREE_TEXT:
                 return _decision(candidate, move, "R21", dims)

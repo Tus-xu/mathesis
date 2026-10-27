@@ -1,0 +1,110 @@
+"""V5 P0 判定/分发自检：numline 数值规范化、route_commit 不判分、figure_probe 可达。
+
+对应 P3 Critic §1 的硬代码事实（docs/design/student-guided-solving-v5/interaction_spec.md P0）：
+- `-2 vs -2.0` 不得判错；反向端点不得判错；全错段应判 wrong 而非 partial；
+- route_commit 是押注，不得返回 correct 污染 last_verdict；
+- figure_probe 必须能从真实 step.figure 的嵌套 params 取到点目标，并被 choose_form 选中。
+纯函数零 DB/LLM。
+"""
+
+from __future__ import annotations
+
+from app.skills.socratic_solver import interactions, ix_judge, ix_judge_v4, ix_materials
+
+
+def _seg(frm, to, sign="pos"):
+    return {"from": frm, "to": to, "sign": sign}
+
+
+class TestNumlineNormalization:
+    def test_float_and_int_bounds_are_equal(self):
+        truth = [_seg(-2.0, 1.0, "pos")]
+        got = [_seg(-2, 1, "pos")]
+        assert ix_judge_v4._segments_key(truth) == ix_judge_v4._segments_key(got)
+
+    def test_reversed_endpoints_are_equal(self):
+        assert ix_judge_v4._segments_key([_seg(1, -2)]) == ix_judge_v4._segments_key([_seg(-2, 1)])
+
+    def test_judge_accepts_int_payload_against_float_spec(self):
+        spec = {"mode": "sign", "_segments": [_seg(-2.0, 1.0, "pos"), _seg(1.0, 4.0, "neg")]}
+        payload = {"segments": [_seg(-2, 1, "pos"), _seg(1, 4, "neg")]}
+        v = ix_judge_v4.judge_numline(spec, payload)
+        assert v["verdict"] == "correct", v
+
+    def test_all_wrong_segments_returns_wrong(self):
+        spec = {"mode": "sign", "_segments": [_seg(-2.0, 1.0, "pos")]}
+        payload = {"segments": [_seg(-2, 1, "neg")]}
+        v = ix_judge_v4.judge_numline(spec, payload)
+        assert v["verdict"] == "wrong"
+        assert v["misconception"] == "concept"
+
+
+class TestRouteNoScore:
+    SPEC = {
+        "routes": [{"id": "A"}, {"id": "B"}],
+        "_reason_truth": [{"text": "r1", "correct": True}],
+    }
+
+    def test_route_commit_is_no_score(self):
+        v = ix_judge.judge("route_commit", self.SPEC, {"wager": "A", "reason": 0})
+        assert v["verdict"] == "no_score"
+        assert v["uptake"] is None
+
+    def test_missing_wager_still_clarification(self):
+        v = ix_judge.judge("route_commit", self.SPEC, {"wager": None})
+        assert v["verdict"] == "clarification"
+
+
+class TestFigureProbeWiring:
+    NESTED = {
+        "params": {
+            "type": "function",
+            "params": {
+                "curves": [{"expr": "x^2-3x+2"}],
+                "x_range": [-2, 5],
+                "y_range": [-2, 8],
+                "points": [{"x": 1, "y": 0}, {"x": 2, "y": 0}],
+            },
+        },
+        "caption": "f(x)=x^2-3x+2",
+    }
+
+    def test_points_are_found_in_nested_params(self):
+        pts = ix_materials.figure_probe_points(self.NESTED)
+        assert [p["x"] for p in pts] == [1, 2]
+        assert ix_materials.figure_kind_of(self.NESTED) == "function"
+
+    def test_builder_returns_targets(self):
+        spec = ix_materials.build_figure_probe_spec(
+            {"assertion": "标出函数与 x 轴的交点"}, self.NESTED, plan=None
+        )
+        assert spec is not None
+        assert len(spec["targets"]) == 2
+
+    def test_solid_figure_is_not_probe_ready(self):
+        solid = {"params": {"type": "solid", "params": {"points": [{"x": 0, "y": 0}]}}}
+        assert ix_materials.figure_kind_of(solid) == "solid"
+        assert ix_materials.figure_probe_points(solid)  # 点存在，但类型不支持
+        assert (
+            ix_materials.build_figure_probe_spec({"assertion": "点顶点"}, solid, plan=None) is None
+        )
+
+    def test_choose_form_prefers_figure_probe_for_function_figure(self):
+        d = interactions.choose_form(
+            phase="guiding",
+            stage="",
+            move="elicit",
+            tier=1,
+            traits={"has_figure": True, "figure_probe_ready": True, "is_algebraic": True},
+        )
+        assert d.form == interactions.FORM_FIGURE_PROBE and "[R-figure]" in d.reason
+
+    def test_sign_judgment_still_wins_over_figure_probe(self):
+        d = interactions.choose_form(
+            phase="guiding",
+            stage="",
+            move="elicit",
+            tier=1,
+            traits={"has_figure": True, "figure_probe_ready": True, "is_sign_judgment": True},
+        )
+        assert d.form == interactions.FORM_BINARY

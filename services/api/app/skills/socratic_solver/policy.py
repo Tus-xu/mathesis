@@ -298,6 +298,34 @@ def round_exhausted(plan: dict, step_no: int) -> bool:
     return int(rb.get("used") or 0) >= int(rb.get("limit") or ROUND_BUDGET_LIMIT)
 
 
+# ========== 简单题快速通道 / 超分解标记（V5 P4 §8.4/8.6） ==========
+
+FAST_PATH_MIN_TIER = 2
+STEP_CAP_BY_DIFFICULTY = {"easy": 4, "medium": 6, "hard": 9}
+
+
+def should_fast_path(plan: dict, tier: int) -> bool:
+    """简单题快速通道：easy ∧ tier≥2 ∧ 非求解中 ∧ 至少 2 步。
+    跳过读题第二幕与 planning，直接进入 guiding 首步；答对不追加 selfex 寒暄。
+    首步失败由调用方清除 fast_path，回正常阶梯（不惩罚）。"""
+    if str((plan or {}).get("difficulty") or "") != "easy":
+        return False
+    if int(tier or 0) < FAST_PATH_MIN_TIER:
+        return False
+    if (plan or {}).get("solve_pending") or (plan or {}).get("solve_failed"):
+        return False
+    return len((plan or {}).get("steps") or []) >= 2
+
+
+def step_cap_for(difficulty: str | None) -> int:
+    return STEP_CAP_BY_DIFFICULTY.get(str(difficulty or "medium"), 9)
+
+
+def is_oversplit(plan: dict) -> bool:
+    steps_n = len((plan or {}).get("steps") or [])
+    return steps_n > step_cap_for((plan or {}).get("difficulty"))
+
+
 # ========== 错因假设队列与轮转（DESIGN §3.3） ==========
 
 # 同一 top-1 假设连续 2 轮未被学生作答排除 → 升脚手架档而非继续换问法（DESIGN §3.3.4c）

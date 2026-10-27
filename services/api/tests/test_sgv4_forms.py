@@ -94,15 +94,15 @@ class TestJudgeNumline:
             "numline", self.SIGN_SPEC, {"segments": [{"from": -4, "to": -1, "sign": "neg"}]}
         )
         assert v["verdict"] == "partial"
-        assert v["form_detail"]["missing_segments"] == [["-1", "4", "pos"]], "回传定位漏段"
+        assert v["form_detail"]["missing_segments"] == [["-1.0", "4.0", "pos"]], "回传定位漏段"
 
-    def test_sign_wrong_sign_partial_with_misconception(self):
+    def test_sign_wrong_sign_wrong_with_misconception(self):
         v = ix_judge.judge(
             "numline",
             self.SIGN_SPEC,
             {"segments": [{"from": -4, "to": -1, "sign": "pos"}, {"from": -1, "to": 4, "sign": "neg"}]},
         )
-        assert v["verdict"] == "partial" and v["misconception"] == "concept", "全错段挂概念误解"
+        assert v["verdict"] == "wrong" and v["misconception"] == "concept", "全错段挂概念误解"
 
     def test_drag_tolerance(self):
         spec = {
@@ -253,7 +253,8 @@ class TestSpecBuilders:
         assert ix_materials.build_figure_probe_spec(self.STEP_SIGN, None, plan=None) is None, (
             "无图题自动不命中（DESIGN §12.4）"
         )
-        fig = {"points": [{"id": "p1", "x": 0, "y": -2}]}
+        fig = {"type": "function", "params": {"x_range": [-2, 2], "y_range": [-2, 2]},
+               "points": [{"id": "p1", "x": 0, "y": -2}]}
         spec = ix_materials.build_figure_probe_spec(self.STEP_SIGN, fig, plan=None)
         assert spec is not None and spec["targets"][0]["id"] == "p1"
 

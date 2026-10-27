@@ -331,11 +331,12 @@ def judge_route_commit(spec: dict, payload: dict) -> dict:
                 detail["reason_index"] = ri
         except (TypeError, ValueError):
             detail["reason_missing"] = True
-    verdict = "correct"  # 押注本身不判分；完成交互即通过（实走后验证）
+    # 押注本身不判分：no_score 不更新掌握度、不清 stall、不推进步骤。
+    # 此前返回 correct 会污染 last_verdict（T3 学生下一步直接撤架成 free_text）。
     return _base(
-        verdict,
+        "no_score",
         via="ix_route",
-        uptake="absorbed" if reason_ok else None,
+        uptake=None,
         form_detail={**detail, "reason_ok": reason_ok, "maps_to": maps_to},
     )
 
