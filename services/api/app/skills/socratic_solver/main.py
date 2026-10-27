@@ -139,6 +139,17 @@ def _clean_judge_str(value: Any) -> str | None:
     return text[:120]
 
 
+def _is_pure_help(message: str, kind: str | None = None) -> bool:
+    """纯求助（无任何作答内容）：不计错、不写错题本、不贴错因标签。
+
+    「不知道怎么写 / 我没思路」是求助，不是错误作答；带数字/字母/运算符的
+    消息（如「不会做，我算到 x=1」）仍按真实作答处理。
+    """
+    if (kind or policy.help_signal_kind(message)) != "strong":
+        return False
+    return not re.search(r"[0-9A-Za-z=+\-*/^<>]", message or "")
+
+
 def _pop_complete_sentences(buffer: str) -> tuple[list[str], str]:
     """从缓冲切出完整句子（标点保留在句尾），返回 (句子列表, 剩余缓冲)"""
     sentences: list[str] = []
@@ -896,6 +907,8 @@ class SocraticSolverExecutor(SkillExecutor):
             "stall_count": int(node.get("stall_count") or 0),
             "latency_ms": int(plan.get("last_spent_ms") or 0),
             "fragile": bool(node.get("fragile")),
+            # 2026-10-28：求助态随上一轮进 choose_form——熟手撤架/自由文本不得吃掉求助学生
+            "help_signal": bool(plan.get("last_help_signal")),
         }
 
     async def _emit_reading_act1(
@@ -2006,6 +2019,7 @@ class SocraticSolverExecutor(SkillExecutor):
         确定性判定（assemble sympy 异步升级 / lasso 多模态在此层）→ 按 stage 分流：
         reading/planning/reflecting/transfer 状态机 或 _on_attempt 既有分流。"""
         plan = session.plan or {}
+        plan["last_help_signal"] = False  # 结构化作答不是求助文本（2026-10-28 choose_form D5 输入）
         ix = tutor_interaction if isinstance(tutor_interaction, dict) else {}
         interaction_id = str(ix.get("interaction_id") or "")
         payload = ix.get("payload") if isinstance(ix.get("payload"), dict) else {}
@@ -3224,6 +3238,7 @@ class SocraticSolverExecutor(SkillExecutor):
             and verdict in {"clarification", "partial"}
             and int(step.get("scaffold_pos") or 0) >= 2
         )
+        plan["last_help_signal"] = bool(_help_signal)
         if _help_signal:
             _hst = policy.step_state(plan, session.current_step)
             if _hst:
@@ -3395,7 +3410,8 @@ class SocraticSolverExecutor(SkillExecutor):
             policy.record_hypothesis(
                 plan, session.current_step, judge.get("misconception"), judge.get("error_move")
             )
-            if _record:  # regenerate 不写学情（快照语义：不得重复计数）
+            _pure_help = _is_pure_help(message, _help_kind)
+            if _record and not _pure_help:  # 纯求助不写学情（求助不是错误作答）
                 await self.record_step_outcome(
                     session,
                     step,
@@ -3435,7 +3451,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     scaffold=raised,
                 )
             await ctx.db.flush()
-            if _record and len((message or "").strip()) >= 4:
+            if _record and not _pure_help and len((message or "").strip()) >= 4:
                 rid = await self._record_attempt_error(
                     session, message, ctx, judge=judge, step=step
                 )
@@ -3481,34 +3497,45 @@ class SocraticSolverExecutor(SkillExecutor):
                 yield event
             async for event in self._figure_events(session, session.current_step, frame_limit=1):
                 yield event
-            yield {"type": "card", "data": self._error_analysis_card(session, step, verdict, judge)}
+            if not _pure_help:
+                yield {"type": "card", "data": self._error_analysis_card(session, step, verdict, judge)}
             # V3（§4.1 move 显式命名 + §8 剧本）：partial 追问出口挂 choose_form——
             # 探因形式由规则引擎定（R16 公式缺口→cloze 等），free_text 不发卡
             plan["last_verdict"] = "partial"
             plan["last_misconception"] = judge.get("misconception")
+            # 预算耗尽兜底（partial 也算无进展）：必须在发下一张追问卡之前消费——
+            # 2026-10-28 修复：此前 partial 分支先 probe 再查预算，且 demo_issued 后
+            # 没有出口分支，导致 27/8 轮仍可无限追问（真实会话实测）。
+            _exhausted = policy.round_exhausted(plan, session.current_step)
+            if _exhausted or step.get("exit_offer"):
+                if _exhausted and not step.get("demo_issued") and not step.get("exit_offer"):
+                    if (
+                        int(step.get("demo_deferrals") or 0) == 0
+                        and not step.get("demo_offer_issued")
+                    ):
+                        meta["routing_reason"] = "rt_demo_confirm"
+                        async for ev in self._demo_confirm_events(session, step):
+                            yield ev
+                    else:
+                        meta["routing_reason"] = "rt_demo_declined_exit"
+                        step["exit_offer"] = True
+                        yield {
+                            "type": "token",
+                            "data": {"text": self._exit_offer_text(plan, session.current_step)},
+                        }
+                        yield {"type": "card", "data": self._exit_offer_card(session)}
+                    return
+                # 已示范仍不过 / 出口已提出未确认：出口确认卡（T10）
+                step["exit_offer"] = True
+                meta["routing_reason"] = "rt_exit_offer"
+                yield {
+                    "type": "token",
+                    "data": {"text": self._exit_offer_text(plan, session.current_step)},
+                }
+                yield {"type": "card", "data": self._exit_offer_card(session)}
+                return
             for ev in await self._probe_interaction_events(session, step, ctx, move="probe_cause"):
                 yield ev
-            # 预算耗尽兜底：partial 也算无进展（DESIGN §3.6 任一步 8 轮内无进展必有出口）
-            # V4（§3.4b Z4 / T-DEMO / T-DEMO2 REPLACE）：无卡文本预告废除——
-            # 首耗尽 → 示范确认按钮卡（学生确认制，demo_retry 限 1 次）；
-            # 确认卡已发过（demo_offer_issued）或已拒绝（demo_deferrals≥1）再耗尽
-            # → 强制出口确认卡（确认卡无无限循环）。
-            if policy.round_exhausted(plan, session.current_step) and not step.get("demo_issued"):
-                if (
-                    int(step.get("demo_deferrals") or 0) == 0
-                    and not step.get("demo_offer_issued")
-                ):
-                    meta["routing_reason"] = "rt_demo_confirm"
-                    async for ev in self._demo_confirm_events(session, step):
-                        yield ev
-                else:
-                    meta["routing_reason"] = "rt_demo_declined_exit"
-                    step["exit_offer"] = True
-                    yield {
-                        "type": "token",
-                        "data": {"text": self._exit_offer_text(plan, session.current_step)},
-                    }
-                    yield {"type": "card", "data": self._exit_offer_card(session)}
         elif verdict == "wrong":
             async for event in self._on_wrong(
                 session,
@@ -3898,8 +3925,10 @@ class SocraticSolverExecutor(SkillExecutor):
 
         # V2（DESIGN §5.1/§5.3.1）：软正确信号写掌握度（wrong 以 correct=False、
         # weight=1.0——错误也是证据）+ 错题归因补全（error_type/kp_code）；
-        # regenerate（_record=False）不写学情（快照语义：不得重复计数）
-        if _record:
+        # regenerate（_record=False）不写学情（快照语义：不得重复计数）；
+        # 纯求助（「不知道怎么写」）不是错误作答，不写学情/错题本、不发错因卡。
+        _pure_help = _is_pure_help(message)
+        if _record and not _pure_help:
             await self.record_step_outcome(
                 session,
                 step,
@@ -4104,8 +4133,10 @@ class SocraticSolverExecutor(SkillExecutor):
             },
         }
         # V2（DESIGN §6.2 新卡）：错因分析卡——verdict/misconception/error_move/
-        # evidence_quote/kp_name/probe_question，前端渲染「错在哪 + 追问」
-        yield {"type": "card", "data": self._error_analysis_card(session, step, "wrong", judge)}
+        # evidence_quote/kp_name/probe_question，前端渲染「错在哪 + 追问」；
+        # 纯求助不贴错因标签（学生只是卡住，不是做错）。
+        if not _pure_help:
+            yield {"type": "card", "data": self._error_analysis_card(session, step, "wrong", judge)}
         # V2（DESIGN §3.6 选项单发）：wrong 后不再补发选项——杀死循环靠「不重发」
         # V3（§8 剧本）：wrong 追问出口挂 choose_form+误概念剧本（expose→conflict
         # 教师卡壳→transfer 快检）；free_text 不发卡（R17 wrong 后禁 choice）

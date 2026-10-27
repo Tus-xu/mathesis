@@ -358,13 +358,23 @@ class TestLegalFormsAndRules:
         )
 
     def test_free_text_only_expert_withdraw_contexts(self):
-        """§3.3：free_text 仅熟手撤架语境（R13/R14/R21-T3）可下发"""
+        """§3.3：free_text 仅熟手撤架语境（R13/R14/R21-T3）可下发；
+        2026-10-28 修复：熟手撤架必须有「本步刚做对且非求助」证据。"""
+        expert_perf = {"verdict": "correct", "help_signal": False}
         d13 = interactions.choose_form(
-            phase="guiding", move="elicit", tier=3, traits={}, scaffold_pos=3
+            phase="guiding", move="elicit", tier=3, traits={}, scaffold_pos=3,
+            last_perf=expert_perf,
         )
         assert d13.form == interactions.FORM_FREE_TEXT and "[R13]" in d13.reason
-        d21 = interactions.choose_form(phase="guiding", move="elicit", tier=3, traits={})
+        d21 = interactions.choose_form(
+            phase="guiding", move="elicit", tier=3, traits={}, last_perf=expert_perf
+        )
         assert d21.form == interactions.FORM_FREE_TEXT, "T3 撤架（expertise reversal KEEP）"
+        stuck = interactions.choose_form(
+            phase="guiding", move="probe_cause", tier=3, traits={"is_algebraic": True},
+            scaffold_pos=3, last_perf={"verdict": "wrong", "help_signal": True},
+        )
+        assert stuck.form != interactions.FORM_FREE_TEXT, "卡壳学生不得被撤架成自由文本"
 
 
 @pytest.mark.parametrize("form", ["binary", "numline", "figure_probe", "figure_slider", "expr_input"])

@@ -283,7 +283,14 @@ def choose_form(
             if FORM_CLOZE in legal and tier < 3:
                 return _decision(FORM_CLOZE, "elicit", "R19", dims, blanks=4 - tier)
         # R13 档位≥3 且熟手 → 不发 example，free_text 深追
-        if scaffold_pos >= 3 and tier == 3:
+        # 2026-10-28 修复：熟手撤架必须有「本步刚刚做对」的证据，且学生不是求助状态——
+        # 否则卡壳学生被抬到档 3 后会拿到最高输入税的文本框（真实会话实测）。
+        if (
+            scaffold_pos >= 3
+            and tier == 3
+            and last_verdict == "correct"
+            and not perf.get("help_signal")
+        ):
             return _decision(FORM_FREE_TEXT, move, "R13", dims)
         # R12 档3 且 tier≤T1 → worked example 展示 + cloze 模仿（Renkl fading）
         if scaffold_pos == 3 and tier <= 1 and FORM_CLOZE in legal:
@@ -340,7 +347,6 @@ def choose_form(
                 FORM_SEQUENCE,
                 FORM_BINARY,
                 FORM_NUMLINE,
-                FORM_FREE_TEXT,
             )
             if f in legal and f != last_form
         ]
@@ -360,7 +366,7 @@ def choose_form(
     # T3 熟手撤架（§3.3 四语境之一，R-撤架语义 KEEP）：tier=3 撤面板/撤例题，
     # free_text 深追（下发层带 rt_expert_withdraw last_resort 标签）——
     # 与 R13（scaffold≥3）/R14（连续独立吸收）共同构成 T3 撤架路径族
-    if tier >= 3:
+    if tier >= 3 and last_verdict == "correct" and not perf.get("help_signal"):
         return _decision(FORM_FREE_TEXT, move, "R21", dims, expert_withdraw=True)
     if traits.get("is_sign_judgment") and FORM_BINARY in legal:
         return _decision(FORM_BINARY, move, "R21", dims)

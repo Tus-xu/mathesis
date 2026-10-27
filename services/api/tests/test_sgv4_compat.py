@@ -103,6 +103,8 @@ class TestReplacePoints:
             conv = await _make_conv(db, user)
             plan = _base_plan()
             plan["tier_state"]["current"] = 3
+            plan["last_verdict"] = "correct"  # 熟手撤架需本步做对证据（2026-10-28 修复）
+            plan["last_help_signal"] = False
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM()
             ctx = _ctx(db, llm, user, conv)
