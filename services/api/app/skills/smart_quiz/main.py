@@ -1232,6 +1232,10 @@ class SmartQuizExecutor(SkillExecutor):
             # 发 card 事件（前端可渲染题卡）
             card_data = {
                 "type": "quiz_set",
+                # V3（CHAIN-DESIGN §9.1②/B13）：门禁 ROUTE_TO_QUIZ 回流的题卡带
+                # 「带我一步步解」按钮依据——题干已随消息就位，点击回流 socratic_solver
+                #（与 socratic._delegate_quiz_events 注入同款字段，单一语义）
+                "guide_hook": True,
                 "items": [
                     {
                         "item_no": i + 1,
