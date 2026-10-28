@@ -879,6 +879,13 @@ class SocraticSolverExecutor(SkillExecutor):
         blob = ""
         if step is not None and isinstance(step, dict):
             blob = str(step.get("assertion") or "") + str(step.get("reason") or "")
+        # V5 A1：f'(x)=… + 单调/符号语境 → 用 sympy 真值表确认可发 numline(sign)
+        _deriv_sign_ready = bool(
+            "f'(x)" in blob
+            and re.search(r"单调|符号|正负|区间", blob)
+            and isinstance(step, dict)
+            and ix_materials._sign_table_from_assertion(step) is not None
+        )
         return {
             "has_figure": bool(fig)
             or bool(plan.get("problem_source_sha256"))
@@ -893,9 +900,11 @@ class SocraticSolverExecutor(SkillExecutor):
             "multi_solution": bool(plan.get("alt_solution")),
             "steps_count": len(steps),
             # ---- V4（DESIGN §4.2）：符号判断特征（词表单一事实源在 ix_materials）----
-            "is_sign_judgment": bool(ix_materials.SIGN_JUDGMENT_RE.search(blob)),
+            "is_sign_judgment": bool(
+                ix_materials.SIGN_JUDGMENT_RE.search(blob) or _deriv_sign_ready
+            ),
             "has_interval_semantics": bool(
-                ix_materials._INTERVAL_SEMANTICS_RE.search(blob)
+                ix_materials._INTERVAL_SEMANTICS_RE.search(blob) or _deriv_sign_ready
             ),
             # V5 P0-3：figure_probe 只在「function 图 + 有可点目标」时可下发
             # （FigureProbe 只采样 function 曲线，见 P3 Critic §1.2）
@@ -4463,10 +4472,11 @@ class SocraticSolverExecutor(SkillExecutor):
             return None  # 全链达标 / 零邻接（kp_graph 已 ERROR 告警，不绕行）
         if not await self._user_has_mastery_records(ctx):
             return await self._start_placement(session, gap, ctx)
-        events, started = await self._try_start_detour(
-            session, step, origin="opening", ctx=ctx, meta={}
-        )
-        return events if started else None
+        # V5 修复（真实会话）：已有学情的学生不在开场被前置链打断。
+        # 当前图谱边没有 conceptual/curricular 分型，课程顺序边会把「集合」当成
+        # 导数的前置，开场直接插入无关探测。溯源只在学生卡住（stall≥2）或主动
+        # 求助时触发——符合「前置知识运行时化」的触发条件。
+        return None
 
     async def _start_placement(
         self, session: TutorSession, gap: Any, ctx: SkillContext

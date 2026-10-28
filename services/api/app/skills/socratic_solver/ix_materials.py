@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -958,6 +959,151 @@ _NUM_INEQ_RE = re.compile(
 )
 
 
+_DERIV_EXPR_RE = re.compile(
+    r"(?:f|g|y|h)\s*['′]\s*\(\s*x\s*\)\s*=\s*([^，。；;\n]+)"
+)
+
+
+def _sign_table_from_derivative(step: dict) -> dict | None:
+    """从 f'(x)=… 用 sympy 求实根并按同一 tick 分区采样定符号。
+
+    这是 A1 的真值来源：不再用正则猜「单断点/两段」，也不会把 3、6 这类
+    系数当作断点。解析/求根失败返回 None（调用方不发卡，不伪造真值）。
+    """
+    assertion = str((step or {}).get("assertion") or "")
+    m = _DERIV_EXPR_RE.search(assertion)
+    if not m:
+        return None
+    raw = m.group(1).strip().strip("$").strip()
+    raw = raw.replace("\\cdot", "*").replace("\\times", "*").replace("\\,", "")
+    raw = re.sub(r"\\left|\\right", "", raw)
+    if not raw or len(raw) > 160:
+        return None
+    try:
+        import sympy as sp
+        from sympy.parsing.sympy_parser import (
+            convert_xor,
+            implicit_multiplication_application,
+            parse_expr,
+            standard_transformations,
+        )
+
+        x = sp.Symbol("x")
+        trans = standard_transformations + (implicit_multiplication_application, convert_xor)
+        expr = parse_expr(raw, transformations=trans, local_dict={"x": x}, evaluate=True)
+        roots_set = sp.solveset(expr, x, domain=sp.S.Reals)
+        roots = []
+        for r in roots_set if hasattr(roots_set, "__iter__") else []:
+            if getattr(r, "is_real", False) and getattr(r, "is_number", False):
+                roots.append(float(sp.N(r)))
+        roots = sorted({round(v, 4) for v in roots})
+    except Exception:
+        return None
+    if not (1 <= len(roots) <= 4):
+        return None
+    lo = round(roots[0] - 2.0, 4)
+    hi = round(roots[-1] + 2.0, 4)
+    ticks = sorted({lo, *roots, hi})
+    segments: list[dict] = []
+    for a, b in zip(ticks, ticks[1:]):
+        mid = (a + b) / 2
+        try:
+            val = float(sp.N(expr.subs(x, mid)))
+        except Exception:
+            return None
+        if not (val > 0 or val < 0):
+            return None
+        segments.append({"from": a, "to": b, "sign": "pos" if val > 0 else "neg"})
+    if not segments:
+        return None
+    return {
+        "mode": "sign",
+        "axis": {"min": lo, "max": hi, "points": ticks},
+        "prompt": "在数轴上标出每个区间内导数的符号（正/负）",
+        "_segments": segments,
+    }
+
+
+_SIGN_STMT_RE = re.compile(
+    r"当\s*([^；;，,。]+?)\s*时\s*[，,]?\s*\$?\s*f\s*['′]\s*\(\s*x\s*\)\s*([<>])\s*0"
+)
+_SIGN_PART_RE = re.compile(r"x\s*(<|>)\s*(-?\d+(?:\.\d+)?)")
+_SIGN_CHAIN_RE = re.compile(
+    r"(-?\d+(?:\.\d+)?)\s*<\s*x\s*<\s*(-?\d+(?:\.\d+)?)"
+)
+
+
+def _parse_sign_statement_intervals(cond: str, sign: str) -> list[tuple[float, float, str]] | None:
+    intervals: list[tuple[float, float, str]] = []
+    for part in re.split(r"或|,|，", cond):
+        part = part.strip()
+        if not part:
+            continue
+        m = _SIGN_CHAIN_RE.search(part)
+        if m:
+            lo, hi = float(m.group(1)), float(m.group(2))
+            if lo < hi:
+                intervals.append((lo, hi, sign))
+            continue
+        m = _SIGN_PART_RE.search(part)
+        if m:
+            k = float(m.group(2))
+            if m.group(1) == "<":
+                intervals.append((float("-inf"), k, sign))
+            else:
+                intervals.append((k, float("inf"), sign))
+            continue
+        return None
+    return intervals or None
+
+
+def _sign_table_from_sign_statement(step: dict) -> dict | None:
+    """解析「当 x<-1 或 x>1 时 f'(x)>0；当 -1<x<1 时 f'(x)<0」型断言。
+
+    真值区间直接来自题面陈述，再按同一 tick 分区采样核对；冲突/缺口→None。
+    """
+    assertion = str((step or {}).get("assertion") or "")
+    matches = list(_SIGN_STMT_RE.finditer(assertion))
+    if not matches:
+        return None
+    intervals: list[tuple[float, float, str]] = []
+    for m in matches:
+        sign = "pos" if m.group(2) == ">" else "neg"
+        parsed = _parse_sign_statement_intervals(m.group(1), sign)
+        if not parsed:
+            return None
+        intervals.extend(parsed)
+    finite = [v for lo, hi, _ in intervals for v in (lo, hi) if math.isfinite(v)]
+    if not finite:
+        return None
+    lo_bound = round(min(finite) - 2.0, 4)
+    hi_bound = round(max(finite) + 2.0, 4)
+    ticks = sorted({lo_bound, *[round(v, 4) for v in finite], hi_bound})
+    segments: list[dict] = []
+    for a, b in zip(ticks, ticks[1:]):
+        mid = (a + b) / 2
+        signs = {
+            sign
+            for lo, hi, sign in intervals
+            if lo < mid < hi
+        }
+        if len(signs) != 1:
+            return None
+        segments.append({"from": a, "to": b, "sign": signs.pop()})
+    if not segments:
+        return None
+    return {
+        "mode": "sign",
+        "axis": {"min": lo_bound, "max": hi_bound, "points": ticks},
+        "prompt": "在数轴上标出每个区间内导数的符号（正/负）",
+        "_segments": segments,
+    }
+
+
+def _sign_table_from_assertion(step: dict) -> dict | None:
+    return _sign_table_from_derivative(step) or _sign_table_from_sign_statement(step)
+
+
 def build_numline_spec(
     step: dict,
     *,
@@ -996,7 +1142,13 @@ def build_numline_spec(
             "require_moved": True,
             "_targets": answer_targets,
         }
-    # mode=sign：只支持「单断点 + 两侧符号相反」这一可程序化验证的形态。
+    # mode=sign：优先从 f'(x)=… 用 sympy 生成多段真值（A1 主路径）。
+    table = _sign_table_from_assertion(step)
+    if table is not None:
+        if plan is not None and not _leak_check(table["prompt"], plan, current_step):
+            return None
+        return table
+    # 退化路径：只支持「单断点 + 两侧符号相反」。
     # 真值与前端分段必须用同一 tick 分区（P6 E1 B2/E3 E3-06）：
     # 解析不出唯一断点 / 同时出现递增+递减 → 返回 None，不发全轴单段骗卡。
     positive = bool(re.search(r"为正|取正|大于零|递增", blob))

@@ -68,3 +68,21 @@ class TestFastPathAndPref:
         mixed = [("cloze", "correct")] * 3 + [("cloze", "wrong")] * 3
         assert pick_form_pref(mixed) is None
         assert pick_form_pref([("numline", "correct")] * 5 + [("cloze", "wrong")] * 5) == "visual"
+
+
+class TestDerivativeSignTableRouting:
+    def test_derivative_step_routes_to_numline_sign(self):
+        from types import SimpleNamespace
+
+        from app.skills.socratic_solver.main import SocraticSolverExecutor
+
+        step = {"assertion": "$f'(x)=(x-1)^2(x+2)$", "reason": "由导数符号判断单调区间"}
+        session = SimpleNamespace(plan={"steps": [step]}, question_text="求函数单调区间")
+        ex = SocraticSolverExecutor()
+        traits = ex._traits_of(session, step)
+        assert traits["is_sign_judgment"] is True
+        assert traits["has_interval_semantics"] is True
+        d = interactions.choose_form(
+            phase="guiding", stage="", move="elicit", tier=1, traits=traits
+        )
+        assert d.form == interactions.FORM_NUMLINE and "[R-judge]" in d.reason

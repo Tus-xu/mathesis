@@ -112,3 +112,46 @@ class TestFigureProbeWiring:
             traits={"has_figure": True, "figure_probe_ready": True, "is_sign_judgment": True},
         )
         assert d.form == interactions.FORM_BINARY
+
+
+class TestSignTableFromDerivative:
+    def test_multi_segment_truth_matches_ticks(self):
+        spec = ix_materials.build_numline_spec(
+            {"assertion": "$f'(x)=(x-1)^2(x+2)$", "reason": "求导"}, plan=None
+        )
+        assert spec is not None
+        assert spec["mode"] == "sign"
+        ticks = spec["axis"]["points"]
+        assert ticks == sorted(ticks)
+        segs = spec["_segments"]
+        assert len(segs) == len(ticks) - 1
+        # f'=(x-1)^2(x+2): (-inf,-2) 负, (-2,1) 正, (1,+inf) 正
+        assert [s["sign"] for s in segs] == ["neg", "pos", "pos"]
+        # 前端按同一 tick 分区提交也应判 correct
+        v = ix_judge_v4.judge_numline(spec, {"segments": segs})
+        assert v["verdict"] == "correct", v
+
+    def test_unparseable_returns_none_instead_of_full_axis_guess(self):
+        assert (
+            ix_materials.build_numline_spec(
+                {"assertion": "判断导数的符号", "reason": ""}, plan=None
+            )
+            is None
+        )
+
+
+class TestSignStatementParser:
+    def test_sign_statement_builds_three_segments(self):
+        step = {
+            "assertion": "当 $x<-1$ 或 $x>1$ 时 $f'(x)>0$；当 $-1<x<1$ 时 $f'(x)<0$",
+            "reason": "二次函数开口向上",
+        }
+        spec = ix_materials.build_numline_spec(step, plan=None)
+        assert spec is not None
+        assert spec["axis"]["points"] == [-3.0, -1.0, 1.0, 3.0]
+        assert [s["sign"] for s in spec["_segments"]] == ["pos", "neg", "pos"]
+        assert ix_judge_v4.judge_numline(spec, {"segments": spec["_segments"]})["verdict"] == "correct"
+
+    def test_conflicting_sign_statement_returns_none(self):
+        step = {"assertion": "当 $x<1$ 时 $f'(x)>0$；当 $x>0$ 时 $f'(x)<0$", "reason": ""}
+        assert ix_materials._sign_table_from_sign_statement(step) is None
