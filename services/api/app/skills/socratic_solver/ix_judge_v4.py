@@ -242,8 +242,39 @@ def judge_figure_probe(spec: dict, payload: dict) -> dict:
             hits.add(tid)
     if not results:
         return _clarification("ix_figure_probe", "点选坐标不可解析，转文本判答")
-    if len(hits) == len(results):
+    # 多余落点：点到目标 tol 之外的位置（乱点/试探也判对是假阳性）
+    extra = 0
+    for p in picked:
+        if not isinstance(p, dict):
+            continue
+        try:
+            px, py = float(p.get("x")), float(p.get("y"))
+        except (TypeError, ValueError):
+            continue
+        near = False
+        for t in targets:
+            if not isinstance(t, dict):
+                continue
+            try:
+                tx, ty = float(t.get("x")), float(t.get("y"))
+                tol = abs(float(t.get("tol") or 0.5))
+            except (TypeError, ValueError):
+                continue
+            if ((px - tx) ** 2 + (py - ty) ** 2) ** 0.5 <= tol:
+                near = True
+                break
+        if not near:
+            extra += 1
+    if len(hits) == len(results) and extra == 0:
         return _base("correct", via="ix_figure_probe", uptake="absorbed", form_detail={"targets": results})
+    if len(hits) == len(results) and extra > 0:
+        return _base(
+            "partial",
+            via="ix_figure_probe",
+            feedback_hint=f"目标点都找到了，但多点了 {extra} 处无关位置",
+            probe_question="只保留题目要求的那几个点，多余的先撤销",
+            form_detail={"targets": results, "extra_picks": extra},
+        )
     if hits:
         return _base(
             "partial",

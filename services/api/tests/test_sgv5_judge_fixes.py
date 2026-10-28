@@ -155,3 +155,18 @@ class TestSignStatementParser:
     def test_conflicting_sign_statement_returns_none(self):
         step = {"assertion": "当 $x<1$ 时 $f'(x)>0$；当 $x>0$ 时 $f'(x)<0$", "reason": ""}
         assert ix_materials._sign_table_from_sign_statement(step) is None
+
+
+class TestFigureProbeExtraPicks:
+    SPEC = {"targets": [{"id": "p1", "x": 1, "y": 0, "tol": 0.3}]}
+
+    def test_exact_target_is_correct(self):
+        v = ix_judge_v4.judge_figure_probe(self.SPEC, {"picked": [{"x": 1, "y": 0}]})
+        assert v["verdict"] == "correct"
+
+    def test_extra_wrong_pick_is_partial(self):
+        v = ix_judge_v4.judge_figure_probe(
+            self.SPEC, {"picked": [{"x": 1, "y": 0}, {"x": 4, "y": 3}]}
+        )
+        assert v["verdict"] == "partial"
+        assert v["form_detail"]["extra_picks"] == 1
