@@ -170,3 +170,23 @@ class TestFigureProbeExtraPicks:
         )
         assert v["verdict"] == "partial"
         assert v["form_detail"]["extra_picks"] == 1
+
+
+class TestNumlineDragMovedGate:
+    SPEC = {
+        "mode": "drag",
+        "axis": {"min": -2, "max": 2, "points": [-2, 0, 2]},
+        "targets": [{"id": "t1", "label": "点1"}],
+        "_targets": [{"id": "t1", "x": 1, "tol": 0.4}],
+        "require_moved": True,
+    }
+
+    def test_not_moved_is_clarification(self):
+        v = ix_judge_v4.judge_numline(self.SPEC, {"drops": [{"id": "t1", "x": 1}]})
+        assert v["verdict"] == "clarification"
+
+    def test_moved_and_on_target_is_correct(self):
+        v = ix_judge_v4.judge_numline(
+            self.SPEC, {"drops": [{"id": "t1", "x": 1}], "moved": True}
+        )
+        assert v["verdict"] == "correct"

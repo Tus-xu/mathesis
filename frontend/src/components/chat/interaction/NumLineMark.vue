@@ -240,7 +240,7 @@ function submit() {
     emit('submit', { segments })
   } else {
     const drops = dropMarkers.value.map((t) => ({ id: t.id, x: Math.round(t.x * 100) / 100 }))
-    emit('submit', { drops })
+    emit('submit', { drops, moved: touched.value })
   }
 }
 </script>
