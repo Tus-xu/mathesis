@@ -172,6 +172,7 @@
 ### 10.1 提交（main）
 
 ```
+d9a900d fix(socratic): drag 上报 moved、通用跳过并入求助词表（P6 复审项）
 c00dd62 fix(socratic): figure_probe 多余落点不再判对（P6 B6 复审项）
 6b9e7d7 fix(socratic): A1 符号表真值改 SymPy/陈述解析，开场不再误插无关前置
 e024642 fix(socratic): P6 审核可修项——复述互斥/无错文案、数轴真值与选中态、skip 接线
@@ -185,7 +186,7 @@ df45ead fix(student-chat): 展示数学定界符归一，修复 \[...\] 与 late
 
 ### 10.2 测试
 
-- 后端：`tests/test_sgv5_judge_fixes.py`、`test_sgv5_help_routing.py`、`test_sgv5_restate_semantics.py`、`test_sgv5_strategy.py` + sgv3/sgv4 回归；最近一次 256 passed。
+- 后端：`tests/test_sgv5_judge_fixes.py`、`test_sgv5_help_routing.py`、`test_sgv5_restate_semantics.py`、`test_sgv5_strategy.py` + sgv3/sgv4 回归；最近一次 258 passed。
 - 前端：`pnpm typecheck` 通过；`test/socraticV3Interaction.test.ts`、`sgv4-forms/protocol`、`chatCardContract`、`messageModel` 通过。
 - 真实浏览器：登录 + 历史消息渲染（导数会话 20 处 KaTeX/0 代码块）、新会话 skip→restate 卡、first_move 独立展示、无错复述文案与提交路径（截图见 `evidence/`）。
 

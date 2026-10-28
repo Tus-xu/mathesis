@@ -14,8 +14,8 @@
 | C2 | 「全部正确」与句子可同时选中，提交只发全对 | E3-02 | 两状态互斥（点句子清全对） | `RestateCheck.vue::pickSentence` | **PASS** |
 | C3 | numline 真值与前端分段不是同一 tick；正确学生被判错并误诊前置 | E1 B2、E2 B3、E3-06 | sign 真值改为 SymPy 从 `f'(x)=…` 求根/陈述句解析，按同一 tick 分区采样；解析失败不发卡；`-2/-2.0`/反向端点/全错段已修 | `ix_materials.py::_sign_table_from_assertion`；`test_sgv5_judge_fixes.py::TestSignTableFromDerivative/TestSignStatementParser/TestNumlineNormalization` | **PARTIAL**：单测 PASS；真实多段 numline 会话未命中（B9） |
 | C4 | figure_probe 目标已画在图上/答案泄露/乱点判对 | E1 B6 | targets 移入 `_targets`；渲染图去 points；多余落点判 partial | `ix_materials.py` / `ix_judge_v4.py`；`TestFigureProbeWiring/TestFigureProbeExtraPicks` | **PASS（代码）**；真实命中未验证 |
-| C5 | 数轴 drag 不动即对 | E1 B7 | 答案移入 `_targets`；`require_moved`；前端初始位不取答案 | `ix_materials.py` / `ix_judge_v4.py` / `NumLineMark.vue` | **PASS（单测）** |
-| C6 | 卡片「跳过」不是 skip，求助被当作答/写错题本 | E1 M9、E3-14 | 独立 `skip` 动作；reading/planning 确定性推进；guiding 跳过并入求助词表；纯求助不写学情/错题/错因卡 | `DialogView.vue` / `main.py::_on_skip_action` / `policy.HELP_REQUEST_RE`；真实会话 skip→restate 已复现 | **PASS（机制）** |
+| C5 | 数轴 drag 不动即对 | E1 B7 | 答案移入 `_targets`；`require_moved`；前端初始位不取答案；**d9a900d 补发 `moved`** | `ix_materials.py` / `ix_judge_v4.py` / `NumLineMark.vue`；`TestNumlineDragMovedGate` | **PASS（单测；drag 当前未路由）** |
+| C6 | 卡片「跳过」不是 skip，求助被当作答/写错题本 | E1 M9、E3-14 | 独立 `skip` 动作；reading/planning 确定性推进；guiding/detour 跳过仍回落 attempt（未接 `skipped:true`）；通用「跳过这一步」已并入求助词表（d9a900d） | `DialogView.vue` / `main.py::_on_skip_action` / `policy.HELP_REQUEST_RE`；真实会话 skip→restate 已复现 | **PARTIAL（reading/planning PASS；guiding/detour 未接 skipped）** |
 | C7 | A1 符号表不能宣称已交付（典型题不进入 numline；真值单段） | E1 B2/B3、E2 F5/F6 | 增加 SymPy/陈述解析、多段真值、R-judge 路由；无法解析不发卡 | 同上 C3；`TestDerivativeSignTableRouting` | **PARTIAL**：仍无真实多段 DOM/完整题型覆盖 |
 | C8 | 迁移义务只在文档，未进入验收 | E1 B8、E2 多处 | 未实现 per-form transfer；保持撤回宣称 | `validation_plan.md` §3/§4；无测试 | **FAIL（未交付）** |
 | C9 | 前置溯源未闭环，判定 bug 会误诊前置 | E1 B5、E2 F6 | 修 numline 判定；**新增**：已有学情学生不在开场被前置链打断（真实会话导数题插入「集合」探测）；只保留 stall/求助触发 | `main.py::_opening_gate_detour`；placement 测试 8 项通过 | **PARTIAL**：开场误插已修；真实 detour/check/transfer 仍 0 |
@@ -54,7 +54,13 @@
 
 ## 4. 复审（BLOCKING 修复）
 
-复审文件：`review_rereview.md`（待回填）。复审只回答「已声明修复的 BLOCKING 是否真的修了」，不重审全设计。未出现在复审 PASS 清单的项，按上表保持 PARTIAL/FAIL。
+复审文件：`review_rereview.md`（代码快照 `c00dd62`，37 个纯函数测试通过）。结论：
+
+- **PASS**：numline 同 tick 真值/数值归一/全错段；figure_probe 目标隐藏/去 points/多余落点；复述 flawed 分支与双选互斥；数轴选中态/zero 移除/全段提交；开场误插无关前置。
+- **PARTIAL**：A1 典型式单测命中但常见写法（上标 ²/自然语言区间）仍 None，失败降级 binary/cloze/expr_input；drag 的 `moved` 在快照中未接线（**d9a900d 已补**）；artifact 只写不读；skip 只在 reading/planning 是真 skip。
+- **FAIL/未修**：per-form transfer、A1 真实验收、150s×2 求解等待、`judge_error`、打字回退绕过。
+
+复审后补丁：`d9a900d`（drag 上报 `moved`、通用「跳过这一步」入求助词表）。复审快照之后新增的代码需按同样判据再验，不能自动升级为 PASS。
 
 ---
 
