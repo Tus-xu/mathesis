@@ -185,7 +185,7 @@ df45ead fix(student-chat): 展示数学定界符归一，修复 \[...\] 与 late
 
 ### 10.2 测试
 
-- 后端：`tests/test_sgv5_judge_fixes.py`、`test_sgv5_help_routing.py`、`test_sgv5_restate_semantics.py`、`test_sgv5_strategy.py` + sgv3/sgv4 回归；最近一次 254 passed。
+- 后端：`tests/test_sgv5_judge_fixes.py`、`test_sgv5_help_routing.py`、`test_sgv5_restate_semantics.py`、`test_sgv5_strategy.py` + sgv3/sgv4 回归；最近一次 256 passed。
 - 前端：`pnpm typecheck` 通过；`test/socraticV3Interaction.test.ts`、`sgv4-forms/protocol`、`chatCardContract`、`messageModel` 通过。
 - 真实浏览器：登录 + 历史消息渲染（导数会话 20 处 KaTeX/0 代码块）、新会话 skip→restate 卡、first_move 独立展示、无错复述文案与提交路径（截图见 `evidence/`）。
 
