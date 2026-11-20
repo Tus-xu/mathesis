@@ -58,15 +58,16 @@ describe('sgv2 socratic_progress 紧凑进度条（MessageBubble 渲染）', () 
     mastery_state: 'weak',
   }
 
-  it('字段齐备：渲染步数/阶段/五档提示档/知识点/掌握档/轮次，verdict 着色进度填充', () => {
+  it('字段齐备：渲染步数/阶段/知识点；内部提示档/掌握档/轮次按 E3-27 隐藏，verdict 着色进度填充', () => {
     const w = mountBubble(addCard(socraticMsg(), fullProgress))
     expect(w.find('.soc-progress').exists()).toBe(true)
     expect(w.text()).toContain('第 2/4 步')
     expect(w.text()).toContain('引导中')
-    expect(w.text()).toContain('窄追问')
     expect(w.text()).toContain('导数概念')
-    expect(w.text()).toContain('薄弱')
-    expect(w.text()).toContain('3/8')
+    // E3-27 / §9-8：学生端隐藏「提示档」「掌握·薄弱」「本轮 x/8」，避免给学生贴内部标签
+    expect(w.text()).not.toContain('窄追问')
+    expect(w.text()).not.toContain('薄弱')
+    expect(w.text()).not.toContain('3/8')
     expect(w.find('.sp-fill.is-partial').exists()).toBe(true)
   })
 
