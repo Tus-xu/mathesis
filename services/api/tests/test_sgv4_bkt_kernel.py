@@ -76,6 +76,7 @@ class TestUpdateMasteryKernel:
 
     @staticmethod
     async def _kp_id(db, code: str):
+        """取知识点 id；测试库缺该行时自建（CI 只有空 PG + MATH-PEP 白名单夹具）。"""
         from sqlalchemy import select
 
         from app.models.knowledge_point import KnowledgePoint
@@ -83,7 +84,11 @@ class TestUpdateMasteryKernel:
         row = (
             await db.execute(select(KnowledgePoint.id).where(KnowledgePoint.code == code))
         ).scalar_one_or_none()
-        assert row is not None, f"测试库需有知识点 {code}（conftest 夹具补齐）"
+        if row is None:
+            kp = KnowledgePoint(code=code, name=code)
+            db.add(kp)
+            await db.flush()
+            row = kp.id
         return row
 
 
