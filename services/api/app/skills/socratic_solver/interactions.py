@@ -120,7 +120,15 @@ LEGAL_FORMS_BY_STAGE: dict[str, frozenset[str]] = {
     ),
     STAGE_REFLECTING: frozenset({FORM_SELFEX, FORM_FREE_TEXT}),
     STAGE_TRANSFER: frozenset(
-        {FORM_CHOICE, FORM_ERRORHUNT, FORM_FREE_TEXT, FORM_BINARY, FORM_CLOZE, FORM_NUMLINE, FORM_ASSEMBLE}
+        {
+            FORM_CHOICE,
+            FORM_ERRORHUNT,
+            FORM_FREE_TEXT,
+            FORM_BINARY,
+            FORM_CLOZE,
+            FORM_NUMLINE,
+            FORM_ASSEMBLE,
+        }
     ),
     "detour": frozenset(  # V4：检验形式全集合（§7.2：删 tier>EMERGING free_text 直返）
         {FORM_CLOZE, FORM_ASSEMBLE, FORM_FREE_TEXT, FORM_BINARY, FORM_NUMLINE, FORM_EXPR_INPUT}
@@ -380,7 +388,9 @@ def choose_form(
     if traits.get("is_sign_judgment") and FORM_BINARY in legal:
         return _decision(FORM_BINARY, move, "R21", dims)
     construct_chain = (
-        [FORM_ASSEMBLE, FORM_CLOZE, FORM_EXPR_INPUT] if tier >= 3 else COGNITIVE_ACTION_MAP["construct"]
+        [FORM_ASSEMBLE, FORM_CLOZE, FORM_EXPR_INPUT]
+        if tier >= 3
+        else COGNITIVE_ACTION_MAP["construct"]
     )
     action_chain = [
         ("construct", construct_chain),

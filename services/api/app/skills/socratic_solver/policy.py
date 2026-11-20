@@ -161,7 +161,9 @@ def ensure_state(plan: dict) -> dict:
     plan.setdefault("replay", {})  # §7.2 reflecting 轨迹回放缓存
     plan.setdefault("form_features_disabled", [])  # §12.3 单形态熔断开关
     # ---- V4 新键（DESIGN §5.1/§5.3：诊断路由状态落 plan JSONB，零迁移）----
-    plan.setdefault("routing_state", {})  # 会话内 BKT 在线状态 {s{n}: {p_known, fragile, stall_count, ladder}}
+    plan.setdefault(
+        "routing_state", {}
+    )  # 会话内 BKT 在线状态 {s{n}: {p_known, fragile, stall_count, ladder}}
     for d in plan.get("detours") or []:
         if isinstance(d, dict):
             # 五段状态机（§7.1）：stage 为 V4 新键，旧 detour 记录缺省 = 已在检验段

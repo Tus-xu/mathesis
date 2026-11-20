@@ -67,7 +67,9 @@ class TestUpdateMasteryKernel:
             m1 = MasteryRecord(user_id=user.id, kp_id=kp_id, mastery=0.4, practice_count=25)
             db.add(m1)
             await db.flush()
-            await _update_mastery(db, user.id, "MATH-SIM-QE-001", correct=True, hint_count=0, weight=0.3)
+            await _update_mastery(
+                db, user.id, "MATH-SIM-QE-001", correct=True, hint_count=0, weight=0.3
+            )
             await db.refresh(m1)
             expect = bkt_svc.bkt_update(0.4, True, evidence_weight=0.3)
             assert abs(float(m1.mastery) - expect) < 1e-6

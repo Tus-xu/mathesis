@@ -68,7 +68,11 @@ def _detour_plan(*, stage: str = "probing", attempt_no: int = 1, probe: bool = T
                         "spec": {
                             "question": "完全平方公式展开中间项是 $2ab$ 吗？",
                             "options": [
-                                {"id": "o1", "label": "是", "maps_to": {"misconception": "formula"}},
+                                {
+                                    "id": "o1",
+                                    "label": "是",
+                                    "maps_to": {"misconception": "formula"},
+                                },
                                 {"id": "o2", "label": "不是"},
                             ],
                             "_correct": "o2",
@@ -105,16 +109,19 @@ class TestProbeSegment:
             # probe spec 注册（_issue_interaction 的登记键）；直接手动登记防伪窗口
             spec = plan["detours"][0]["probe"]["spec"]
             plan["interactions"]["ix_probe1"] = {
-                "form": "binary", "move": "probe", "step": 0, "spec": spec,
+                "form": "binary",
+                "move": "probe",
+                "step": 0,
+                "spec": spec,
             }
             events = await _run(
                 _interact("ix_probe1", "binary", {"choice": "o2"}), _ctx(db, llm, user, conv)
             )
             await db.refresh(ts)
             detour = ts.plan["detours"][0]
-            assert detour["status"] == "passed" and detour["probe_verdict"] == "pass", (
-                "probe 通过 → 根因证伪 → detour 终态 passed"
-            )
+            assert (
+                detour["status"] == "passed" and detour["probe_verdict"] == "pass"
+            ), "probe 通过 → 根因证伪 → detour 终态 passed"
             assert ts.plan["phase"] == "guiding", "回原步继续引导"
             assert ts.plan["steps"][0]["scaffold_pos"] == 2, "档位 +1 收窄（T11）"
             assert ts.current_step == 1, "原题进度冻结（current_step 不动）"
@@ -131,26 +138,32 @@ class TestProbeSegment:
             llm = MockLLM(stream_text="不应出现")
             spec = plan["detours"][0]["probe"]["spec"]
             plan["interactions"]["ix_probe1"] = {
-                "form": "binary", "move": "probe", "step": 0, "spec": spec,
+                "form": "binary",
+                "move": "probe",
+                "step": 0,
+                "spec": spec,
             }
             events = await _run(
                 _interact("ix_probe1", "binary", {"choice": "o1"}), _ctx(db, llm, user, conv)
             )
             await db.refresh(ts)
             detour = ts.plan["detours"][0]
-            assert detour["probe_verdict"] == "fail" and detour["stage"] == "checking", (
-                "probe 失败 → 根因证实 → 进检验段"
-            )
+            assert (
+                detour["probe_verdict"] == "fail" and detour["stage"] == "checking"
+            ), "probe 失败 → 根因证实 → 进检验段"
             assert detour["status"] == "active", "probe 失败不结束 detour（继续 teach）"
             detour_cards = _cards(events, "socratic_detour")
             assert detour_cards, "teach 卡下发（worked_example + 检验交互）"
             assert detour_cards[0].get("worked_example"), "teach 内容（讲解区）"
-            assert detour_cards[0].get("check_interaction", {}).get("interaction_id"), (
-                "检验交互注册 interaction_id（interact 结构化判定通道）"
-            )
-            assert detour_cards[0].get("check_form") in ("cloze", "binary", "numline", "assemble"), (
-                "检验形式一律结构化（free_text 已废除——A6 回归项）"
-            )
+            assert (
+                detour_cards[0].get("check_interaction", {}).get("interaction_id")
+            ), "检验交互注册 interaction_id（interact 结构化判定通道）"
+            assert detour_cards[0].get("check_form") in (
+                "cloze",
+                "binary",
+                "numline",
+                "assemble",
+            ), "检验形式一律结构化（free_text 已废除——A6 回归项）"
 
 
 class TestCheckSegment:
@@ -181,19 +194,23 @@ class TestCheckSegment:
             assert not _cards(events, "socratic_detour_result"), "无 detour_result passed 卡"
             # 检验失败也写学情
             ev_rows = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_step",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_step",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert ev_rows, "V4：检验失败分支也写 LearningEvent"
             payload = ev_rows[-1].payload or {}
             assert payload.get("kp_code") == "MATH-SIM-FACTOR"
-            assert payload.get("weight") is not None and abs(payload["weight"] - 0.3) < 0.05, (
-                "检验语境权重 0.3（与通过对称——docstring 口径注）"
-            )
+            assert (
+                payload.get("weight") is not None and abs(payload["weight"] - 0.3) < 0.05
+            ), "检验语境权重 0.3（与通过对称——docstring 口径注）"
 
     async def test_check_correct_issues_transfer(self):
         """T14：检验通过 → 平行迁移题（同构不同数）；迁移前 current_step 冻结（A7）"""
@@ -226,9 +243,12 @@ class TestCheckSegment:
             assert detour["status"] == "active", "迁移完成前 detour 不终态"
             assert ts.current_step == 1, "A7：迁移通过前 current_step 不变"
             ix_cards = _cards(events, "socratic_interaction")
-            assert ix_cards and ix_cards[0]["form"] in ("cloze", "binary", "assemble", "numline"), (
-                "迁移题为结构化交互（认知动作表选型）"
-            )
+            assert ix_cards and ix_cards[0]["form"] in (
+                "cloze",
+                "binary",
+                "assemble",
+                "numline",
+            ), "迁移题为结构化交互（认知动作表选型）"
             assert not _cards(events, "socratic_detour_result"), "迁移前不发 bridge 卡"
 
     async def test_transfer_correct_bridges(self):
@@ -256,21 +276,25 @@ class TestCheckSegment:
             )
             await db.refresh(ts)
             detour = ts.plan["detours"][0]
-            assert detour["status"] == "passed" and detour.get("transfer_done") is True, (
-                "迁移通过 → detour passed + transfer_done"
-            )
-            assert ts.plan["phase"] == "guiding" and ts.current_step == 1, (
-                "T17：bridge 回原步断步继续（current_step 不动、非整题重做）"
-            )
+            assert (
+                detour["status"] == "passed" and detour.get("transfer_done") is True
+            ), "迁移通过 → detour passed + transfer_done"
+            assert (
+                ts.plan["phase"] == "guiding" and ts.current_step == 1
+            ), "T17：bridge 回原步断步继续（current_step 不动、非整题重做）"
             assert "回到原题" in _tokens(events)
             ev_rows = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_step",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_step",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert ev_rows and (ev_rows[-1].payload or {}).get("kp_code") == "MATH-SIM-FACTOR"
 
     async def test_transfer_fail_partial_evidence_then_bridge(self):
@@ -301,16 +325,18 @@ class TestCheckSegment:
             assert ts.plan["detours"][0]["status"] == "passed", "迁移失败也 bridge（防双门卡死）"
             assert "回到原题" in _tokens(events)
             ev_rows = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_step",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_step",
+                        )
                     )
                 )
-            ).scalars().all()
-            assert ev_rows and ev_rows[-1].payload.get("verdict") == "partial", (
-                "partial 证据回 BKT"
+                .scalars()
+                .all()
             )
+            assert ev_rows and ev_rows[-1].payload.get("verdict") == "partial", "partial 证据回 BKT"
 
 
 class TestCheckTerminal:
@@ -346,25 +372,33 @@ class TestCheckTerminal:
             concept_payload = json.dumps(
                 {"content_md": "十字相乘要点……", "citations_used": []}, ensure_ascii=False
             )
-            llm = MockLLM(chat_by_scene={"socratic_concept": [concept_payload]}, stream_text="不应出现")
-            with patch(
-                "app.services.kp_content.get_kp_teaching_content",
-                AsyncMock(
-                    return_value={
-                        "chunks": [], "citations": [], "chunks_block": "",
-                        "degraded": True, "why": "kb_no_hit",
-                    }
+            llm = MockLLM(
+                chat_by_scene={"socratic_concept": [concept_payload]}, stream_text="不应出现"
+            )
+            with (
+                patch(
+                    "app.services.kp_content.get_kp_teaching_content",
+                    AsyncMock(
+                        return_value={
+                            "chunks": [],
+                            "citations": [],
+                            "chunks_block": "",
+                            "degraded": True,
+                            "why": "kb_no_hit",
+                        }
+                    ),
                 ),
-            ), patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
+                patch(
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "又错了"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
             detour = ts.plan["detours"][0]
-            assert detour["status"] == "active" and detour["check_rounds"] == 2, (
-                "attempt_no=1 → 不 failed，阶梯升级后继续"
-            )
+            assert (
+                detour["status"] == "active" and detour["check_rounds"] == 2
+            ), "attempt_no=1 → 不 failed，阶梯升级后继续"
             concept_cards = _cards(events, "socratic_concept_card")
             assert concept_cards, "T16：L2 概念卡再讲"
             assert any(c.get("degraded") for c in concept_cards), "kb 未命中 → 降级声明显式"
@@ -414,9 +448,9 @@ class TestTransferSkippedAndTwin:
                 if ev.get("type") == "card" and isinstance(ev.get("data"), dict)
             ]
             confirms = _cards(events, "socratic_confirm")
-            assert any(c.get("kind") == "transfer_skip" for c in confirms), (
-                "A7：迁移跳过以 socratic_confirm 卡显式呈现（可点选）"
-            )
+            assert any(
+                c.get("kind") == "transfer_skip" for c in confirms
+            ), "A7：迁移跳过以 socratic_confirm 卡显式呈现（可点选）"
             assert "socratic_detour_result" in card_types, "bridge 结果卡存在"
             assert card_types.index("socratic_confirm") < card_types.index(
                 "socratic_detour_result"
@@ -477,7 +511,7 @@ class TestTransferSkippedAndTwin:
             node["form_fail_streak"] = 2
             node["last_failed_form"] = "binary"  # 本轮 binary 再败 → streak 3，T9 命中
             # 注册一张 binary 交互卡并答错 → verdict=wrong 触发 route_turn
-            #（错误选项不带 maps_to——no_penalty 的 Z1 误解辨析分支会短路 route_turn）
+            # （错误选项不带 maps_to——no_penalty 的 Z1 误解辨析分支会短路 route_turn）
             wrong_spec = {
                 "question": "这一步的方向对吗？",
                 "options": [
@@ -487,7 +521,10 @@ class TestTransferSkippedAndTwin:
                 "_correct": "o2",
             }
             plan["interactions"]["ix_w0"] = {
-                "form": "binary", "move": "probe_cause", "step": 1, "spec": wrong_spec,
+                "form": "binary",
+                "move": "probe_cause",
+                "step": 1,
+                "spec": wrong_spec,
             }
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM(stream_text="不应出现")
@@ -562,7 +599,10 @@ class TestTransferSkippedAndTwin:
                 "_correct": "o2",
             }
             plan["interactions"]["ix_w0"] = {
-                "form": "binary", "move": "probe_cause", "step": 1, "spec": wrong_spec,
+                "form": "binary",
+                "move": "probe_cause",
+                "step": 1,
+                "spec": wrong_spec,
             }
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM(stream_text="不应出现")

@@ -329,7 +329,9 @@ class IntentRouter:
                     redirected = _quiz_intent_redirect(route_message)
                     if redirected:
                         log.info(
-                            "router.quiz_intent_redirect", skill_id=redirected, degraded="l2_unavailable"
+                            "router.quiz_intent_redirect",
+                            skill_id=redirected,
+                            degraded="l2_unavailable",
                         )
                         decision = RouteDecision(
                             skill_id=redirected, confidence=0.9, params={"question": message}
@@ -348,7 +350,9 @@ class IntentRouter:
                     self._fire_shadow_eval(message, l0_hint, surface, user_id)
                     return l0_hint
             else:
-                log.info("router.l0_hint_dropped", hint=l0_hint.skill_id, reason="no_task_substance")
+                log.info(
+                    "router.l0_hint_dropped", hint=l0_hint.skill_id, reason="no_task_substance"
+                )
         elif pinned_ids and _has_task_substance(route_message):
             # 点亮兜底：L2 不可用且有实质内容时按首个点亮技能路由
             fallback_skill = pinned_ids[0]

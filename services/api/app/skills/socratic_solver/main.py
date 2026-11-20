@@ -1647,7 +1647,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     decision
                     if effective_form == decision.form
                     else FormDecision(
-                        form=effective_form, move=decision.move, reason=f"{decision.reason}→{effective_form}"
+                        form=effective_form,
+                        move=decision.move,
+                        reason=f"{decision.reason}→{effective_form}",
                     )
                 ),
                 spec=spec,
@@ -1681,7 +1683,9 @@ class SocraticSolverExecutor(SkillExecutor):
                 "data": self._issue_interaction(
                     session,
                     decision=FormDecision(
-                        form=interactions.FORM_EXPR_INPUT, move=decision.move, reason="T18→expr_input[rt_material_failed]"
+                        form=interactions.FORM_EXPR_INPUT,
+                        move=decision.move,
+                        reason="T18→expr_input[rt_material_failed]",
                     ),
                     spec=spec,
                     step_no=step_no,
@@ -2145,7 +2149,9 @@ class SocraticSolverExecutor(SkillExecutor):
         # 不改变 current_step/scaffold，只在当前步留 payload/verdict 快照。
         try:
             _steps = plan.get("steps") or []
-            if 1 <= int(session.current_step) <= len(_steps) and isinstance(_steps[session.current_step - 1], dict):
+            if 1 <= int(session.current_step) <= len(_steps) and isinstance(
+                _steps[session.current_step - 1], dict
+            ):
                 _arts = _steps[session.current_step - 1].setdefault("artifacts", [])
                 _arts.append(
                     {
@@ -2792,7 +2798,7 @@ class SocraticSolverExecutor(SkillExecutor):
             )
             if decision.form in (interactions.FORM_FREE_TEXT, interactions.FORM_CHOICE):
                 # RC2（无卡回合清零）：重选仍落 free_text/choice → T18 降级链必发卡
-                #（不再零卡返回）
+                # （不再零卡返回）
                 async for ev in self._issue_t18_fallback(session, step, step_no, decision):
                     events.append(ev)
                 self._touch_plan(session)
@@ -2831,7 +2837,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     spec = ix_materials.build_numline_spec(step, plan=plan, current_step=step_no)
                     if spec is not None:
                         decision = FormDecision(
-                            form=interactions.FORM_NUMLINE, move=decision.move, reason=f"{decision.reason}→numline"
+                            form=interactions.FORM_NUMLINE,
+                            move=decision.move,
+                            reason=f"{decision.reason}→numline",
                         )
             elif decision.form == interactions.FORM_NUMLINE:
                 spec = ix_materials.build_numline_spec(
@@ -2844,7 +2852,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     spec = ix_materials.build_binary_spec(step, plan=plan, current_step=step_no)
                     if spec is not None:
                         decision = FormDecision(
-                            form=interactions.FORM_BINARY, move=decision.move, reason=f"{decision.reason}→binary"
+                            form=interactions.FORM_BINARY,
+                            move=decision.move,
+                            reason=f"{decision.reason}→binary",
                         )
             elif decision.form == interactions.FORM_FIGURE_PROBE:
                 fig = step.get("figure") if isinstance(step.get("figure"), dict) else None
@@ -2855,7 +2865,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     spec = ix_materials.build_numline_spec(step, plan=plan, current_step=step_no)
                     if spec is not None:
                         decision = FormDecision(
-                            form=interactions.FORM_NUMLINE, move=decision.move, reason=f"{decision.reason}→numline"
+                            form=interactions.FORM_NUMLINE,
+                            move=decision.move,
+                            reason=f"{decision.reason}→numline",
                         )
             elif decision.form == interactions.FORM_ERRORHUNT:
                 # R15 剧本常规路径（conflict 幕）——此前仅 stuck 分支构建物料
@@ -2907,7 +2919,8 @@ class SocraticSolverExecutor(SkillExecutor):
         if int(routing.step_node(plan, step_no).get("stall_count") or 0) == 1:
             hints = {
                 "level": 1,
-                "text": str(plan.get("last_feedback_hint") or "")[:60] or "回到这一步的条件逐句对照你的选择",
+                "text": str(plan.get("last_feedback_hint") or "")[:60]
+                or "回到这一步的条件逐句对照你的选择",
             }
         events.append(
             {
@@ -3425,7 +3438,7 @@ class SocraticSolverExecutor(SkillExecutor):
             # RC2（DETOUR_UNAVAILABLE_TEXT 降级必带卡）：clarification/off_topic verdict
             # 的 fallthrough 只有 nudge 收尾——此处立即补卡，降级回合不以裸文本中转；
             # wrong/partial verdict 由 fallthrough 的结构化追问卡链收尾
-            #（_probe_interaction_events 修复后必出卡）
+            # （_probe_interaction_events 修复后必出卡）
             if verdict in {"clarification", "off_topic"}:
                 async for ev in self._nudge_card_events(session, lead="先从这一步的条件再试一次"):
                     yield ev
@@ -3457,9 +3470,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 meta["routing_reason"] = _directive.reason_code
                 plan["last_routing_reason"] = _directive.reason_code
                 if _directive.action == "ladder_up":
-                    routing.step_node(plan, session.current_step)["ladder"] = int(
-                        _directive.ladder
-                    )
+                    routing.step_node(plan, session.current_step)["ladder"] = int(_directive.ladder)
             except Exception as e:  # noqa: BLE001 路由故障回落既有路径
                 logger.info("socratic.route_turn_failed", error=str(e)[:120])
             if _directive is not None and _directive.reason_code == "rt_gap_detour":
@@ -3612,7 +3623,10 @@ class SocraticSolverExecutor(SkillExecutor):
             async for event in self._figure_events(session, session.current_step, frame_limit=1):
                 yield event
             if not _pure_help:
-                yield {"type": "card", "data": self._error_analysis_card(session, step, verdict, judge)}
+                yield {
+                    "type": "card",
+                    "data": self._error_analysis_card(session, step, verdict, judge),
+                }
             # V3（§4.1 move 显式命名 + §8 剧本）：partial 追问出口挂 choose_form——
             # 探因形式由规则引擎定（R16 公式缺口→cloze 等），free_text 不发卡
             plan["last_verdict"] = "partial"
@@ -3623,9 +3637,8 @@ class SocraticSolverExecutor(SkillExecutor):
             _exhausted = policy.round_exhausted(plan, session.current_step)
             if _exhausted or step.get("exit_offer"):
                 if _exhausted and not step.get("demo_issued") and not step.get("exit_offer"):
-                    if (
-                        int(step.get("demo_deferrals") or 0) == 0
-                        and not step.get("demo_offer_issued")
+                    if int(step.get("demo_deferrals") or 0) == 0 and not step.get(
+                        "demo_offer_issued"
                     ):
                         meta["routing_reason"] = "rt_demo_confirm"
                         async for ev in self._demo_confirm_events(session, step):
@@ -4094,7 +4107,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 ):
                     yield ev
             # V4：同回合 T6（stall≥2 路由）已尝试 detour → 不重复 locate_gap
-            #（T6 失败的降级兜底仍由下方 forced 档 3 承担——Failure UX 纪律一致）
+            # （T6 失败的降级兜底仍由下方 forced 档 3 承担——Failure UX 纪律一致）
             if meta.pop("route_detour_attempted", False):
                 detour_events, started = [], False
             else:
@@ -4156,10 +4169,7 @@ class SocraticSolverExecutor(SkillExecutor):
             yield {"type": "card", "data": self._exit_offer_card(session)}
             return
         if exhausted and not step.get("demo_issued"):
-            if (
-                int(step.get("demo_deferrals") or 0) == 0
-                and not step.get("demo_offer_issued")
-            ):
+            if int(step.get("demo_deferrals") or 0) == 0 and not step.get("demo_offer_issued"):
                 meta["routing_reason"] = "rt_demo_confirm"
                 async for ev in self._demo_confirm_events(session, step):
                     yield ev
@@ -4951,7 +4961,9 @@ class SocraticSolverExecutor(SkillExecutor):
                         "edit_count": int((session.plan or {}).get("last_edit_count") or 0),
                         "fragile": bool(node.get("fragile")),
                         "p_before": float((session.plan or {}).get("_last_p_before") or 0) or None,
-                        "p_after": float(node.get("p_known")) if node.get("p_known") is not None else None,
+                        "p_after": (
+                            float(node.get("p_known")) if node.get("p_known") is not None else None
+                        ),
                         "routing_reason": (session.plan or {}).get("_last_routing_reason"),
                     },
                     idempotency_key=idem,
@@ -5142,9 +5154,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 self._material_chat(ctx),
                 gap_kp_name=str(gap.gap_name or gap.gap_kp),
                 misconception=meta.get("misconception"),
-                mastery_desc=(
-                    f"{gap.gap_mastery:.0%}" if gap.gap_mastery is not None else "未学"
-                ),
+                mastery_desc=(f"{gap.gap_mastery:.0%}" if gap.gap_mastery is not None else "未学"),
                 plan=plan,
                 current_step=session.current_step,
             )
@@ -5296,13 +5306,17 @@ class SocraticSolverExecutor(SkillExecutor):
                     "check_spec": ix_judge.strip_private(check_spec),
                     # ---- V4 扩展（§6.2⑥ / §7.1）----
                     "stage": detour["stage"],
-                    "probe": {
-                        "question": probe.get("question"),
-                        "form": probe.get("form"),
-                        "interaction_id": probe_card.get("interaction_id") if probe_card else None,
-                    }
-                    if probe
-                    else None,
+                    "probe": (
+                        {
+                            "question": probe.get("question"),
+                            "form": probe.get("form"),
+                            "interaction_id": (
+                                probe_card.get("interaction_id") if probe_card else None
+                            ),
+                        }
+                        if probe
+                        else None
+                    ),
                     "citations": detour["citations"],
                     "degraded": detour["degraded"],
                 },
@@ -5512,13 +5526,14 @@ class SocraticSolverExecutor(SkillExecutor):
         retry_note = prompts.DETOUR_RETRY_NOTE if prior_question else ""
         # G10（DESIGN §3.5）：前置链上下文——微课显式「从你已会的 X 讲到不会的 Y」
         chain_block = self._detour_chain_block(gap)
-        origin_context = (
-            f"学生卡在原题第 {session.current_step} 步（该步内容对他隐藏），正在补前置"
-        )
+        origin_context = f"学生卡在原题第 {session.current_step} 步（该步内容对他隐藏），正在补前置"
         # ---- V4（§6.2）：kb 真实内容检索（同一 RAG 管线，kp_codes 过滤 + student 端隔离）----
         grounded_chunks_block = ""
         citations: list[dict] = []
-        degraded: dict | None = {"why": "kb_no_hit", "zh": "未找到教材原文，本讲解由 AI 生成，仅供参考"}
+        degraded: dict | None = {
+            "why": "kb_no_hit",
+            "zh": "未找到教材原文，本讲解由 AI 生成，仅供参考",
+        }
         try:
             from app.services.kp_content import get_kp_teaching_content
 
@@ -5538,7 +5553,10 @@ class SocraticSolverExecutor(SkillExecutor):
                 }
         except Exception as e:  # fail-open（§6.3）：kb 异常 → 直接 LLM 生成 + 降级标签
             logger.info("kp_content_failed", error=str(e)[:120])
-            degraded = {"why": "kb_service_error", "zh": "未找到教材原文，本讲解由 AI 生成，仅供参考"}
+            degraded = {
+                "why": "kb_service_error",
+                "zh": "未找到教材原文，本讲解由 AI 生成，仅供参考",
+            }
         try:
             if grounded_chunks_block:
                 # grounded 生成：LLM 仅基于教材片段组织讲解（citations_used 契约）
@@ -5624,7 +5642,9 @@ class SocraticSolverExecutor(SkillExecutor):
             logger.warning("socratic.detour_material_failed", error=str(e)[:150])
             return None
 
-    def _parse_detour_material(self, raw: str | None, *, citations_used: bool = False) -> dict | None:
+    def _parse_detour_material(
+        self, raw: str | None, *, citations_used: bool = False
+    ) -> dict | None:
         """detour 物料 JSON 解析（grounded 契约多一个 citations_used 字段）。"""
         if not raw:
             return None
@@ -5877,9 +5897,7 @@ class SocraticSolverExecutor(SkillExecutor):
             await ctx.db.flush()
             yield {
                 "type": "token",
-                "data": {
-                    "text": "迁移小题这会儿没生成出来——不卡你，直接回原题，把刚补的用上。"
-                },
+                "data": {"text": "迁移小题这会儿没生成出来——不卡你，直接回原题，把刚补的用上。"},
             }
             yield {
                 "type": "card",
@@ -5913,7 +5931,7 @@ class SocraticSolverExecutor(SkillExecutor):
             attempt_no = int(detour.get("attempt_no") or 1)
             if attempt_no >= policy.DETOUR_MAX_DEPTH or check_rounds >= 3:
                 # T16 链底（attempt_no≥2，KEEP main.py:4741 语义）或检验三轮硬顶
-                #（有限阶梯终点：换形式/阶梯升级都不能无限循环——如实声明）
+                # （有限阶梯终点：换形式/阶梯升级都不能无限循环——如实声明）
                 detour["status"] = "failed"
                 self._refresh_detour_blocked(plan)  # G9：结构性失败进 blocked 集合
                 policy.set_phase(plan, policy.PHASE_GUIDING)
@@ -5945,9 +5963,7 @@ class SocraticSolverExecutor(SkillExecutor):
             if check_rounds == 1:
                 # T15：换形式再讲（FEEDBACK_CYCLE 轮换 + 关键段重讲，不换 kp 不放水）
                 meta["routing_reason"] = "rt_check_retry"
-                async for ev in self._issue_teach_card(
-                    session, detour, ctx, rotate_form=True
-                ):
+                async for ev in self._issue_teach_card(session, detour, ctx, rotate_form=True):
                     yield ev
                 await ctx.db.flush()
                 return
@@ -6155,7 +6171,6 @@ class SocraticSolverExecutor(SkillExecutor):
             async for event in self._enter_planning(session, ctx, {}):
                 yield event
 
-
     async def _on_detour_skip(
         self, session: TutorSession, ctx: SkillContext, meta: dict[str, Any]
     ) -> AsyncGenerator[dict, None]:
@@ -6307,7 +6322,10 @@ class SocraticSolverExecutor(SkillExecutor):
 
         async def _twin_unavailable() -> AsyncGenerator[dict, None]:
             meta["routing_reason"] = "rt_twin_unavailable"
-            yield {"type": "token", "data": {"text": "换数重练这回没排出来——咱们直接回到这一步，再试一次。"}}
+            yield {
+                "type": "token",
+                "data": {"text": "换数重练这回没排出来——咱们直接回到这一步，再试一次。"},
+            }
             async for ev in self._nudge_card_events(session, lead="回到这一步继续作答"):
                 yield ev
 
@@ -6415,7 +6433,10 @@ class SocraticSolverExecutor(SkillExecutor):
                 twin["status"] = "passed"
             policy.set_phase(plan, policy.PHASE_GUIDING)
             await ctx.db.flush()
-            yield {"type": "token", "data": {"text": "孪生题过了——回到原题这一步，用同样的路子再走一遍。"}}
+            yield {
+                "type": "token",
+                "data": {"text": "孪生题过了——回到原题这一步，用同样的路子再走一遍。"},
+            }
             steps = plan.get("steps") or []
             step = steps[session.current_step - 1] if session.current_step <= len(steps) else {}
             if step:
@@ -6481,7 +6502,10 @@ class SocraticSolverExecutor(SkillExecutor):
             twin["status"] = "exhausted"
         policy.set_phase(plan, policy.PHASE_GUIDING)
         await ctx.db.flush()
-        yield {"type": "token", "data": {"text": "好，孪生题先放一放——回原题这一步，我陪你再走一遍。"}}
+        yield {
+            "type": "token",
+            "data": {"text": "好，孪生题先放一放——回原题这一步，我陪你再走一遍。"},
+        }
         async for ev in self._nudge_card_events(session, lead="回到这一步继续作答"):
             yield ev
 
@@ -6601,9 +6625,7 @@ class SocraticSolverExecutor(SkillExecutor):
             "data": {"text": "好，再给你一轮——这一步从条件出发，先做一个最小的判断。"},
         }
         step_dict = step if isinstance(step, dict) else {}
-        for ev in await self._probe_interaction_events(
-            session, step_dict, ctx, move="probe_cause"
-        ):
+        for ev in await self._probe_interaction_events(session, step_dict, ctx, move="probe_cause"):
             yield ev
         await ctx.db.flush()
 
@@ -6654,9 +6676,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 yield ev
         else:
             # guiding/detour：跳过是「不会/先跳过」，交回既有判定链（help/partial 语义）
-            async for ev in self._on_attempt(
-                session, message, ctx, meta, _record=True
-            ):
+            async for ev in self._on_attempt(session, message, ctx, meta, _record=True):
                 yield ev
         self._touch_plan(session)
         await ctx.db.flush()
@@ -6790,9 +6810,7 @@ class SocraticSolverExecutor(SkillExecutor):
                         used = parsed.get("citations_used") or []
                         all_citations = content.get("citations") or []
                         citations = [
-                            c
-                            for i, c in enumerate(all_citations, start=1)
-                            if not used or i in used
+                            c for i, c in enumerate(all_citations, start=1) if not used or i in used
                         ]
             if not content_md:
                 # 降级：kb 无内容 → LLM 直出（既有语币），degraded 显式声明
@@ -6878,9 +6896,7 @@ class SocraticSolverExecutor(SkillExecutor):
             # 快照有真实学情时换挡语义不变（含 FSRS 遗忘降档 / weak / prereq_gap→T0 /
             # fragile 封顶）。
             if snap.get("mastery") is not None or int(snap.get("answer_count") or 0) > 0:
-                policy.transition_tier(
-                    plan, policy.tier_of(snap), reason="snapshot_refresh"
-                )
+                policy.transition_tier(plan, policy.tier_of(snap), reason="snapshot_refresh")
             await self._invalidate_profile_cache(ctx)
         except Exception as e:  # noqa: BLE001
             logger.info("socratic.tier_refresh_failed", error=str(e)[:120])

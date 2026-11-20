@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.skills.socratic_solver import ix_judge, ix_materials
 
 
@@ -52,13 +54,12 @@ class TestRestateFlaw:
         assert verdict["verdict"] == "correct"
 
 
-import pytest
-
-
 @pytest.mark.asyncio
 async def test_known_prefix_is_not_duplicated():
     async def chat(messages, **kwargs):
-        return '{"known":"已知函数 f(x)=x^3-3x","goal":"要求它的单调区间","first_move_guess":"先求导"}'
+        return (
+            '{"known":"已知函数 f(x)=x^3-3x","goal":"要求它的单调区间","first_move_guess":"先求导"}'
+        )
 
     spec = await ix_materials.build_restate_spec(
         chat, "求 f(x)=x^3-3x 的单调区间", None, plan={}, current_step=1, inject_flaw=False

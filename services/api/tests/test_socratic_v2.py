@@ -142,7 +142,11 @@ async def _drive_reading(db, ctx, *, rounds: int = 2) -> list[dict]:
         ts = await _latest_tutor_session(db, ctx)
         plan = ts.plan or {}
         inter = plan.get("interactions") or {}
-        if not inter or not (plan.get("reading") or {}).get("act", 1) or plan["reading"].get("act", 1) >= 3:
+        if (
+            not inter
+            or not (plan.get("reading") or {}).get("act", 1)
+            or plan["reading"].get("act", 1) >= 3
+        ):
             break
         iid = list(inter.keys())[-1]
         entry = inter[iid]
@@ -152,7 +156,11 @@ async def _drive_reading(db, ctx, *, rounds: int = 2) -> list[dict]:
                 "question": "[作答] 阅读完成",
                 "tutor_action": "interact",
                 "tutor_session_id": str(ts.id),
-                "tutor_interaction": {"interaction_id": iid, "form": entry["form"], "payload": payload},
+                "tutor_interaction": {
+                    "interaction_id": iid,
+                    "form": entry["form"],
+                    "payload": payload,
+                },
             },
             ctx,
         ):
@@ -193,7 +201,9 @@ class TestChoiceSingleIssue:
             plan = _v2_plan()
             plan["steps"][0]["choice_issued"] = True
             plan["steps"][0]["choices"] = ["方向A", "方向B", "方向C"]
-            _ts = await _make_tutor_session(db, user, conv, plan=plan)            # partial → 追问，不再补发选项
+            _ts = await _make_tutor_session(
+                db, user, conv, plan=plan
+            )  # partial → 追问，不再补发选项
             llm = MockLLM(
                 chat_by_scene={"socratic_judge": [_judge_json("partial", None, "表述不完整")]},
                 stream_text="方向对了一半，说得再具体一点？",
@@ -240,10 +250,10 @@ class TestRoundBudgetExit:
             plan["round_budget"] = {"step_no": 0, "used": 0, "limit": 8}
             ts = await _make_tutor_session(db, user, conv, plan=plan)
             llm = MockLLM(
-                chat_by_scene={
-                    "socratic_judge": [_judge_json("wrong", "calculation", "算错")] * 4
+                chat_by_scene={"socratic_judge": [_judge_json("wrong", "calculation", "算错")] * 4},
+                stream_by_scene={
+                    "socratic_hint": ["我先把这一步完整做一遍。", "这步我直接做给你看。"]
                 },
-                stream_by_scene={"socratic_hint": ["我先把这一步完整做一遍。", "这步我直接做给你看。"]},
                 stream_text="示范文本。",
             )
             ctx = _ctx(db, llm, user, conv)
@@ -258,9 +268,9 @@ class TestRoundBudgetExit:
                 await db.flush()
                 _ev1 = await _run({"question": "又错了"}, ctx)
                 await db.refresh(ts)
-                assert ts.plan["steps"][0].get("demo_issued") is not True, (
-                    "V4 Z4：首耗尽不再无卡自动置 demo_issued（等待学生确认）"
-                )
+                assert (
+                    ts.plan["steps"][0].get("demo_issued") is not True
+                ), "V4 Z4：首耗尽不再无卡自动置 demo_issued（等待学生确认）"
                 confirm1 = _cards(_ev1, "socratic_confirm")
                 assert confirm1, "V4：首耗尽必发 socratic_confirm 确认卡"
                 assert any(
@@ -364,9 +374,9 @@ class TestDetourIsolation:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=True),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=True),
+                ),
             ):
                 events = await _run({"question": "$(x-2)(x-6)$"}, _ctx(db, llm, user, conv))
 
@@ -388,7 +398,9 @@ class TestDetourIsolation:
             # 不入错题本
             from app.models.coursework import ErrorRecord
 
-            errs = (await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id))).all()
+            errs = (
+                await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id))
+            ).all()
             assert errs == [], "检验题答对（或答错）都不入错题本"
 
     async def test_check_fail_then_skip_forces_worked_example(self):
@@ -396,9 +408,7 @@ class TestDetourIsolation:
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
-            ts = await _make_tutor_session(
-                db, user, conv, plan=_plan_with_active_detour()
-            )
+            ts = await _make_tutor_session(db, user, conv, plan=_plan_with_active_detour())
             llm = MockLLM(stream_text="不应出现")
             events = await _run(
                 {"question": "不补了", "tutor_action": "detour_skip"}, _ctx(db, llm, user, conv)
@@ -433,9 +443,9 @@ class TestDetourIsolation:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
@@ -491,12 +501,16 @@ class TestDetourIsolation:
             with (
                 patch(
                     "app.skills.socratic_solver.main.kp_graph_locate_gap",
-                    new=AsyncMock(return_value=GapResult(kp_code="MATH-TST-V2-001", chain=[], zero_adjacency=True)),
+                    new=AsyncMock(
+                        return_value=GapResult(
+                            kp_code="MATH-TST-V2-001", chain=[], zero_adjacency=True
+                        )
+                    ),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "不懂"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
@@ -572,8 +586,12 @@ class TestMasteryWeight:
             # 初始 mastery 0.5：correct weight=1.0 → 0.5+0.5*0.2 = 0.6；weight=0.5 → 0.55；
             # wrong weight=0.3 → 0.5*0.8 = 0.4（p*0.8 分支不受 weight 影响）
             assert await _update_mastery(db, user.id, kp_def.code, correct=True) is True
-            assert await _update_mastery(db, user.id, kp_half.code, correct=True, weight=0.5) is True
-            assert await _update_mastery(db, user.id, kp_wrong.code, correct=False, weight=0.3) is True
+            assert (
+                await _update_mastery(db, user.id, kp_half.code, correct=True, weight=0.5) is True
+            )
+            assert (
+                await _update_mastery(db, user.id, kp_wrong.code, correct=False, weight=0.3) is True
+            )
             mr_def = await db.get(MasteryRecord, (user.id, kp_def.id))
             mr_half = await db.get(MasteryRecord, (user.id, kp_half.id))
             mr_wrong = await db.get(MasteryRecord, (user.id, kp_wrong.id))
@@ -616,7 +634,9 @@ class TestAttributionAndEvents:
                 )
             # 掌握度写回（wrong → correct=False）
             kp = (
-                await db.execute(select(KnowledgePoint).where(KnowledgePoint.code == "MATH-TST-V2-001"))
+                await db.execute(
+                    select(KnowledgePoint).where(KnowledgePoint.code == "MATH-TST-V2-001")
+                )
             ).scalar_one()
             mr = await db.get(MasteryRecord, (user.id, kp.id))
             assert mr is not None and mr.practice_count == 1
@@ -743,8 +763,10 @@ class TestTeachingPrereqLine:
             await _make_kp(db)  # 本步 kp（MATH-TST-V2-001）
             db.add(
                 KpPrerequisite(
-                    kp_code="MATH-TST-V2-001", prereq_code="MATH-TST-V2-PRE2",
-                    source="curriculum", status="approved",
+                    kp_code="MATH-TST-V2-001",
+                    prereq_code="MATH-TST-V2-PRE2",
+                    source="curriculum",
+                    status="approved",
                 )
             )
             await db.flush()
@@ -760,9 +782,9 @@ class TestTeachingPrereqLine:
                 events = await _run({"question": "b^2-4ac 取负"}, _ctx(db, llm, user, conv))
             assert _cards(events, "socratic_error_analysis")
             content = llm.stream_messages[-1][0]["content"]
-            assert "【前置】" in content or "前置「因式分解」" in content, (
-                "teaching 块必须携带最近未掌握的前置祖先（§5.2）"
-            )
+            assert (
+                "【前置】" in content or "前置「因式分解」" in content
+            ), "teaching 块必须携带最近未掌握的前置祖先（§5.2）"
             assert pre_kp.name in content
 
     async def test_teaching_context_empty_when_no_prereq(self):
@@ -868,7 +890,8 @@ class TestSummarySessionStats:
                 await _run({"question": "x=3 或 x=-1"}, ctx)  # 答对最后一步 → converging
                 await _run({"question": "关键是先分解再令因式为零"}, ctx)  # wrapped 总结
             summary_calls = [
-                m for i, m in enumerate(llm.stream_messages)
+                m
+                for i, m in enumerate(llm.stream_messages)
                 if llm.stream_calls[i].get("scene") == "socratic_summary"
             ]
             assert summary_calls, "wrapped 应调用总结"
@@ -915,10 +938,30 @@ class TestPolicyUnit:
 
     def test_starting_scaffold_cold_start(self):
         """冷启动（无记录）起步 1；薄弱命中 1；已掌握 + 连对 2 步起步 0"""
-        assert policy.starting_scaffold(mastery=None, weak_hit=False, prereq_risk=False, streak_independent=0) == 1
-        assert policy.starting_scaffold(mastery=0.9, weak_hit=True, prereq_risk=False, streak_independent=0) == 1
-        assert policy.starting_scaffold(mastery=0.9, weak_hit=False, prereq_risk=False, streak_independent=2) == 0
-        assert policy.starting_scaffold(mastery=0.3, weak_hit=False, prereq_risk=False, streak_independent=0) == 1
+        assert (
+            policy.starting_scaffold(
+                mastery=None, weak_hit=False, prereq_risk=False, streak_independent=0
+            )
+            == 1
+        )
+        assert (
+            policy.starting_scaffold(
+                mastery=0.9, weak_hit=True, prereq_risk=False, streak_independent=0
+            )
+            == 1
+        )
+        assert (
+            policy.starting_scaffold(
+                mastery=0.9, weak_hit=False, prereq_risk=False, streak_independent=2
+            )
+            == 0
+        )
+        assert (
+            policy.starting_scaffold(
+                mastery=0.3, weak_hit=False, prereq_risk=False, streak_independent=0
+            )
+            == 1
+        )
 
     def test_round_budget_resets_on_step_change(self):
         plan: dict = {"round_budget": {"step_no": 1, "used": 8, "limit": 8}}
@@ -939,12 +982,18 @@ class TestPolicyUnit:
     def test_frustration_gate(self):
         plan: dict = {"steps": [{"assertion": "a", "reason": "r"}]}
         policy.ensure_state(plan)
-        assert policy.frustration_gate_hit(plan, 1, verdict="wrong", misconception="concept") is False
-        assert policy.frustration_gate_hit(plan, 1, verdict="wrong", misconception="concept") is True
+        assert (
+            policy.frustration_gate_hit(plan, 1, verdict="wrong", misconception="concept") is False
+        )
+        assert (
+            policy.frustration_gate_hit(plan, 1, verdict="wrong", misconception="concept") is True
+        )
         plan2: dict = {"steps": [{"assertion": "a", "reason": "r"}]}
         policy.ensure_state(plan2)
         for _ in range(3):
-            hit = policy.frustration_gate_hit(plan2, 1, verdict="wrong", misconception="calculation")
+            hit = policy.frustration_gate_hit(
+                plan2, 1, verdict="wrong", misconception="calculation"
+            )
         assert hit is True, "wrong 累计 3 次触发"
 
     def test_help_gate_strong_vs_weak(self):
@@ -985,9 +1034,7 @@ class TestDetourMaterialLeakGuard:
 
             from app.models.growth import KpResource as _KpRes
 
-            await db.execute(
-                _delete(_KpRes).where(_KpRes.kp_code == "MATH-TST-V2-PRE")
-            )
+            await db.execute(_delete(_KpRes).where(_KpRes.kp_code == "MATH-TST-V2-PRE"))
             await db.flush()
             # 两次物料都复述原题终答 x=3（plan.final_answer="x=3"）
             llm = MockLLM(
@@ -1007,9 +1054,9 @@ class TestDetourMaterialLeakGuard:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
@@ -1042,9 +1089,9 @@ class TestDetourMaterialLeakGuard:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             detour_calls = [c for c in llm.chat_calls if c.get("scene") == "socratic_detour"]
@@ -1101,13 +1148,17 @@ class TestRegenerateSedimentGuard:
             assert ts.status == "active", "regenerate 不得推进会话状态"
             assert ts.plan["phase"] == "converging"
             les = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_completed",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_completed",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert les == [], "regenerate 不得写沉淀事件"
 
     async def test_regenerate_active_answer_confirm_does_not_advance(self):
@@ -1131,13 +1182,17 @@ class TestRegenerateSedimentGuard:
             await db.refresh(ts)
             assert ts.status == "active", "regenerate 不得置 revealed"
             les = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_completed",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_completed",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert les == []
 
 
@@ -1160,7 +1215,14 @@ class TestTakeupBidirectional:
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
-            one_step = [{"assertion": "$x=3$", "reason": "直接求解", "scaffold_pos": 2, "max_scaffold_reached": 2}]
+            one_step = [
+                {
+                    "assertion": "$x=3$",
+                    "reason": "直接求解",
+                    "scaffold_pos": 2,
+                    "max_scaffold_reached": 2,
+                }
+            ]
             plan = _v2_plan(steps=one_step)
             ts = await _make_tutor_session(db, user, conv, plan=plan)
             judge_json = json.dumps(
@@ -1257,7 +1319,9 @@ class TestHypothesisRotation:
             ):
                 await _run({"question": "b^2-4ac 取负"}, _ctx(db, llm, user, conv))
             content = llm.stream_messages[-1][0]["content"]
-            assert "围绕「把判别式算成了相反数」" in content, "probe 缺失按 top-1 error_move 构造靶点"
+            assert (
+                "围绕「把判别式算成了相反数」" in content
+            ), "probe 缺失按 top-1 error_move 构造靶点"
             assert "当前主假设" in content, "追问前显式对齐 top-1 假设"
 
     async def test_challenge_rotates_hypothesis(self):
@@ -1347,9 +1411,9 @@ class TestJudgeHardTimeout:
                     0.05,
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "x=2 吧"}, _ctx(db, llm, user, conv))
             meta = _meta(events)
@@ -1390,7 +1454,9 @@ class TestBypassExit:
                 assert _cards(ev1, "socratic_error_analysis"), "第 1 轮仍走正常错因纠偏"
                 ev2 = await _run({"question": "还是不会"}, ctx)  # 第 2 轮：bypass → 出口
             await db.refresh(ts)
-            assert ts.plan["steps"][0].get("exit_offer") is True, "连续 2 轮 not_absorbed → 主动出口"
+            assert (
+                ts.plan["steps"][0].get("exit_offer") is True
+            ), "连续 2 轮 not_absorbed → 主动出口"
             assert "完整做一遍" in _tokens(ev2) or "直接看答案" in _tokens(ev2)
             assert not _cards(ev2, "socratic_error_analysis"), "出口轮不再继续追问纠偏"
 
@@ -1442,7 +1508,10 @@ class TestDetourHardBoundary:
     def test_policy_budget_and_blocked(self):
         plan: dict = {
             "steps": [{"assertion": "a", "reason": "r"}],
-            "detours": [{"kp_code": "A", "status": "skipped"}, {"kp_code": "B", "status": "failed"}],
+            "detours": [
+                {"kp_code": "A", "status": "skipped"},
+                {"kp_code": "B", "status": "failed"},
+            ],
         }
         assert policy.detour_budget_left(plan) is False, "已启动 2 次 → 总额闸关闭"
         assert policy.detour_blocked_kps(plan) == set(), "各只失败/跳过 1 次不 blocked"
@@ -1455,8 +1524,18 @@ class TestDetourHardBoundary:
             conv = await _make_conv(db, user)
             plan = _v2_plan()
             plan["detours"] = [
-                {"detour_id": "d1", "kp_code": "MATH-TST-V2-PRE", "kp_name": "因式分解", "status": "skipped"},
-                {"detour_id": "d2", "kp_code": "MATH-TST-V2-PRE2", "kp_name": "另一缺口", "status": "passed"},
+                {
+                    "detour_id": "d1",
+                    "kp_code": "MATH-TST-V2-PRE",
+                    "kp_name": "因式分解",
+                    "status": "skipped",
+                },
+                {
+                    "detour_id": "d2",
+                    "kp_code": "MATH-TST-V2-PRE2",
+                    "kp_name": "另一缺口",
+                    "status": "passed",
+                },
             ]
             plan["steps"][0]["concept_streak"] = 1
             ts = await _make_tutor_session(db, user, conv, plan=plan)
@@ -1470,9 +1549,9 @@ class TestDetourHardBoundary:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
@@ -1487,7 +1566,12 @@ class TestDetourHardBoundary:
             conv = await _make_conv(db, user)
             plan = _v2_plan()
             plan["detours"] = [
-                {"detour_id": "d1", "kp_code": "MATH-TST-V2-PRE", "kp_name": "因式分解", "status": "skipped"}
+                {
+                    "detour_id": "d1",
+                    "kp_code": "MATH-TST-V2-PRE",
+                    "kp_name": "因式分解",
+                    "status": "skipped",
+                }
             ]
             plan["detour_blocked"] = ["MATH-TST-V2-PRE"]
             plan["steps"][0]["concept_streak"] = 1
@@ -1502,9 +1586,9 @@ class TestDetourHardBoundary:
                     new=AsyncMock(return_value=_detour_gap()),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
@@ -1562,18 +1646,20 @@ class TestHypothesisKpDualSignal:
                     new=locate_mock,
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             call = locate_mock.call_args_list[0]
-            assert call.kwargs.get("prefer_kp") == "MATH-TST-V2-HYP", (
-                "hypothesis_kp 应归一为编码并作为行为信号传入 locate_gap"
-            )
+            assert (
+                call.kwargs.get("prefer_kp") == "MATH-TST-V2-HYP"
+            ), "hypothesis_kp 应归一为编码并作为行为信号传入 locate_gap"
             await db.refresh(ts)
             assert ts.plan["detours"][-1]["status"] == "active"
-            assert ts.plan["detours"][-1].get("behavior_signal") is True, "行为信号缺口随 detour 落 plan"
+            assert (
+                ts.plan["detours"][-1].get("behavior_signal") is True
+            ), "行为信号缺口随 detour 落 plan"
             assert _cards(events, "socratic_detour")
 
 
@@ -1600,9 +1686,9 @@ class TestOuterFringeLocateGap:
             user = await _make_user(db)
             target, kp_b, kp_c = await self._setup_chain(db, user)
             gap = await locate_gap(db, user.id, target.code)
-            assert gap.gap_kp == kp_c.code, (
-                "outer-fringe：B 的直接前置 C 自身薄弱（补 B 会再断），应选 ready 的 C"
-            )
+            assert (
+                gap.gap_kp == kp_c.code
+            ), "outer-fringe：B 的直接前置 C 自身薄弱（补 B 会再断），应选 ready 的 C"
             assert gap.gap_mastery == 0.2
 
     async def test_behavior_signal_prefers_chain_member(self):
@@ -1635,7 +1721,7 @@ class TestOuterFringeLocateGap:
             user = await _make_user(db)
             codes = [f"MATH-OF-D{i}" for i in range(1, 7)]  # TARGET→D1→…→D6（链深 6，BFS≤4 截断）
             kps = [await _make_kp(db, c, f"层{i}") for i, c in enumerate(codes, start=1)]
-            for child, parent in zip(codes, codes[1:]):
+            for child, parent in zip(codes, codes[1:], strict=False):
                 db.add(KpPrerequisite(kp_code=child, prereq_code=parent, status="approved"))
             for kp in kps[1:]:
                 db.add(MasteryRecord(user_id=user.id, kp_id=kp.id, mastery=0.1))
@@ -1672,8 +1758,18 @@ class TestOuterFringeLocateGap:
                 kp_code="MATH-TST-V2-001",
                 chain=["MATH-TST-V2-PRE"],
                 chain_detail=[
-                    {"kp_code": "MATH-TST-V2-PRE-K", "kp_name": "提公因式", "mastery": 0.8, "depth": 1},
-                    {"kp_code": "MATH-TST-V2-PRE", "kp_name": "因式分解", "mastery": 0.2, "depth": 2},
+                    {
+                        "kp_code": "MATH-TST-V2-PRE-K",
+                        "kp_name": "提公因式",
+                        "mastery": 0.8,
+                        "depth": 1,
+                    },
+                    {
+                        "kp_code": "MATH-TST-V2-PRE",
+                        "kp_name": "因式分解",
+                        "mastery": 0.2,
+                        "depth": 2,
+                    },
                 ],
                 gap_kp="MATH-TST-V2-PRE",
                 gap_name="因式分解",
@@ -1685,17 +1781,17 @@ class TestOuterFringeLocateGap:
                     new=AsyncMock(return_value=gap_with_chain),
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 await _run({"question": "判别式就是根"}, _ctx(db, llm, user, conv))
             detour_calls = [c for c in llm.chat_calls if c.get("scene") == "socratic_detour"]
             assert detour_calls, "物料生成应被调用"
             user_content = detour_calls[0]["messages"][-1]["content"]
-            assert "提公因式" in user_content and "因式分解" in user_content, (
-                "chain_detail 注入物料 prompt（从已会的讲到不会的）"
-            )
+            assert (
+                "提公因式" in user_content and "因式分解" in user_content
+            ), "chain_detail 注入物料 prompt（从已会的讲到不会的）"
 
 
 class TestOutputReviewPipeline:
@@ -1846,13 +1942,18 @@ class TestPlacementColdStart:
             # A1 验收口径（CHAIN-DESIGN §13）：开场首卡 form ∈ 读题理解族，零选项卡；
             # 题干过短时第一幕自动降级直发第二幕 restate_check（设计内行为）
             assert first_cards and first_cards[0]["form"] in (
-                "annotate", "triage", "restate_check", "selfex",
+                "annotate",
+                "triage",
+                "restate_check",
+                "selfex",
             ), "开场首卡必须是读题理解交互（红线 a：开场不是选择题）"
             assert not _cards(events, "socratic_step_choice"), "开场不得出现选项卡"
             events2 = await _drive_reading(db, ctx)
             all_events = events + events2
             cards = _cards(all_events, "socratic_detour")
-            assert len(cards) == 1 and cards[0].get("kind") == "placement", "冷启动发 placement 开前测卡"
+            assert (
+                len(cards) == 1 and cards[0].get("kind") == "placement"
+            ), "冷启动发 placement 开前测卡"
             assert cards[0]["worked_example"] == "", "开前测不得先给工作示例（防看答案）"
             assert "30 秒" in _tokens(all_events)
             ts = await _latest_tutor_session(db, ctx)
@@ -1940,7 +2041,7 @@ class TestPlacementColdStart:
             conv = await _make_conv(db, user)
             ts, pre = await self._make_active_placement_session(db, user, conv)
             llm = MockLLM(stream_text="不应出现")
-            events = await _run(
+            await _run(
                 {"question": "不测了", "tutor_action": "detour_skip"}, _ctx(db, llm, user, conv)
             )
             await db.refresh(ts)
@@ -1963,7 +2064,12 @@ class TestPlacementColdStart:
             assert len(ts.plan.get("detours") or []) == 0
             # V3：resume → planning 门槛 → sequence 思路地图卡（choose_form 决定）
             ix_cards = _cards(events, "socratic_interaction")
-            assert ix_cards and ix_cards[0]["form"] in ("sequence", "route_commit", "cloze", "assemble")
+            assert ix_cards and ix_cards[0]["form"] in (
+                "sequence",
+                "route_commit",
+                "cloze",
+                "assemble",
+            )
 
     async def test_first_real_attempt_moves_opening_to_guiding(self):
         """§3.2 状态机补漏：S0 第一次真实作答被判定 → phase 进入 guiding"""
@@ -2005,7 +2111,9 @@ class TestPlacementColdStart:
                 "worked_example": "示例。",
             }
             ts = await _make_tutor_session(db, user, conv, plan=plan)
-            judge_correct = json.dumps({"verdict": "correct", "misconception": None}, ensure_ascii=False)
+            judge_correct = json.dumps(
+                {"verdict": "correct", "misconception": None}, ensure_ascii=False
+            )
             llm = MockLLM(
                 chat_by_scene={"socratic_judge": [judge_correct]},
                 stream_text="你觉得这题考什么？",
@@ -2019,8 +2127,6 @@ class TestPlacementColdStart:
             assert ts.plan["round_budget"]["used"] == 2, "placement 作答不计原步轮次预算"
             assert not (ts.plan.get("step_stats") or {})
             assert not (ts.plan.get("recent_attempts") or [])
-
-
 
     async def test_misconception_and_error_move_reach_envelope(self):
         """评审5：meta.socratic 的 misconception / error_move 来自 judge（此前恒 None）"""
@@ -2062,17 +2168,15 @@ class TestErrorAnalysisDispatch:
             ctx = _ctx(db, llm, user, conv)
             with (
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
                 patch(
                     "app.gateway.student_router._async_error_analysis",
                     new=dispatched,
                 ),
             ):
-                events = await _run(
-                    {"question": "x=2 吧", "client_msg_id": "cm-disp-1"}, ctx
-                )
+                events = await _run({"question": "x=2 吧", "client_msg_id": "cm-disp-1"}, ctx)
                 meta = _meta(events)
                 assert not meta.get("pending_error_analysis"), "commit 后清空待回填列表"
                 await _asyncio.sleep(0.05)  # 让 create_task 的回填任务实际运行
@@ -2081,11 +2185,13 @@ class TestErrorAnalysisDispatch:
             assert dispatched.await_args.args[0]
             # 回填依赖的行已随主事务提交，独立 session 可见
             errs = (
-                await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id))
-            ).scalars().all()
-            assert len(errs) == 1 and errs[0].error_type is None, (
-                "judge 未给 misconception → 落库为空、由回填任务补"
+                (await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id)))
+                .scalars()
+                .all()
             )
+            assert (
+                len(errs) == 1 and errs[0].error_type is None
+            ), "judge 未给 misconception → 落库为空、由回填任务补"
 
 
 # ========== 9. 收尾补强：regenerate 学情守卫 / detour 退层重试 / 迁移契约 ==========
@@ -2110,16 +2216,26 @@ class TestRegenerateNoLearningWrites:
 
             async def _counts():
                 mrs = (
-                    await db.execute(select(MasteryRecord).where(MasteryRecord.user_id == user.id))
-                ).scalars().all()
-                les = (
-                    await db.execute(
-                        select(LearningEvent).where(
-                            LearningEvent.user_id == user.id,
-                            LearningEvent.event_type == "socratic_step",
+                    (
+                        await db.execute(
+                            select(MasteryRecord).where(MasteryRecord.user_id == user.id)
                         )
                     )
-                ).scalars().all()
+                    .scalars()
+                    .all()
+                )
+                les = (
+                    (
+                        await db.execute(
+                            select(LearningEvent).where(
+                                LearningEvent.user_id == user.id,
+                                LearningEvent.event_type == "socratic_step",
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 return mrs, les
 
             with patch(
@@ -2151,11 +2267,13 @@ class TestRegenerateNoLearningWrites:
                 from app.models.coursework import ErrorRecord
 
                 errs = (
-                    await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id))
-                ).scalars().all()
-                assert len(errs) <= 1 and (not errs or errs[0].wrong_count == 1), (
-                    "regenerate 不得重复累计错题 wrong_count"
+                    (await db.execute(select(ErrorRecord).where(ErrorRecord.user_id == user.id)))
+                    .scalars()
+                    .all()
                 )
+                assert len(errs) <= 1 and (
+                    not errs or errs[0].wrong_count == 1
+                ), "regenerate 不得重复累计错题 wrong_count"
                 await db.refresh(ts)
                 assert ts.hint_counts.get("point") == 1, "快照恢复：提示计数不被 regenerate 推进"
 
@@ -2180,27 +2298,27 @@ class TestDetourRetryPath:
                     new=locate_mock,
                 ),
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
             ):
                 events = await _run({"question": "不知道"}, _ctx(db, llm, user, conv))
             locate_mock.assert_not_called(), "V4 T15：同 kp 换形式再讲，不退层不换 kp"
 
             await db.refresh(ts)
             detours = ts.plan["detours"]
-            assert len(detours) == 1 and detours[0]["status"] == "active", (
-                "V4：检验首败不结束旧绕行（同一 detour 内循环）"
-            )
+            assert (
+                len(detours) == 1 and detours[0]["status"] == "active"
+            ), "V4：检验首败不结束旧绕行（同一 detour 内循环）"
             assert detours[0]["check_rounds"] == 1, "检验失败轮次计数"
             assert ts.plan["phase"] == "detour"
             assert ts.current_step == 1, "原题进度始终冻结"
             # T15：teach 卡重发（worked_example + 结构化 check_interaction）
             detour_cards = _cards(events, "socratic_detour")
             assert detour_cards, "重发 teach 卡"
-            assert detour_cards[0].get("check_interaction", {}).get("interaction_id"), (
-                "V4：检验交互必须注册 interaction_id（结构化判定）"
-            )
+            assert (
+                detour_cards[0].get("check_interaction", {}).get("interaction_id")
+            ), "V4：检验交互必须注册 interaction_id（结构化判定）"
             assert detour_cards[0].get("check_form") in (
                 "binary",
                 "cloze",
@@ -2242,9 +2360,9 @@ class TestMigrationContract:
         path = Path(__file__).parent.parent / "alembic" / "versions" / "sgv2_kp_graph_extension.py"
         src = path.read_text(encoding="utf-8")
         assert re.search(r'^revision = "sgv2_kp_graph_extension"$', src, re.M)
-        assert re.search(r'^down_revision = "tel_001_two_end_link"$', src, re.M), (
-            "sgv2 必须接在既有唯一 head tel_001 之后（保持单线性链）"
-        )
+        assert re.search(
+            r'^down_revision = "tel_001_two_end_link"$', src, re.M
+        ), "sgv2 必须接在既有唯一 head tel_001 之后（保持单线性链）"
         assert "def upgrade" in src and "def downgrade" in src, "迁移必须可逆"
         assert "sa.inspect(bind)" in src, "幂等探测（create_all 库已带列时 noop）"
 
@@ -2279,20 +2397,24 @@ class TestMigrationContract:
                 cols = {
                     r[0]
                     for r in (
-                        await db.execute(text(
-                            "SELECT column_name FROM information_schema.columns "
-                            "WHERE table_name='kp_prerequisites'"
-                        ))
+                        await db.execute(
+                            text(
+                                "SELECT column_name FROM information_schema.columns "
+                                "WHERE table_name='kp_prerequisites'"
+                            )
+                        )
                     ).all()
                 }
                 assert {"source", "confidence", "evidence", "status"} <= cols
                 tables = {
                     r[0]
                     for r in (
-                        await db.execute(text(
-                            "SELECT table_name FROM information_schema.tables "
-                            "WHERE table_name='kp_resource'"
-                        ))
+                        await db.execute(
+                            text(
+                                "SELECT table_name FROM information_schema.tables "
+                                "WHERE table_name='kp_resource'"
+                            )
+                        )
                     ).all()
                 }
                 assert "kp_resource" in tables
@@ -2300,6 +2422,7 @@ class TestMigrationContract:
         import asyncio
 
         asyncio.run(_check())
+
 
 # ========== 11. sgv2 第四批：画像缓存失效 / 一跳传播 / butler 接线 / 会话观测 ==========
 
@@ -2325,9 +2448,7 @@ class TestProfileInvalidateAndPrereqCredit:
         }
         for pre_code in ("MATH-PC-PRE", "MATH-PC-PRE2", "MATH-PC-GHOST"):
             if ("MATH-PC-T", pre_code) not in existing:
-                db.add(
-                    KpPrerequisite(kp_code="MATH-PC-T", prereq_code=pre_code, status="approved")
-                )
+                db.add(KpPrerequisite(kp_code="MATH-PC-T", prereq_code=pre_code, status="approved"))
         for kp, mastery in ((pre, 0.3), (pre2, 0.5)):
             if await db.get(MasteryRecord, (user.id, kp.id)) is None:
                 db.add(MasteryRecord(user_id=user.id, kp_id=kp.id, mastery=mastery))
@@ -2347,7 +2468,10 @@ class TestProfileInvalidateAndPrereqCredit:
             ts = await _make_tutor_session(db, user, conv, plan=self._plan_with(target.code))
             llm = MockLLM(
                 chat_by_scene={
-                    "socratic_judge": [_judge_json("wrong", "formula", "算错"), _judge_json("correct")]
+                    "socratic_judge": [
+                        _judge_json("wrong", "formula", "算错"),
+                        _judge_json("correct"),
+                    ]
                 },
                 stream_text="看看符号。",
             )
@@ -2413,9 +2537,9 @@ class TestProfileInvalidateAndPrereqCredit:
             mr = await db.get(MasteryRecord, (user.id, pre_kp.id))
             # _update_mastery BKT-lite：p += weight×gain×(1-p) = 0.3 + 0.3×0.2×0.7 = 0.342；
             # 只写这一次——若再叠加一跳 credit 会是 0.382
-            assert abs(float(mr.mastery) - 0.342) < 1e-9, (
-                "detour 通过按 weight=0.3 直写 gap_kp，不再叠加 +0.04 credit"
-            )
+            assert (
+                abs(float(mr.mastery) - 0.342) < 1e-9
+            ), "detour 通过按 weight=0.3 直写 gap_kp，不再叠加 +0.04 credit"
 
     async def test_profile_cache_invalidated_on_learning_write(self):
         async with _db() as db:
@@ -2431,9 +2555,9 @@ class TestProfileInvalidateAndPrereqCredit:
             svc.invalidate = AsyncMock(return_value=None)
             with (
                 patch(
-                "app.skills.socratic_solver.mathcheck.judge_fastpath",
-                new=AsyncMock(return_value=False),
-            ),
+                    "app.skills.socratic_solver.mathcheck.judge_fastpath",
+                    new=AsyncMock(return_value=False),
+                ),
                 patch(
                     "app.services.learning_profile.get_learning_profile_service",
                     return_value=svc,
@@ -2466,16 +2590,18 @@ class TestButlerWiring:
                             idempotency_key=f"sim-{event_type}",
                         ),
                     )
-            assert refreshed.await_count == 1, "socratic_completed 触发画像刷新；socratic_step 高频不触发"
+            assert (
+                refreshed.await_count == 1
+            ), "socratic_completed 触发画像刷新；socratic_step 高频不触发"
 
     async def test_query_kp_deps_approved_only_with_mastery_cross(self):
         from app.butler.tools import query_kp_deps
 
         async with _db() as db:
             user = await _make_user(db)
-            kp_a = await _make_kp(db, "MATH-QD-A", "查询点")
+            await _make_kp(db, "MATH-QD-A", "查询点")
             kp_b = await _make_kp(db, "MATH-QD-B", "已审批前置")
-            kp_c = await _make_kp(db, "MATH-QD-C", "草稿前置")
+            await _make_kp(db, "MATH-QD-C", "草稿前置")
             db.add(KpPrerequisite(kp_code="MATH-QD-A", prereq_code="MATH-QD-B", status="approved"))
             db.add(KpPrerequisite(kp_code="MATH-QD-A", prereq_code="MATH-QD-C", status="draft"))
             db.add(MasteryRecord(user_id=user.id, kp_id=kp_b.id, mastery=0.2))
@@ -2542,16 +2668,20 @@ class TestSessionMetricsObservability:
                 await _run({"question": "x=3 或 x=-1"}, ctx)  # 答对最后一步 → converging
                 await _run({"question": "关键是先分解"}, ctx)  # wrapped
             le_rows = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_completed",
-                        # 只取技能直写的键控行——butler event_bus.emit 会再落一条
-                        # 无键 pending 行（既有双写语义），不属本断言范围
-                        LearningEvent.idempotency_key == f"socratic_completed:{ts.id}",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_completed",
+                            # 只取技能直写的键控行——butler event_bus.emit 会再落一条
+                            # 无键 pending 行（既有双写语义），不属本断言范围
+                            LearningEvent.idempotency_key == f"socratic_completed:{ts.id}",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert len(le_rows) == 1, "socratic_completed 键控行幂等唯一"
             metrics = le_rows[0].payload["metrics"]
             assert set(metrics) >= {
@@ -2563,9 +2693,9 @@ class TestSessionMetricsObservability:
                 "detour_pass_rate",
             }
             assert metrics["detour_total"] == 3 and metrics["detour_passed"] == 1
-            assert abs(metrics["detour_pass_rate"] - 0.5) < 1e-9, (
-                "回归率=passed/(passed+failed)，skipped 是学生主动放弃不计入分母"
-            )
+            assert (
+                abs(metrics["detour_pass_rate"] - 0.5) < 1e-9
+            ), "回归率=passed/(passed+failed)，skipped 是学生主动放弃不计入分母"
             assert metrics["scaffold_distribution"], "档位分布非空"
             assert ts.plan["detour_blocked"] == [], "终态刷新不误伤 passed"
 
@@ -2609,7 +2739,7 @@ class TestSessionMetricsObservability:
         ex = SocraticSolverExecutor()
         m = ex._session_metrics(plan)
         assert m["rounds_used"] == 5, "旧会话回落当前步 used"
-        assert m["detour_pass_rate"] is None and m["detour_total"] == 0            
+        assert m["detour_pass_rate"] is None and m["detour_total"] == 0
 
 
 # ========== 12. 评审第 1 轮修复回归：detour 学情守卫 / 求助强信号分级 ==========
@@ -2644,17 +2774,23 @@ class TestRegenerateDetourPassGuard:
                 )
             # 学情零写入（regenerate 快照语义）
             mr = (
-                await db.execute(select(MasteryRecord).where(MasteryRecord.user_id == user.id))
-            ).scalars().all()
+                (await db.execute(select(MasteryRecord).where(MasteryRecord.user_id == user.id)))
+                .scalars()
+                .all()
+            )
             assert mr == [], "regenerate 重放补课通过不得写掌握度"
             les = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_step",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_step",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert les == [], "regenerate 重放补课通过不得写 LearningEvent"
             # 桥接语与结果卡仍重放（regenerate 应产出对等回复）
             assert "回到原题第 1 步" in _tokens(events)
@@ -2728,7 +2864,9 @@ class TestExplicitHelpStrongSignal:
                 "app.skills.socratic_solver.main.kp_graph_locate_gap",
                 new=AsyncMock(return_value=_detour_gap()),
             ):
-                events = await _run({"question": "没思路，不知道从哪下手"}, _ctx(db, llm, user, conv))
+                events = await _run(
+                    {"question": "没思路，不知道从哪下手"}, _ctx(db, llm, user, conv)
+                )
             await db.refresh(ts)
             assert ts.plan["phase"] == "detour", "强信号 + off_topic 误判必须进补课诊断"
             assert len(_cards(events, "socratic_detour")) == 1
@@ -2783,9 +2921,9 @@ class TestSgv3ReadingFlow:
             events2 = await _drive_reading(db, ctx)
             all_cards = _cards(events + events2, "socratic_interaction")
             forms = [c.get("form") for c in all_cards]
-            assert any(f in ("annotate", "triage", "restate_check") for f in forms), (
-                f"读题理解形式必须出现，实际 {forms}"
-            )
+            assert any(
+                f in ("annotate", "triage", "restate_check") for f in forms
+            ), f"读题理解形式必须出现，实际 {forms}"
             ts = await _latest_tutor_session(db, ctx)
             await db.refresh(ts)
             plan = ts.plan or {}
@@ -2826,7 +2964,11 @@ class TestSgv3ReadingFlow:
                     "question": "[作答] 全错",
                     "tutor_action": "interact",
                     "tutor_session_id": str(ts.id),
-                    "tutor_interaction": {"interaction_id": iid, "form": entry["form"], "payload": bad_payload},
+                    "tutor_interaction": {
+                        "interaction_id": iid,
+                        "form": entry["form"],
+                        "payload": bad_payload,
+                    },
                 },
                 ctx,
             ):
@@ -2837,13 +2979,17 @@ class TestSgv3ReadingFlow:
             if entry["form"] in ("annotate", "triage"):
                 assert reading.get("no_flaw") is True, "miss → 取消掺错"
             le = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_step",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_step",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert le == [], "读题阶段不计 wrong 惩罚（零 socratic_step 事件）"
 
 
@@ -2852,7 +2998,11 @@ class TestSgv3MetaTelemetry:
         """§4.3 五遥测字段：form / form_reason / move / tier / stage"""
         plan = _v2_plan()
         plan["interaction_history"] = [
-            {"form": "assemble", "reason": "guiding×elicit×T1×algebra→assemble[R9]", "move": "elicit"}
+            {
+                "form": "assemble",
+                "reason": "guiding×elicit×T1×algebra→assemble[R9]",
+                "move": "elicit",
+            }
         ]
         plan["steps"][0]["last_move"] = "elicit"
         plan["tier_state"] = {"current": 1, "history": []}

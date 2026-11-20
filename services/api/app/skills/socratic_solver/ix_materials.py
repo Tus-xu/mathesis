@@ -279,14 +279,25 @@ async def build_restate_spec(
 # 复述掺错：必须是「可对照原题判定的数学误读」，不是元评论或第一步猜测。
 # 只改写 known/goal 两句；无法安全改写时诚实地不掺错（flawed=False）。
 _RESTATE_CONDITION_HINTS = (
-    "恰有", "至少", "至多", "不超过", "不小于", "最大值", "最小值", "区间",
-    "交点", "整数", "且", "满足", "恒成立", "存在", "任意",
+    "恰有",
+    "至少",
+    "至多",
+    "不超过",
+    "不小于",
+    "最大值",
+    "最小值",
+    "区间",
+    "交点",
+    "整数",
+    "且",
+    "满足",
+    "恒成立",
+    "存在",
+    "任意",
 )
 
 
-def _inject_restate_flaw(
-    portrait: list[str], rng_seed: int
-) -> tuple[list[str], int | None, str]:
+def _inject_restate_flaw(portrait: list[str], rng_seed: int) -> tuple[list[str], int | None, str]:
     """确定性掺错（不引入 LLM 波动）：
     1) 已知句有两个以上分句 → 丢掉一个含条件词的分句（漏条件）；
     2) 要求句含「范围」→ 改成「值」（目标类型读错）；
@@ -302,7 +313,9 @@ def _inject_restate_flaw(
         parts = [p.strip() for p in re.split(r"[，；]", text) if p.strip()]
         if len(parts) < 2:
             return None
-        candidates = [i for i, p in enumerate(parts) if any(h in p for h in _RESTATE_CONDITION_HINTS)]
+        candidates = [
+            i for i, p in enumerate(parts) if any(h in p for h in _RESTATE_CONDITION_HINTS)
+        ]
         idx = candidates[-1] if candidates else len(parts) - 1
         kept = [p for i, p in enumerate(parts) if i != idx]
         if not kept:
@@ -777,7 +790,13 @@ def build_replay_data(plan: dict, session: Any, *, fsrs_days: float | None = Non
         fragile_points.append(
             {"step_no": sno, "kp_name": str(step.get("kp_name") or step.get("kp_code") or "")}
         )
-    if wrong_total == 0 and hint_total == 0 and hypo_events == 0 and not detours and not fragile_points:
+    if (
+        wrong_total == 0
+        and hint_total == 0
+        and hypo_events == 0
+        and not detours
+        and not fragile_points
+    ):
         return None
     out = {
         "steps": rows,
@@ -959,9 +978,7 @@ _NUM_INEQ_RE = re.compile(
 )
 
 
-_DERIV_EXPR_RE = re.compile(
-    r"(?:f|g|y|h)\s*['′]\s*\(\s*x\s*\)\s*=\s*([^，。；;\n]+)"
-)
+_DERIV_EXPR_RE = re.compile(r"(?:f|g|y|h)\s*['′]\s*\(\s*x\s*\)\s*=\s*([^，。；;\n]+)")
 
 
 def _sign_table_from_derivative(step: dict) -> dict | None:
@@ -1005,7 +1022,7 @@ def _sign_table_from_derivative(step: dict) -> dict | None:
     hi = round(roots[-1] + 2.0, 4)
     ticks = sorted({lo, *roots, hi})
     segments: list[dict] = []
-    for a, b in zip(ticks, ticks[1:]):
+    for a, b in zip(ticks, ticks[1:], strict=False):
         mid = (a + b) / 2
         try:
             val = float(sp.N(expr.subs(x, mid)))
@@ -1028,9 +1045,7 @@ _SIGN_STMT_RE = re.compile(
     r"当\s*([^；;，,。]+?)\s*时\s*[，,]?\s*\$?\s*f\s*['′]\s*\(\s*x\s*\)\s*([<>])\s*0"
 )
 _SIGN_PART_RE = re.compile(r"x\s*(<|>)\s*(-?\d+(?:\.\d+)?)")
-_SIGN_CHAIN_RE = re.compile(
-    r"(-?\d+(?:\.\d+)?)\s*<\s*x\s*<\s*(-?\d+(?:\.\d+)?)"
-)
+_SIGN_CHAIN_RE = re.compile(r"(-?\d+(?:\.\d+)?)\s*<\s*x\s*<\s*(-?\d+(?:\.\d+)?)")
 
 
 def _parse_sign_statement_intervals(cond: str, sign: str) -> list[tuple[float, float, str]] | None:
@@ -1080,13 +1095,9 @@ def _sign_table_from_sign_statement(step: dict) -> dict | None:
     hi_bound = round(max(finite) + 2.0, 4)
     ticks = sorted({lo_bound, *[round(v, 4) for v in finite], hi_bound})
     segments: list[dict] = []
-    for a, b in zip(ticks, ticks[1:]):
+    for a, b in zip(ticks, ticks[1:], strict=False):
         mid = (a + b) / 2
-        signs = {
-            sign
-            for lo, hi, sign in intervals
-            if lo < mid < hi
-        }
+        signs = {sign for lo, hi, sign in intervals if lo < mid < hi}
         if len(signs) != 1:
             return None
         segments.append({"from": a, "to": b, "sign": signs.pop()})
@@ -1128,9 +1139,7 @@ def build_numline_spec(
         # 答案坐标放 _targets（下发层剥离）；公开 targets 只给标签，
         # 前端初始位置不取答案（防「不动即对」）。
         targets = [{"id": f"t{i + 1}", "label": f"点{i + 1}"} for i in range(len(pts[:3]))]
-        answer_targets = [
-            {"id": f"t{i + 1}", "x": v, "tol": 0.5} for i, v in enumerate(pts[:3])
-        ]
+        answer_targets = [{"id": f"t{i + 1}", "x": v, "tol": 0.5} for i, v in enumerate(pts[:3])]
         prompt = "把关键点（零点/驻点）拖到数轴上大致的位置"
         if plan is not None and not _leak_check(prompt, plan, current_step):
             return None
@@ -1369,9 +1378,12 @@ async def build_transfer_check_spec(
     data = await _chat_json(
         chat_fn,
         prompts.TRANSFER_MATERIAL_SYSTEM,
-        "原检验小题：" + (check_question or "")[:200]
-        + "\n原检验答案形态（仅参考结构，禁止原样复用数值）：" + (check_answer or "")[:60]
-        + "\n原题背景（禁止泄入小题）：" + (question or "")[:200],
+        "原检验小题："
+        + (check_question or "")[:200]
+        + "\n原检验答案形态（仅参考结构，禁止原样复用数值）："
+        + (check_answer or "")[:60]
+        + "\n原题背景（禁止泄入小题）："
+        + (question or "")[:200],
         timeout=_MATERIAL_TIMEOUT_S,
         max_tokens=400,
     )
@@ -1515,9 +1527,7 @@ async def build_twin_check_spec(
     if not rhs:
         return None
     # 求值点（f(2)）：须与函数定义同名（「求 f(2) 的值」形态）
-    eval_points = [
-        (m.group(1), m.group(2)) for m in _TWIN_EVAL_POINT_RE.finditer(question)
-    ]
+    eval_points = [(m.group(1), m.group(2)) for m in _TWIN_EVAL_POINT_RE.finditer(question)]
     if not any(fn == fname for fn, _v in eval_points):
         return None
     # 变量唯一性：函数式自由变量（排除函数名 token）必须恰为定义变量
@@ -1526,7 +1536,9 @@ async def build_twin_check_spec(
     letters = set(re.findall(r"[a-zA-Z]+", rhs)) - set(FN_TOKENS) - {fname}
     if letters != {var}:
         return None
-    nums = set(_TWIN_NUMBER_RE.findall(question)) | set(_TWIN_NUMBER_RE.findall(str(check_answer or "")))
+    nums = set(_TWIN_NUMBER_RE.findall(question)) | set(
+        _TWIN_NUMBER_RE.findall(str(check_answer or ""))
+    )
     t = _twin_sample_point(nums, seed)
     if t is None:
         return None

@@ -13,8 +13,7 @@
 
 from __future__ import annotations
 
-import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from sqlalchemy import select
 
@@ -31,7 +30,6 @@ from tests.test_socratic_solver import (
     _run,
 )
 
-
 # ========== 1. 门禁三态 ==========
 
 
@@ -42,9 +40,7 @@ class TestProblemGate:
             conv = await _make_conv(db, user)
             ex = SocraticSolverExecutor()
             ctx = _ctx(db, MockLLM(), user, conv)
-            assert (
-                await ex._problem_gate("已知 f(x)=x^2，求 f(2) 的值", [], ctx) == "pass"
-            )
+            assert await ex._problem_gate("已知 f(x)=x^2，求 f(2) 的值", [], ctx) == "pass"
 
     async def test_image_passes_without_text(self):
         """带图消息直接 PASS（图即题目——上传讲解能力 KEEP，门禁放行）"""
@@ -70,11 +66,7 @@ class TestProblemGate:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
             llm = MockLLM(
-                chat_by_scene={
-                    "socratic_problem_gate": [
-                        '{"intent": "chat", "reason": "闲聊"}'
-                    ]
-                }
+                chat_by_scene={"socratic_problem_gate": ['{"intent": "chat", "reason": "闲聊"}']}
             )
             ex = SocraticSolverExecutor()
             ctx = _ctx(db, llm, user, conv)
@@ -106,8 +98,9 @@ class TestProblemGate:
             llm = MockLLM()
             ex = SocraticSolverExecutor()
             ctx = _ctx(db, llm, user, conv)
-            with patch.object(ex, "_chat", new=_hang), patch.object(
-                ex, "_GATE_LLM_TIMEOUT_S", 0.05
+            with (
+                patch.object(ex, "_chat", new=_hang),
+                patch.object(ex, "_GATE_LLM_TIMEOUT_S", 0.05),
             ):
                 assert await ex._problem_gate("随便说点什么", [], ctx) == "need_problem"
 
@@ -120,16 +113,16 @@ class TestGateBlocksSessionCreation:
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
-            llm = MockLLM(
-                chat_by_scene={"socratic_problem_gate": ['{"intent": "chat"}']}
-            )
+            llm = MockLLM(chat_by_scene={"socratic_problem_gate": ['{"intent": "chat"}']})
             events = await _run({"question": "在吗"}, _ctx(db, llm, user, conv))
             cards = _cards(events, "socratic_need_problem")
             assert len(cards) == 1, "无题 → 门禁卡（四入口）"
             assert {e["kind"] for e in cards[0]["entries"]} == {"upload", "type", "pick", "quiz"}
             n = (
-                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
-            ).scalars().all()
+                (await db.execute(select(TutorSession).where(TutorSession.user_id == user.id)))
+                .scalars()
+                .all()
+            )
             assert n == [], "A6：门禁未过 → TutorSession 零创建"
 
     async def test_empty_question_need_problem_card(self):
@@ -139,8 +132,10 @@ class TestGateBlocksSessionCreation:
             events = await _run({"question": ""}, _ctx(db, MockLLM(), user, conv))
             assert _cards(events, "socratic_need_problem")
             n = (
-                await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
-            ).scalars().all()
+                (await db.execute(select(TutorSession).where(TutorSession.user_id == user.id)))
+                .scalars()
+                .all()
+            )
             assert n == []
 
     async def test_route_quiz_delegates_smart_quiz_with_guide_hook(self):
@@ -156,7 +151,10 @@ class TestGateBlocksSessionCreation:
             class _QuizStub:
                 async def run(self, params, ctx):
                     calls.append(params)
-                    yield {"type": "card", "data": {"card_type": "quiz_set", "items": [{"question_text": "题"}]}}
+                    yield {
+                        "type": "card",
+                        "data": {"card_type": "quiz_set", "items": [{"question_text": "题"}]},
+                    }
                     yield {"type": "meta", "data": {"x": 1}}  # 非白名单事件应被过滤
                     yield {"type": "token", "data": {"text": "出好了"}}
 
@@ -171,10 +169,12 @@ class TestGateBlocksSessionCreation:
                 registry._skills["smart_quiz"] = real_quiz
             assert calls and calls[0].get("question"), "必须把出题意图转告 smart_quiz"
             quiz_cards = _cards(events, "quiz_set")
-            assert quiz_cards and quiz_cards[0].get("guide_hook") is True, (
-                "透传的题卡必须带 guide_hook（带我一步步解回流依据）"
-            )
-            assert not [e for e in events if e.get("type") == "meta"], "meta/done 由 socratic 统一收尾（白名单过滤）"
+            assert (
+                quiz_cards and quiz_cards[0].get("guide_hook") is True
+            ), "透传的题卡必须带 guide_hook（带我一步步解回流依据）"
+            assert not [
+                e for e in events if e.get("type") == "meta"
+            ], "meta/done 由 socratic 统一收尾（白名单过滤）"
             assert "出好了" in "".join(
                 e["data"].get("text", "") for e in events if e.get("type") == "token"
             )
@@ -192,9 +192,7 @@ class TestGateBlocksSessionCreation:
                 },
                 stream_text="读题。",
             )
-            events = await _run(
-                {"question": "解方程 $x^2-2x-3=0$"}, _ctx(db, llm, user, conv)
-            )
+            events = await _run({"question": "解方程 $x^2-2x-3=0$"}, _ctx(db, llm, user, conv))
             assert _cards(events, "socratic_start"), "带题消息照常进引导链路"
             ts = (
                 await db.execute(select(TutorSession).where(TutorSession.user_id == user.id))
@@ -220,7 +218,7 @@ class TestRouterGate:
 
         async with _db() as db:
             user = await _make_user(db)
-            conv = await _make_conv(db, user)
+            await _make_conv(db, user)
             router = IntentRouter()
             decision = await router.route(
                 "引导我解一道二次函数题",
@@ -234,7 +232,7 @@ class TestRouterGate:
 
         async with _db() as db:
             user = await _make_user(db)
-            conv = await _make_conv(db, user)
+            await _make_conv(db, user)
             router = IntentRouter()
             decision = await router.route(
                 "一步步引导我解这道题：已知 f(x)=x^2，求 f(2)",

@@ -493,8 +493,7 @@ async def learner_snapshot(
                 _text(
                     "SELECT mr.mastery, mr.practice_count, mr.correct_count, kp.code "
                     "FROM mastery_records mr JOIN knowledge_points kp ON kp.id = mr.kp_id "
-                    "WHERE mr.user_id = :uid"
-                    + (" AND kp.code = ANY(:codes)" if codes else "")
+                    "WHERE mr.user_id = :uid" + (" AND kp.code = ANY(:codes)" if codes else "")
                 ),
                 {"uid": uid, **({"codes": codes} if codes else {})},
             )
@@ -506,9 +505,7 @@ async def learner_snapshot(
         # 源 2：BKT 后验（数据达标自动生效；块式重建：correct 序 + wrong 序近似）
         if rows and bkt_svc.should_use_bkt(snap["answer_count"]):
             total_c = sum(int(r[2] or 0) for r in rows)
-            snap["bkt_p"] = bkt_svc.bkt_mastery_after_block(
-                0.4, total_c, snap["answer_count"]
-            )
+            snap["bkt_p"] = bkt_svc.bkt_mastery_after_block(0.4, total_c, snap["answer_count"])
 
     # 源 3：FSRS 可提取性（相关 kp 错题缓存列的最低 R——「学过但正在遗忘」）
     with contextlib_suppress():
@@ -561,7 +558,11 @@ async def learner_snapshot(
                     "AND payload->>'fragile' = 'true'"
                     + (" AND payload->>'kp_code' = ANY(:codes)" if codes else "")
                 ),
-                {"uid": uid, "cut": datetime.now(UTC) - timedelta(days=_LOOKBACK_DAYS), **({"codes": codes} if codes else {})},
+                {
+                    "uid": uid,
+                    "cut": datetime.now(UTC) - timedelta(days=_LOOKBACK_DAYS),
+                    **({"codes": codes} if codes else {}),
+                },
             )
         ).scalar()
         snap["fragile_hit"] = bool(int(frows or 0))

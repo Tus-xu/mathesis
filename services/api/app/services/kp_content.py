@@ -89,7 +89,14 @@ async def get_kp_teaching_content(
             "quote": content[:KB_QUOTE_LEN],
             "meta": {
                 k: meta.get(k)
-                for k in ("book_name", "volume", "section", "subsection", "source_kind", "source_chunk_id")
+                for k in (
+                    "book_name",
+                    "volume",
+                    "section",
+                    "subsection",
+                    "source_kind",
+                    "source_chunk_id",
+                )
                 if meta.get(k) is not None
             },
         }

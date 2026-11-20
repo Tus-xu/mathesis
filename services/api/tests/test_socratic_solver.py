@@ -422,7 +422,7 @@ class TestNewProblem:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
             llm = MockLLM(stream_by_scene={"socratic_solver": [GARBAGE] * 3})
-            events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
+            await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
             # V3：降级写回在后台 task（DB 终态断言）；调用序列断言不变
             # 1 + 2 次重试 = 3 次 solver 调用
@@ -566,7 +566,7 @@ class TestSolveContinuation:
                 [(SOL_PART1, "length")] * 4  # 首调 + 3 次续写全部截断
                 + [(GARBAGE, "stop")] * 2  # 两次解析反馈重试也不合契约
             )
-            events = await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
+            await _run({"question": QUESTION}, _ctx(db, llm, user, conv))
 
             # V3：降级与续写状态均由后台 task 写回（DB 终态断言；拆问话术在
             # 学生下一交互点由 degraded 路径兑现——本测试断言原因与过程日志）
@@ -725,7 +725,9 @@ class TestFollowup:
             assert ts.status == "active"
 
             # 学生一句自我解释 → wrapped：complete 卡（independent）
-            events2 = await _run({"question": "关键是先分解再令因式为零"}, _ctx(db, llm, user, conv))
+            events2 = await _run(
+                {"question": "关键是先分解再令因式为零"}, _ctx(db, llm, user, conv)
+            )
             complete = _cards(events2, "socratic_complete")
             assert complete[0]["outcome"] == "independent"
             assert "太棒了" in _tokens(events) or "太棒了" in _tokens(events2)

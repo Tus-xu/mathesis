@@ -46,14 +46,18 @@ def _cf(**kw):
 class TestDecisionTable:
     def test_r1_reading_with_figure_annotate(self):
         d = _cf(
-            phase="opening", stage="reading", move="mark",
+            phase="opening",
+            stage="reading",
+            move="mark",
             traits={"has_figure": True},
         )
         assert d.form == FORM_ANNOTATE and d.params.get("mode") == "figure" and "[R1]" in d.reason
 
     def test_r2_reading_wordy_triage(self):
         d = _cf(
-            phase="opening", stage="reading", move="mark",
+            phase="opening",
+            stage="reading",
+            move="mark",
             traits={"has_figure": False, "is_wordy": True},
         )
         assert d.form == FORM_TRIAGE and "[R2]" in d.reason
@@ -61,14 +65,21 @@ class TestDecisionTable:
 
     def test_r2_triage_t0_pre_sorted_demo(self):
         d = _cf(
-            phase="opening", stage="reading", move="mark", tier=0,
+            phase="opening",
+            stage="reading",
+            move="mark",
+            tier=0,
             traits={"is_wordy": True},
         )
-        assert d.form == FORM_TRIAGE and d.params.get("pre_sorted") == 1, "T0 预放示范卡（fading 首段）"
+        assert (
+            d.form == FORM_TRIAGE and d.params.get("pre_sorted") == 1
+        ), "T0 预放示范卡（fading 首段）"
 
     def test_r3_reading_short_tokens(self):
         d = _cf(
-            phase="opening", stage="reading", move="mark",
+            phase="opening",
+            stage="reading",
+            move="mark",
             traits={"has_figure": False, "is_wordy": False},
         )
         assert d.form == FORM_ANNOTATE and d.params.get("mode") == "tokens" and "[R3]" in d.reason
@@ -83,9 +94,14 @@ class TestDecisionTable:
 
     def test_r6_planning_t0_demonstrate_cloze(self):
         d = _cf(
-            phase="opening", stage="planning", move="demonstrate", tier=0,
+            phase="opening",
+            stage="planning",
+            move="demonstrate",
+            tier=0,
         )
-        assert d.form == FORM_CLOZE and "[R6]" in d.reason and d.params.get("mode") == "worked_example"
+        assert (
+            d.form == FORM_CLOZE and "[R6]" in d.reason and d.params.get("mode") == "worked_example"
+        )
 
     def test_r7_planning_sequence_distractor_by_tier(self):
         d1 = _cf(phase="opening", stage="planning", move="sequence", tier=1)
@@ -95,18 +111,29 @@ class TestDecisionTable:
 
     def test_r8_planning_commit_route(self):
         d = _cf(
-            phase="opening", stage="planning", move="commit", tier=1,
+            phase="opening",
+            stage="planning",
+            move="commit",
+            tier=1,
             traits={"multi_solution": True},
         )
         assert d.form == FORM_ROUTE and "[R8]" in d.reason and d.params["require_reason"]
         # tier=T0 不押注（首见题型先看懂）
-        d0 = _cf(phase="opening", stage="planning", move="commit", tier=0, traits={"multi_solution": True})
+        d0 = _cf(
+            phase="opening",
+            stage="planning",
+            move="commit",
+            tier=0,
+            traits={"multi_solution": True},
+        )
         assert d0.form != FORM_ROUTE
 
     def test_r9_guiding_algebra_assemble_palette(self):
         for tier, expect in ((0, 6), (1, 8), (2, 10)):
             d = _cf(move="elicit", tier=tier, traits={"is_algebraic": True})
-            assert d.form == FORM_ASSEMBLE and d.params["palette_size"] == expect, f"R9 T{tier} 面板={expect}"
+            assert (
+                d.form == FORM_ASSEMBLE and d.params["palette_size"] == expect
+            ), f"R9 T{tier} 面板={expect}"
         d3 = _cf(move="elicit", tier=3, traits={"is_algebraic": True})
         assert "[R9]" not in d3.reason, "R9：T3 不命中"
         assert d3.form != FORM_FREE_TEXT, "T3 卡壳不得撤架成自由文本（2026-10-28 修复）"
@@ -130,31 +157,45 @@ class TestDecisionTable:
     def test_r13_scaffold3_t3_free_text(self):
         # 熟手撤架需本步刚做对且非求助（2026-10-28 修复）
         d = _cf(
-            scaffold_pos=3, tier=3, traits={},
+            scaffold_pos=3,
+            tier=3,
+            traits={},
             last_perf={"verdict": "correct", "help_signal": False},
         )
         assert d.form == FORM_FREE_TEXT and "[R13]" in d.reason
         stuck = _cf(
-            scaffold_pos=3, tier=3, traits={},
+            scaffold_pos=3,
+            tier=3,
+            traits={},
             last_perf={"verdict": "partial", "help_signal": True},
         )
         assert stuck.form != FORM_FREE_TEXT
 
     def test_r15_wrong_stuck_errorhunt_theater(self):
         d = _cf(
-            move="elicit", traits={},
-            last_perf={"verdict": "wrong", "hypothesis_stuck": True, "misconception": "calculation"},
+            move="elicit",
+            traits={},
+            last_perf={
+                "verdict": "wrong",
+                "hypothesis_stuck": True,
+                "misconception": "calculation",
+            },
         )
-        assert d.form == FORM_ERRORHUNT and d.params["mode"] == "teacher_stuck" and "[R15]" in d.reason
+        assert (
+            d.form == FORM_ERRORHUNT and d.params["mode"] == "teacher_stuck" and "[R15]" in d.reason
+        )
         dc = _cf(
-            move="elicit", traits={},
+            move="elicit",
+            traits={},
             last_perf={"verdict": "wrong", "hypothesis_stuck": True, "misconception": "concept"},
         )
         assert dc.params["mode"] == "conflict", "非计算类 stuck → 反例 conflict 幕"
 
     def test_r16_wrong_formula_low_tier_cloze(self):
         d = _cf(
-            move="probe_cause", tier=1, traits={},
+            move="probe_cause",
+            tier=1,
+            traits={},
             last_perf={"verdict": "wrong", "misconception": "formula"},
         )
         assert d.form == FORM_CLOZE and "[R16]" in d.reason
@@ -166,28 +207,32 @@ class TestDecisionTable:
 
     def test_r18_correct_generative_then_selfex(self):
         d = _cf(
-            move="confirm", traits={},
+            move="confirm",
+            traits={},
             last_perf={"verdict": "correct", "form_used": "assemble"},
         )
         assert d.form == FORM_SELFEX and "[R18]" in d.reason, "答对必追问理由（防猜对即通过）"
 
     def test_r19_hint_twice_downgrade_form(self):
         d = _cf(
-            move="hint_ladder", traits={"is_algebraic": True},
+            move="hint_ladder",
+            traits={"is_algebraic": True},
             last_perf={"hint_count": 2},
         )
         assert d.form == FORM_ASSEMBLE and "[R19]" in d.reason, "改形式不供提示（gaming 防御）"
 
     def test_r20_antifatigue_rotation(self):
         d = _cf(
-            move="elicit", traits={},
+            move="elicit",
+            traits={},
             last_perf={"verdict": "partial", "form_used": "assemble", "consecutive_same_form": 2},
         )
         assert d.form != "assemble" and "[R20]" in d.reason
 
     def test_r20_choice_never_consecutive_and_never_in_opening(self):
         d = _cf(
-            move="elicit", traits={"is_algebraic": False},
+            move="elicit",
+            traits={"is_algebraic": False},
             last_perf={"verdict": "partial", "form_used": "choice", "consecutive_same_form": 1},
         )
         assert d.form != FORM_CHOICE, "choice 永不连续"
@@ -201,16 +246,25 @@ class TestDecisionTable:
         assert d.form == FORM_CLOZE and "[R21]" in d.reason, "V4 R21：构造链默认 cloze"
         assert d.form != FORM_CHOICE, "永不默认 choice"
         # T3 熟手撤架语义 KEEP，但需本步答对证据（2026-10-28 修复）
-        dt3 = _cf(move="elicit", tier=3, traits={}, last_perf={"verdict": "correct", "help_signal": False})
+        dt3 = _cf(
+            move="elicit", tier=3, traits={}, last_perf={"verdict": "correct", "help_signal": False}
+        )
         assert dt3.form == FORM_FREE_TEXT and "[R21]" in dt3.reason
-        dt3_stuck = _cf(move="probe_cause", tier=3, traits={"is_algebraic": True}, last_perf={"verdict": "wrong", "help_signal": True})
+        dt3_stuck = _cf(
+            move="probe_cause",
+            tier=3,
+            traits={"is_algebraic": True},
+            last_perf={"verdict": "wrong", "help_signal": True},
+        )
         assert dt3_stuck.form != FORM_FREE_TEXT
         # 判断时刻（is_sign_judgment）→ binary（R-二元必二元；R-judge 先于 R21 命中）
         dj = _cf(move="elicit", traits={"is_sign_judgment": True})
         assert dj.form == FORM_BINARY and "[R-judge]" in dj.reason
 
     def test_detour_forms_follow_tier(self):
-        d0 = _cf(phase="detour", stage="detour", move="check", tier=0, traits={"is_algebraic": True})
+        d0 = _cf(
+            phase="detour", stage="detour", move="check", tier=0, traits={"is_algebraic": True}
+        )
         assert d0.form in (FORM_CLOZE, FORM_ASSEMBLE)
         d2 = _cf(phase="detour", stage="detour", move="check", tier=2, traits={})
         assert d2.form == FORM_FREE_TEXT or d2.form in (FORM_CLOZE, FORM_ASSEMBLE)
@@ -224,15 +278,21 @@ class TestJudgesAnnotate:
         return {"mode": "tokens", "_targets": targets}
 
     def test_all_hit_correct(self):
-        v = ix_judge.judge("annotate", self._spec([[0, 2], [4, 6]]), {"selected_tokens": [[0, 2], [4, 6]]})
+        v = ix_judge.judge(
+            "annotate", self._spec([[0, 2], [4, 6]]), {"selected_tokens": [[0, 2], [4, 6]]}
+        )
         assert v["verdict"] == "correct" and v["uptake"] == "absorbed"
 
     def test_half_hit_partial(self):
-        v = ix_judge.judge("annotate", self._spec([[0, 2], [4, 6], [8, 9]]), {"selected_tokens": [[0, 2]]})
+        v = ix_judge.judge(
+            "annotate", self._spec([[0, 2], [4, 6], [8, 9]]), {"selected_tokens": [[0, 2]]}
+        )
         assert v["verdict"] == "partial" and v["form_detail"]["f1"] < 0.9
 
     def test_miss_wrong_reading(self):
-        v = ix_judge.judge("annotate", self._spec([[0, 2], [4, 6]]), {"selected_tokens": [[10, 12]]})
+        v = ix_judge.judge(
+            "annotate", self._spec([[0, 2], [4, 6]]), {"selected_tokens": [[10, 12]]}
+        )
         assert v["verdict"] == "wrong" and v["misconception"] == "reading"
 
     def test_figure_mode_region_recall(self):
@@ -258,16 +318,28 @@ class TestJudgesTriage:
     }
 
     def test_all_correct(self):
-        v = ix_judge.judge("triage", self.SPEC, {"assignment": {"c1": "已知", "c2": "已知", "c3": "要求", "d1": "无关"}})
+        v = ix_judge.judge(
+            "triage",
+            self.SPEC,
+            {"assignment": {"c1": "已知", "c2": "已知", "c3": "要求", "d1": "无关"}},
+        )
         assert v["verdict"] == "correct" and v["uptake"] == "absorbed"
 
     def test_goal_wrong_is_wrong(self):
-        v = ix_judge.judge("triage", self.SPEC, {"assignment": {"c1": "已知", "c2": "已知", "c3": "已知", "d1": "无关"}})
+        v = ix_judge.judge(
+            "triage",
+            self.SPEC,
+            {"assignment": {"c1": "已知", "c2": "已知", "c3": "已知", "d1": "无关"}},
+        )
         assert v["verdict"] == "wrong" and v["misconception"] == "reading"
         assert "goal_wrong" in v["form_detail"] and v["form_detail"]["goal_wrong"] == ["c3"]
 
     def test_distractor_into_known_partial(self):
-        v = ix_judge.judge("triage", self.SPEC, {"assignment": {"c1": "已知", "c2": "已知", "c3": "要求", "d1": "已知"}})
+        v = ix_judge.judge(
+            "triage",
+            self.SPEC,
+            {"assignment": {"c1": "已知", "c2": "已知", "c3": "要求", "d1": "已知"}},
+        )
         assert v["verdict"] == "partial" and v["form_detail"]["distractor_as_known"] == ["d1"]
 
 
@@ -339,7 +411,9 @@ class TestJudgesAssemble:
     }
 
     def test_exact_correct(self):
-        v = ix_judge.judge("assemble", self.SPEC, {"s1": {"latex": "2x = 10", "tokens": ["2", "x"]}})
+        v = ix_judge.judge(
+            "assemble", self.SPEC, {"s1": {"latex": "2x = 10", "tokens": ["2", "x"]}}
+        )
         assert v["verdict"] == "correct" and v["uptake"] == "absorbed"
 
     def test_value_divergence_partial(self):

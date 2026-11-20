@@ -153,9 +153,7 @@ async def resolve_codes_to_space(db, edges: list[tuple[str, str]]) -> list[tuple
                 break
     if not alias_hit:
         return edges
-    translated = [
-        (alias_hit.get(kp, kp), alias_hit.get(pre, pre)) for kp, pre in edges
-    ]
+    translated = [(alias_hit.get(kp, kp), alias_hit.get(pre, pre)) for kp, pre in edges]
     return translated
 
 

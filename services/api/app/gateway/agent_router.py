@@ -759,7 +759,8 @@ async def _build_chat_stream(
                     # V3（§6.2）：交互卡回传透传（tutor_action=interact 时）
                     **(
                         {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action == "interact" and body.context.tutor_interaction
+                        if body.context.tutor_action == "interact"
+                        and body.context.tutor_interaction
                         else {}
                     ),
                 },
@@ -828,7 +829,8 @@ async def _build_chat_stream(
                     # V3：交互回传透传（interact 动作；tutor_session_id 分支同样带上）
                     **(
                         {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action == "interact" and body.context.tutor_interaction
+                        if body.context.tutor_action == "interact"
+                        and body.context.tutor_interaction
                         else {}
                     ),
                 },

@@ -16,7 +16,6 @@ test_butler_ledger.py 的 DB 级测试模式；不执行 BackgroundTasks（无�
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-import pytest
 from fastapi import BackgroundTasks
 from sqlalchemy import select
 

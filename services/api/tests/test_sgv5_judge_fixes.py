@@ -150,7 +150,9 @@ class TestSignStatementParser:
         assert spec is not None
         assert spec["axis"]["points"] == [-3.0, -1.0, 1.0, 3.0]
         assert [s["sign"] for s in spec["_segments"]] == ["pos", "neg", "pos"]
-        assert ix_judge_v4.judge_numline(spec, {"segments": spec["_segments"]})["verdict"] == "correct"
+        assert (
+            ix_judge_v4.judge_numline(spec, {"segments": spec["_segments"]})["verdict"] == "correct"
+        )
 
     def test_conflicting_sign_statement_returns_none(self):
         step = {"assertion": "当 $x<1$ 时 $f'(x)>0$；当 $x>0$ 时 $f'(x)<0$", "reason": ""}
@@ -186,7 +188,5 @@ class TestNumlineDragMovedGate:
         assert v["verdict"] == "clarification"
 
     def test_moved_and_on_target_is_correct(self):
-        v = ix_judge_v4.judge_numline(
-            self.SPEC, {"drops": [{"id": "t1", "x": 1}], "moved": True}
-        )
+        v = ix_judge_v4.judge_numline(self.SPEC, {"drops": [{"id": "t1", "x": 1}], "moved": True})
         assert v["verdict"] == "correct"

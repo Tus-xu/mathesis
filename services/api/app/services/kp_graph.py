@@ -210,9 +210,7 @@ async def locate_gap(
 async def assert_code_alignment(db: AsyncSession) -> dict:
     """编码对齐校验（A15）：kp_prerequisites 全部 DISTINCT 码对 knowledge_points.code
     的 JOIN 覆盖率。种子脚本覆盖率 <100% 应 fail 阻断；返回 {total, missing, coverage}。"""
-    edge_rs = await db.execute(
-        select(KpPrerequisite.kp_code).distinct()
-    )
+    edge_rs = await db.execute(select(KpPrerequisite.kp_code).distinct())
     edge_codes = {r[0] for r in edge_rs.all()}
     edge_rs2 = await db.execute(select(KpPrerequisite.prereq_code).distinct())
     edge_codes |= {r[0] for r in edge_rs2.all()}

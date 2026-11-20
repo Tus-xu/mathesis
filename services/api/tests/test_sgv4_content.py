@@ -101,9 +101,9 @@ class TestKpContentRetrieval:
             side_effect=RuntimeError("kb down"),
         ):
             out = await kp_content.get_kp_teaching_content(None, kp_codes=None, query="q")
-        assert out["degraded"] is True and out["why"] == "kb_service_error", (
-            "fail-open：kb 异常显式降级，绝不抛给补课链"
-        )
+        assert (
+            out["degraded"] is True and out["why"] == "kb_service_error"
+        ), "fail-open：kb 异常显式降级，绝不抛给补课链"
 
 
 # ========== 2. grounded 物料生成与缓存 ==========
@@ -140,7 +140,12 @@ class TestGroundedMaterial:
                     return_value={
                         "chunks": [],
                         "citations": [
-                            {"doc_title": "必修一", "chunk_id": "ck-1", "kp_codes": [], "quote": "q"}
+                            {
+                                "doc_title": "必修一",
+                                "chunk_id": "ck-1",
+                                "kp_codes": [],
+                                "quote": "q",
+                            }
                         ],
                         "chunks_block": "[出处1]《必修一》 因式分解：…",
                         "degraded": False,
@@ -152,9 +157,9 @@ class TestGroundedMaterial:
                 material = await ex._detour_material(ts, self._detour(), ctx, use_cache=False)
             # grounded prompt 必须注入教材片段 +「仅基于给定内容」硬约束（场景调用审计）
             detour_calls = llm.scenes("socratic_detour")
-            assert detour_calls and "[出处1]" in detour_calls[0]["messages"][0]["content"], (
-                "grounded prompt 注入教材片段"
-            )
+            assert (
+                detour_calls and "[出处1]" in detour_calls[0]["messages"][0]["content"]
+            ), "grounded prompt 注入教材片段"
             assert "只能基于" in detour_calls[0]["messages"][0]["content"]
             assert material is not None
             assert material["source"] == "kb"
@@ -180,8 +185,11 @@ class TestGroundedMaterial:
                 "app.services.kp_content.get_kp_teaching_content",
                 AsyncMock(
                     return_value={
-                        "chunks": [], "citations": [], "chunks_block": "",
-                        "degraded": True, "why": "kb_no_hit",
+                        "chunks": [],
+                        "citations": [],
+                        "chunks_block": "",
+                        "degraded": True,
+                        "why": "kb_no_hit",
                     }
                 ),
             ):
@@ -243,12 +251,20 @@ class TestConceptCard:
 
         kb_hit = {
             "chunks": [],
-            "citations": [{"doc_title": "必修一", "chunk_id": "ck-1", "kp_codes": [], "quote": "q"}],
+            "citations": [
+                {"doc_title": "必修一", "chunk_id": "ck-1", "kp_codes": [], "quote": "q"}
+            ],
             "chunks_block": "[出处1]《必修一》…",
             "degraded": False,
             "why": None,
         }
-        kb_miss = {"chunks": [], "citations": [], "chunks_block": "", "degraded": True, "why": "kb_no_hit"}
+        kb_miss = {
+            "chunks": [],
+            "citations": [],
+            "chunks_block": "",
+            "degraded": True,
+            "why": "kb_no_hit",
+        }
         for kb in (kb_hit, kb_miss):
             async with _db() as db:
                 user = await _make_user(db)
@@ -267,7 +283,9 @@ class TestConceptCard:
                             cards.append(ev["data"])
                 assert cards and cards[0]["card_type"] == "socratic_concept_card"
                 if kb["degraded"]:
-                    assert cards[0]["citations"] == [] and cards[0]["degraded"]["why"] == "kb_no_hit"
+                    assert (
+                        cards[0]["citations"] == [] and cards[0]["degraded"]["why"] == "kb_no_hit"
+                    )
                 else:
                     assert cards[0]["citations"] and cards[0]["degraded"] is None
 

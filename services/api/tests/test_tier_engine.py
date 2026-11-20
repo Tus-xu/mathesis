@@ -20,9 +20,7 @@ from unittest.mock import AsyncMock, patch
 from sqlalchemy import select
 
 from app.models.learning_event import LearningEvent
-from app.models.tutor_session import TutorSession
 from app.skills.socratic_solver import policy
-from app.skills.socratic_solver.main import SocraticSolverExecutor
 from tests.test_socratic_solver import (
     MockLLM,
     _ctx,
@@ -33,7 +31,6 @@ from tests.test_socratic_solver import (
     _make_user,
     _run,
 )
-
 
 # ========== 1. tier_of 四源分层 ==========
 
@@ -50,9 +47,15 @@ class TestTierOf:
 
     def test_bkt_posterior_used_when_data_sufficient(self):
         # 答题量 ≥20 → BKT 后验优先于 mastery（§7.1 BKT 首次接线）
-        assert policy.tier_of({"mastery": 0.1, "bkt_p": 0.9, "answer_count": 20}) == policy.TIER_PROFICIENT
+        assert (
+            policy.tier_of({"mastery": 0.1, "bkt_p": 0.9, "answer_count": 20})
+            == policy.TIER_PROFICIENT
+        )
         # 数据不足 → 仍用 mastery
-        assert policy.tier_of({"mastery": 0.9, "bkt_p": 0.1, "answer_count": 5}) == policy.TIER_PROFICIENT
+        assert (
+            policy.tier_of({"mastery": 0.9, "bkt_p": 0.1, "answer_count": 5})
+            == policy.TIER_PROFICIENT
+        )
 
     def test_fsrs_forgetting_penalty(self):
         t = policy.tier_of({"mastery": 0.75})
@@ -103,19 +106,31 @@ class TestTransitionAndBandShift:
 
     def test_band_shift_up_requires_streak_absorbed_hintfree_generative(self):
         plan = self._plan()
-        assert policy.band_shift(plan, verdict="correct", uptake="absorbed", hint_used=False, form="assemble") is None
-        up = policy.band_shift(plan, verdict="correct", uptake="absorbed", hint_used=False, form="assemble")
+        assert (
+            policy.band_shift(
+                plan, verdict="correct", uptake="absorbed", hint_used=False, form="assemble"
+            )
+            is None
+        )
+        up = policy.band_shift(
+            plan, verdict="correct", uptake="absorbed", hint_used=False, form="assemble"
+        )
         assert up == "up", "连续 2 次 correct∧absorbed∧零提示∧生成式 → up"
 
     def test_band_shift_up_blocked_by_hint_or_choice(self):
         plan = self._plan()
         assert (
-            policy.band_shift(plan, verdict="correct", uptake="absorbed", hint_used=False, form="choice") is None
+            policy.band_shift(
+                plan, verdict="correct", uptake="absorbed", hint_used=False, form="choice"
+            )
+            is None
             or True
         )
         plan2 = self._plan()
         for _ in range(2):
-            policy.band_shift(plan2, verdict="correct", uptake="absorbed", hint_used=True, form="assemble")
+            policy.band_shift(
+                plan2, verdict="correct", uptake="absorbed", hint_used=True, form="assemble"
+            )
         assert plan2["tier_state"]["streak"]["hint_free"] is False
 
     def test_band_shift_down_on_wrong_count(self):
@@ -123,23 +138,33 @@ class TestTransitionAndBandShift:
         st = policy.step_state(plan, 1)
         st["wrong_count"] = 2
         assert (
-            policy.band_shift(plan, verdict="wrong", uptake=None, hint_used=True, form=None, step_no=1)
+            policy.band_shift(
+                plan, verdict="wrong", uptake=None, hint_used=True, form=None, step_no=1
+            )
             == "down"
         )
 
     def test_guess_flag_on_fast_choice(self):
         plan = self._plan()
         policy.band_shift(
-            plan, verdict="correct", uptake="absorbed", hint_used=False,
-            elapsed_ms=900, form="choice",
+            plan,
+            verdict="correct",
+            uptake="absorbed",
+            hint_used=False,
+            elapsed_ms=900,
+            form="choice",
         )
         assert plan["tier_state"].get("guess_flag") is True, "choice 秒答 → guess_flag（不升反记）"
 
     def test_gaming_flag_after_3_hint_no_uptake(self):
         plan = self._plan()
         for _ in range(3):
-            policy.band_shift(plan, verdict="partial", uptake="not_absorbed", hint_used=True, form=None)
-        assert plan["tier_state"].get("gaming_flag") is True, "hint 连续 ≥3 未吸收 → gaming（R19 数据源）"
+            policy.band_shift(
+                plan, verdict="partial", uptake="not_absorbed", hint_used=True, form=None
+            )
+        assert (
+            plan["tier_state"].get("gaming_flag") is True
+        ), "hint 连续 ≥3 未吸收 → gaming（R19 数据源）"
 
 
 # ========== 4. W5 三重断言（端到端，DB） ==========
@@ -173,7 +198,9 @@ class TestTierShiftEndToEnd:
                 {"verdict": "correct", "misconception": None, "uptake": "absorbed"},
                 ensure_ascii=False,
             )
-            llm = MockLLM(chat_by_scene={"socratic_judge": [judge_correct] * 2}, stream_text="好的。")
+            llm = MockLLM(
+                chat_by_scene={"socratic_judge": [judge_correct] * 2}, stream_text="好的。"
+            )
             ctx = _ctx(db, llm, user, conv)
             with patch(
                 "app.skills.socratic_solver.mathcheck.judge_fastpath",
@@ -182,20 +209,26 @@ class TestTierShiftEndToEnd:
                 ev1 = await _run({"question": "分解为 (x-3)(x+1)=0"}, ctx)
                 ev2 = await _run({"question": "x=3"}, ctx)
             all_cards = [e for e in ev1 + ev2 if e.get("type") == "card"]
-            shift_cards = [c["data"] for c in all_cards if c["data"].get("card_type") == "socratic_tier_shift"]
+            shift_cards = [
+                c["data"] for c in all_cards if c["data"].get("card_type") == "socratic_tier_shift"
+            ]
             assert shift_cards, "W5：连对 2 步必须下发换挡宣告卡"
             assert shift_cards[0]["direction"] == "up"
             await db.refresh(ts)
             history = (ts.plan or {}).get("tier_state", {}).get("history") or []
             assert history and history[-1]["tier"] == 2, "tier_state.history 必须记录 1→2"
             le = (
-                await db.execute(
-                    select(LearningEvent).where(
-                        LearningEvent.user_id == user.id,
-                        LearningEvent.event_type == "socratic_tier_shift",
+                (
+                    await db.execute(
+                        select(LearningEvent).where(
+                            LearningEvent.user_id == user.id,
+                            LearningEvent.event_type == "socratic_tier_shift",
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert le, "W5：LearningEvent(socratic_tier_shift) 必须存在（三重断言之一）"
             # 一一对应：tier_state.history 长度 == shift 卡数 == 事件数
             assert len(history) == len(shift_cards)
@@ -218,8 +251,11 @@ class TestLearnerSnapshot:
             # 25 次作答 22 对 → answer_count 达 BKT 门槛，bkt_p 生效（首个真实调用方）
             db.add(
                 MasteryRecord(
-                    user_id=user.id, kp_id=kp.id, mastery=0.5,
-                    practice_count=25, correct_count=22,
+                    user_id=user.id,
+                    kp_id=kp.id,
+                    mastery=0.5,
+                    practice_count=25,
+                    correct_count=22,
                 )
             )
             await db.flush()
@@ -278,9 +314,10 @@ class TestEnsureStateV3Keys:
         # 答对排除后 → transfer 快检一次
         policy.resolve_hypotheses(plan, 1)
         assert policy.play_next(plan, 1)["phase"] == policy.PLAY_TRANSFER
-        assert policy.play_next(plan, 1) is None or policy.play_next(plan, 1)["phase"] != policy.PLAY_TRANSFER, (
-            "transfer 只快检一次（transfer_done 守卫）"
-        )
+        assert (
+            policy.play_next(plan, 1) is None
+            or policy.play_next(plan, 1)["phase"] != policy.PLAY_TRANSFER
+        ), "transfer 只快检一次（transfer_done 守卫）"
 
     def test_reading_advance_rules(self):
         plan = policy.ensure_state({})

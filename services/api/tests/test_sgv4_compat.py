@@ -156,7 +156,10 @@ class TestZeroCardRounds:
                 "_correct_index": 0,
             }
             plan.setdefault("interactions", {})["ix_s1"] = {
-                "form": "selfex", "move": "self_explain", "step": 1, "spec": selfex_spec,
+                "form": "selfex",
+                "move": "self_explain",
+                "step": 1,
+                "spec": selfex_spec,
             }
             llm = MockLLM(stream_text="继续想想。")
             events = await _run(
@@ -164,15 +167,17 @@ class TestZeroCardRounds:
                     "question": "[作答]",
                     "tutor_action": "interact",
                     "tutor_interaction": {
-                        "interaction_id": "ix_s1", "form": "selfex", "payload": {"chosen": 1},
+                        "interaction_id": "ix_s1",
+                        "form": "selfex",
+                        "payload": {"chosen": 1},
                     },
                 },
                 _ctx(db, llm, user, conv),
             )
             cards = [ev["data"] for ev in events if ev.get("type") == "card"]
-            assert any(c.get("card_type") == "socratic_interaction" for c in cards), (
-                "Z1：误解辨析以结构化卡收尾（非裸文本）"
-            )
+            assert any(
+                c.get("card_type") == "socratic_interaction" for c in cards
+            ), "Z1：误解辨析以结构化卡收尾（非裸文本）"
             assert any(
                 "误解" in str(c.get("prompt_lead") or "") or c.get("form")
                 for c in cards
@@ -209,9 +214,7 @@ class TestZeroCardRounds:
                 },
                 stream_text="",
             )
-            events = await _run(
-                {"question": "今天中午吃什么好"}, _ctx(db, llm, user, conv)
-            )
+            events = await _run({"question": "今天中午吃什么好"}, _ctx(db, llm, user, conv))
             nudge = _cards(events, "socratic_nudge")
             assert nudge, "Z3：跑题拉回后必带可点选卡"
 
@@ -259,21 +262,22 @@ class TestZeroCardRounds:
             plan = _base_plan()
             plan["steps"][0]["exit_offer"] = True
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
-            llm = MockLLM(stream_text="这一步我直接讲：……", chat_by_scene={
-                "socratic_kc_tag": [json.dumps({"question_kp": "k", "steps": []})],
-                "socratic_figure_plan": ["[]"],
-            })
-            events = await _run(
-                {"question": "好"}, _ctx(db, llm, user, conv)
+            llm = MockLLM(
+                stream_text="这一步我直接讲：……",
+                chat_by_scene={
+                    "socratic_kc_tag": [json.dumps({"question_kp": "k", "steps": []})],
+                    "socratic_figure_plan": ["[]"],
+                },
             )
+            events = await _run({"question": "好"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
             assert ts.plan["steps"][0]["was_revealed"] is True
             assert ts.current_step == 2, "揭示视同该步完成 → 推进"
             ix_cards = _cards(events, "socratic_interaction")
             choice_cards = _cards(events, "socratic_step_choice")
-            assert ix_cards or choice_cards, (
-                "Z6：揭示续接后的下一步首答是判定回合——必发入场交互卡（A1/A15）"
-            )
+            assert (
+                ix_cards or choice_cards
+            ), "Z6：揭示续接后的下一步首答是判定回合——必发入场交互卡（A1/A15）"
 
     async def test_help_action_triggers_route_not_text(self):
         """A14：tutor_action=help → 强信号等价（help_count+1 → bypass/detour 决策可回放）"""
@@ -283,9 +287,7 @@ class TestZeroCardRounds:
             plan = _base_plan()
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM(stream_text="我们先看一个例子。")
-            events = await _run(
-                {"question": "", "tutor_action": "help"}, _ctx(db, llm, user, conv)
-            )
+            events = await _run({"question": "", "tutor_action": "help"}, _ctx(db, llm, user, conv))
             await db.refresh(ts)
             st = policy.step_state(ts.plan, 1)
             assert int(st.get("help_count") or 0) >= 1, "help 动作计入步内求助计数（G6 数据源）"
@@ -360,9 +362,9 @@ class TestV3Compat:
         routing.record_stall(plan, 1, "partial", form="cloze")
         node = routing.step_node(plan, 1)
         assert node["stall_count"] == 1
-        assert int(policy.step_state(plan, 1).get("wrong_count") or 0) == 0, (
-            "partial 不计 wrong_count（两计数器口径分离）"
-        )
+        assert (
+            int(policy.step_state(plan, 1).get("wrong_count") or 0) == 0
+        ), "partial 不计 wrong_count（两计数器口径分离）"
 
 
 # ========== 5. RC1 kp_code 归一（双向 contains + 轻量归一 + KC 候选表） ==========
@@ -404,7 +406,11 @@ class TestKpCodeResolution:
 
             async def _name_of(code: str) -> str:
                 return str(
-                    (await db.execute(select(KnowledgePoint.name).where(KnowledgePoint.code == code))).scalar_one()
+                    (
+                        await db.execute(
+                            select(KnowledgePoint.name).where(KnowledgePoint.code == code)
+                        )
+                    ).scalar_one()
                     or ""
                 )
 
@@ -415,10 +421,7 @@ class TestKpCodeResolution:
                 "瞬时变化率" in await _name_of(got2) or got2 == "DR-01"
             ), "自由名命中语义最近条目（原名子串或同义归一到导数概念）"
             # 反向 contains：LLM 命名更细长、含完整 DB 名
-            assert (
-                await _resolve_kp_code(db, None, "这步用的是导数的运算法则与复合求导")
-                == "DR-02"
-            )
+            assert await _resolve_kp_code(db, None, "这步用的是导数的运算法则与复合求导") == "DR-02"
 
     async def test_resolve_kp_code_unknown_name_returns_none(self):
         """RC1：彻底未命中 → None（调用方跳过落库），且有 warning 日志可观测"""
@@ -436,8 +439,13 @@ class TestKpCodeResolution:
             await _ensure_kp(db, "DR-01", "导数的概念与运算")
             await _ensure_kp(db, "DR-02", "导数的运算法则与复合求导")
             ts = await _make_tutor_session(
-                db, user, conv,
-                plan={**_plan(), "steps": [{"assertion": "$x^2-2x-3=0$ 可分解", "reason": "十字相乘法"}]},
+                db,
+                user,
+                conv,
+                plan={
+                    **_plan(),
+                    "steps": [{"assertion": "$x^2-2x-3=0$ 可分解", "reason": "十字相乘法"}],
+                },
                 current_step=1,
             )
             kc_payload = json.dumps(
@@ -452,9 +460,9 @@ class TestKpCodeResolution:
             kc_calls = llm.scenes("socratic_kc_tag")
             assert kc_calls, "KC 标注调用发生"
             user_content = kc_calls[0]["messages"][1]["content"]
-            assert "DR-01" in user_content and "导数的概念与运算" in user_content, (
-                "候选表（名称 编码）注入 user prompt——LLM 从候选选而非自由命名"
-            )
+            assert (
+                "DR-01" in user_content and "导数的概念与运算" in user_content
+            ), "候选表（名称 编码）注入 user prompt——LLM 从候选选而非自由命名"
 
     async def test_plan_steps_get_kp_code_after_kc_tag(self):
         """RC1 集成断言（与 main.py KC 合并写回点同构）：KC 自由名 → _resolve_kp →
@@ -473,7 +481,10 @@ class TestKpCodeResolution:
             kc_payload = json.dumps(
                 {
                     "question_kp": "导数的运算法则",
-                    "steps": [{"step": 1, "kp": "导数的乘法法则"}, {"step": 2, "kp": "导数的综合应用"}],
+                    "steps": [
+                        {"step": 1, "kp": "导数的乘法法则"},
+                        {"step": 2, "kp": "导数的综合应用"},
+                    ],
                 },
                 ensure_ascii=False,
             )
@@ -490,9 +501,9 @@ class TestKpCodeResolution:
                     if resolved:
                         plan["steps"][idx - 1]["kp_code"] = resolved
             ts.plan = plan
-            assert plan["steps"][0].get("kp_code") == "DR-02", (
-                "LLM 自由名「导数的乘法法则」→ plan.steps[0].kp_code=DR-02（RC1 集成断言）"
-            )
+            assert (
+                plan["steps"][0].get("kp_code") == "DR-02"
+            ), "LLM 自由名「导数的乘法法则」→ plan.steps[0].kp_code=DR-02（RC1 集成断言）"
             assert plan["steps"][1].get("kp_code") == "DR-03", "精确名直落 DR-03"
 
 
@@ -514,15 +525,18 @@ class TestFallbackCardCoverage:
                 chat_by_scene={"socratic_judge": [_judge_json("wrong", "concept", "方向错了")]},
                 stream_text="这步对你来说缺了点基础。",
             )
-            events = await _run(
-                {"question": "", "tutor_action": "help"}, _ctx(db, llm, user, conv)
-            )
+            events = await _run({"question": "", "tutor_action": "help"}, _ctx(db, llm, user, conv))
             clickable = [
                 c
                 for c in (ev.get("data") for ev in events if ev.get("type") == "card")
                 if isinstance(c, dict)
                 and c.get("card_type")
-                in {"socratic_interaction", "socratic_nudge", "socratic_confirm", "socratic_exit_offer"}
+                in {
+                    "socratic_interaction",
+                    "socratic_nudge",
+                    "socratic_confirm",
+                    "socratic_exit_offer",
+                }
             ]
             assert clickable, "RC2：help 降级回合必以可点选卡收尾（A14/A1）"
 
@@ -533,11 +547,24 @@ class TestFallbackCardCoverage:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
             plan = _base_plan()
-            plan["form_features_disabled"] = ["cloze", "binary", "numline", "assemble",
-                                              "selfex", "annotate", "errorhunt", "sequence",
-                                              "expr_input", "choice", "free_text", "triage",
-                                              "restate_check", "route_commit", "figure_probe",
-                                              "figure_slider"]
+            plan["form_features_disabled"] = [
+                "cloze",
+                "binary",
+                "numline",
+                "assemble",
+                "selfex",
+                "annotate",
+                "errorhunt",
+                "sequence",
+                "expr_input",
+                "choice",
+                "free_text",
+                "triage",
+                "restate_check",
+                "route_commit",
+                "figure_probe",
+                "figure_slider",
+            ]
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM(stream_text="")
             ctx = _ctx(db, llm, user, conv)
@@ -554,8 +581,18 @@ class TestFallbackCardCoverage:
             conv = await _make_conv(db, user)
             plan = _base_plan()
             plan["form_features_disabled"] = [
-                "cloze", "binary", "numline", "annotate", "expr_input", "figure_probe",
-                "figure_slider", "sequence", "selfex", "errorhunt", "choice", "free_text",
+                "cloze",
+                "binary",
+                "numline",
+                "annotate",
+                "expr_input",
+                "figure_probe",
+                "figure_slider",
+                "sequence",
+                "selfex",
+                "errorhunt",
+                "choice",
+                "free_text",
             ]
             ts = await _make_tutor_session(db, user, conv, plan=plan, current_step=1)
             llm = MockLLM(stream_text="")

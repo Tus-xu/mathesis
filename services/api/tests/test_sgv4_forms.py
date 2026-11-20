@@ -55,9 +55,9 @@ class TestJudgeBinary:
 
     def test_wrong_maps_to_misconception(self):
         v = ix_judge.judge("binary", self.SPEC, {"choice": "pos"})
-        assert v["verdict"] == "wrong" and v["misconception"] == "sign_flip", (
-            "hinge 干扰项：答错即定位该误解"
-        )
+        assert (
+            v["verdict"] == "wrong" and v["misconception"] == "sign_flip"
+        ), "hinge 干扰项：答错即定位该误解"
 
     def test_unknown_choice_wrong_concept(self):
         spec = {**self.SPEC, "options": [*self.SPEC["options"], {"id": "zero", "label": "为零"}]}
@@ -100,7 +100,12 @@ class TestJudgeNumline:
         v = ix_judge.judge(
             "numline",
             self.SIGN_SPEC,
-            {"segments": [{"from": -4, "to": -1, "sign": "pos"}, {"from": -1, "to": 4, "sign": "neg"}]},
+            {
+                "segments": [
+                    {"from": -4, "to": -1, "sign": "pos"},
+                    {"from": -1, "to": 4, "sign": "neg"},
+                ]
+            },
         )
         assert v["verdict"] == "wrong" and v["misconception"] == "concept", "全错段挂概念误解"
 
@@ -156,9 +161,9 @@ class TestFigureForms:
     def test_slider_hit_with_trials(self):
         v = ix_judge.judge("figure_slider", self.SLIDER_SPEC, {"values": {"a": 1.2}, "trials": 4})
         _assert_nine_fields(v)
-        assert v["verdict"] == "correct" and v["form_detail"]["trials"] == 4, (
-            "试探次数入数据飞轮（R5）"
-        )
+        assert (
+            v["verdict"] == "correct" and v["form_detail"]["trials"] == 4
+        ), "试探次数入数据飞轮（R5）"
 
     def test_slider_miss(self):
         v = ix_judge.judge("figure_slider", self.SLIDER_SPEC, {"values": {"a": 2.0}, "trials": 1})
@@ -169,7 +174,11 @@ class TestFigureForms:
 
 
 class TestJudgeExprInput:
-    SPEC = {"prompt": "写出这一步的式子", "keypad": ["x", "^2", "("], "_answers": {"expr": "(x-4)(x+4)"}}
+    SPEC = {
+        "prompt": "写出这一步的式子",
+        "keypad": ["x", "^2", "("],
+        "_answers": {"expr": "(x-4)(x+4)"},
+    }
 
     def test_normalized_equal_correct(self):
         v = ix_judge.judge("expr_input", self.SPEC, {"latex": "$(x-4)(x+4)$"})
@@ -178,9 +187,9 @@ class TestJudgeExprInput:
 
     def test_not_equal_needs_symbolic(self):
         v = ix_judge.judge("expr_input", self.SPEC, {"latex": "(x-2)(x+8)"})
-        assert v["verdict"] == "wrong" and v["form_detail"]["needs_symbolic"] is True, (
-            "归一化不等 → needs_symbolic（main 层 sympy 等价升级）"
-        )
+        assert (
+            v["verdict"] == "wrong" and v["form_detail"]["needs_symbolic"] is True
+        ), "归一化不等 → needs_symbolic（main 层 sympy 等价升级）"
 
     def test_empty_clarification(self):
         v = ix_judge.judge("expr_input", self.SPEC, {"latex": ""})
@@ -201,7 +210,9 @@ class TestMergedRegistry:
             assert merged[form] is fn, "合并注册表与 JUDGES_V4 同源"
 
     def test_v3_forms_still_judged(self):
-        v = ix_judge.judge("cloze", {"blanks": [{"id": "b1"}], "_answers": {"b1": ">"}}, {"blanks": {"b1": ">"}})
+        v = ix_judge.judge(
+            "cloze", {"blanks": [{"id": "b1"}], "_answers": {"b1": ">"}}, {"blanks": {"b1": ">"}}
+        )
         assert v["verdict"] == "correct", "v3 判定器零回退"
 
 
@@ -225,9 +236,9 @@ class TestSpecBuilders:
 
     def test_build_binary_leak_blocked(self):
         plan = {"final_answer": "当 x<-1 时 f'(x) 恒为负", "steps": []}
-        assert ix_materials.build_binary_spec(self.STEP_SIGN, plan=plan, current_step=1) is None, (
-            "泄题红线：断言出现在 plan.final_answer → 弃料"
-        )
+        assert (
+            ix_materials.build_binary_spec(self.STEP_SIGN, plan=plan, current_step=1) is None
+        ), "泄题红线：断言出现在 plan.final_answer → 弃料"
 
     def test_build_numline_sign(self):
         spec = ix_materials.build_numline_spec(self.STEP_SIGN, mode="sign", plan=None)
@@ -239,22 +250,25 @@ class TestSpecBuilders:
         assert spec is not None and spec["mode"] == "drag" and spec["targets"]
 
     def test_build_expr_input_keypad_trimmed(self):
-        spec = ix_materials.build_expr_input_spec(
-            {"assertion": "于是得到 $(x-4)(x+4)$"}, plan=None
-        )
+        spec = ix_materials.build_expr_input_spec({"assertion": "于是得到 $(x-4)(x+4)$"}, plan=None)
         assert spec is not None
         assert spec["_answers"]["expr"]
         assert spec["keypad"] and len(spec["keypad"]) <= 14, "keypad 按题裁剪（R1 强制）"
 
     def test_build_expr_input_no_expr_none(self):
-        assert ix_materials.build_expr_input_spec({"assertion": "纯文字没有式子"}, plan=None) is None
+        assert (
+            ix_materials.build_expr_input_spec({"assertion": "纯文字没有式子"}, plan=None) is None
+        )
 
     def test_build_figure_probe_needs_figure(self):
-        assert ix_materials.build_figure_probe_spec(self.STEP_SIGN, None, plan=None) is None, (
-            "无图题自动不命中（DESIGN §12.4）"
-        )
-        fig = {"type": "function", "params": {"x_range": [-2, 2], "y_range": [-2, 2]},
-               "points": [{"id": "p1", "x": 0, "y": -2}]}
+        assert (
+            ix_materials.build_figure_probe_spec(self.STEP_SIGN, None, plan=None) is None
+        ), "无图题自动不命中（DESIGN §12.4）"
+        fig = {
+            "type": "function",
+            "params": {"x_range": [-2, 2], "y_range": [-2, 2]},
+            "points": [{"id": "p1", "x": 0, "y": -2}],
+        }
         spec = ix_materials.build_figure_probe_spec(self.STEP_SIGN, fig, plan=None)
         assert spec is not None and spec["_targets"][0]["id"] == "p1"
 
@@ -284,8 +298,12 @@ class TestSpecBuilders:
 
         spec = asyncio.run(
             ix_materials.build_probe_spec(
-                chat_fn, gap_kp_name="完全平方公式", misconception="formula",
-                mastery_desc="30%", plan={"steps": [], "final_answer": "x=3"}, current_step=1,
+                chat_fn,
+                gap_kp_name="完全平方公式",
+                misconception="formula",
+                mastery_desc="30%",
+                plan={"steps": [], "final_answer": "x=3"},
+                current_step=1,
             )
         )
         assert spec is not None and spec["_correct"]
@@ -299,8 +317,12 @@ class TestSpecBuilders:
 
         spec = asyncio.run(
             ix_materials.build_probe_spec(
-                chat_fn, gap_kp_name="k", misconception=None, mastery_desc="低",
-                plan={"steps": []}, current_step=1,
+                chat_fn,
+                gap_kp_name="k",
+                misconception=None,
+                mastery_desc="低",
+                plan={"steps": []},
+                current_step=1,
             )
         )
         assert spec is None, "生成失败 fail-open（跳过 probe 直接 teach）"
@@ -314,9 +336,9 @@ class TestSpecBuilders:
         }
         data = ix_materials.build_replay_data(plan, None)
         assert data is not None
-        assert data["fragile_points"] == [{"step_no": 1, "kp_name": "导数符号"}], (
-            "回放卡「脆弱点」行（§5.6 可见性）"
-            )
+        assert data["fragile_points"] == [
+            {"step_no": 1, "kp_name": "导数符号"}
+        ], "回放卡「脆弱点」行（§5.6 可见性）"
 
 
 # ========== 7. LEGAL_FORMS / R17 例外 / R21 决策 ==========
@@ -339,7 +361,9 @@ class TestLegalFormsAndRules:
     def test_r17_wrong_allows_binary(self):
         """A12：wrong 后允许 binary（R17 例外）——choice 仍禁"""
         d = interactions.choose_form(
-            phase="guiding", move="probe_cause", tier=1,
+            phase="guiding",
+            move="probe_cause",
+            tier=1,
             traits={"is_sign_judgment": True},
             last_perf={"verdict": "wrong"},
         )
@@ -347,23 +371,31 @@ class TestLegalFormsAndRules:
 
     def test_r17_wrong_still_bans_choice(self):
         d = interactions.choose_form(
-            phase="guiding", move="probe_cause", tier=1, traits={},
+            phase="guiding",
+            move="probe_cause",
+            tier=1,
+            traits={},
             last_perf={"verdict": "wrong"},
         )
         assert d.form != interactions.FORM_CHOICE
 
     def test_r21_never_defaults_choice_or_free_text_t1(self):
         d = interactions.choose_form(phase="guiding", move="elicit", tier=1, traits={})
-        assert d.form not in (interactions.FORM_CHOICE, interactions.FORM_FREE_TEXT), (
-            "V4 R21：free_text 不再是默认形式"
-        )
+        assert d.form not in (
+            interactions.FORM_CHOICE,
+            interactions.FORM_FREE_TEXT,
+        ), "V4 R21：free_text 不再是默认形式"
 
     def test_free_text_only_expert_withdraw_contexts(self):
         """§3.3：free_text 仅熟手撤架语境（R13/R14/R21-T3）可下发；
         2026-10-28 修复：熟手撤架必须有「本步刚做对且非求助」证据。"""
         expert_perf = {"verdict": "correct", "help_signal": False}
         d13 = interactions.choose_form(
-            phase="guiding", move="elicit", tier=3, traits={}, scaffold_pos=3,
+            phase="guiding",
+            move="elicit",
+            tier=3,
+            traits={},
+            scaffold_pos=3,
             last_perf=expert_perf,
         )
         assert d13.form == interactions.FORM_FREE_TEXT and "[R13]" in d13.reason
@@ -372,12 +404,18 @@ class TestLegalFormsAndRules:
         )
         assert d21.form == interactions.FORM_FREE_TEXT, "T3 撤架（expertise reversal KEEP）"
         stuck = interactions.choose_form(
-            phase="guiding", move="probe_cause", tier=3, traits={"is_algebraic": True},
-            scaffold_pos=3, last_perf={"verdict": "wrong", "help_signal": True},
+            phase="guiding",
+            move="probe_cause",
+            tier=3,
+            traits={"is_algebraic": True},
+            scaffold_pos=3,
+            last_perf={"verdict": "wrong", "help_signal": True},
         )
         assert stuck.form != interactions.FORM_FREE_TEXT, "卡壳学生不得被撤架成自由文本"
 
 
-@pytest.mark.parametrize("form", ["binary", "numline", "figure_probe", "figure_slider", "expr_input"])
+@pytest.mark.parametrize(
+    "form", ["binary", "numline", "figure_probe", "figure_slider", "expr_input"]
+)
 def test_v4_judge_registered(form):
     assert form in JUDGES_V4

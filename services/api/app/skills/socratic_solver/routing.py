@@ -202,7 +202,9 @@ def bkt_turn(
     fragile = False
     if correct and not skipped:
         base_ms = FORM_BASE_MS.get(str(form or ""), 30_000)
-        fragile = (spent_ms > FRAGILE_MS_FACTOR * base_ms) or (int(edit_count or 0) >= FRAGILE_EDIT_COUNT)
+        fragile = (spent_ms > FRAGILE_MS_FACTOR * base_ms) or (
+            int(edit_count or 0) >= FRAGILE_EDIT_COUNT
+        )
         if fragile:
             node["fragile"] = True
     node["p_known"] = p_new
@@ -221,7 +223,9 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
 
     # T0 interact 防伪失败：文本判答兜底（main 层 KEEP），遥测补记 reason_code
     if v == "anti_fake":
-        return RoutingDirective("retry", form="free_text", ladder=ladder, reason_code="fallback_anti_fake")
+        return RoutingDirective(
+            "retry", form="free_text", ladder=ladder, reason_code="fallback_anti_fake"
+        )
     # T0b bypass 出口优先于一切诊断/补课（G6 语义：求助 ≥2 次时出口先于再次诊断）
     if inputs.bypass_detected and not inputs.exit_offer and not inputs.was_revealed:
         return RoutingDirective("exit_offer", ladder=ladder, reason_code="rt_bypass_exit")
@@ -230,14 +234,18 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
         return RoutingDirective("advance", ladder=ladder, reason_code="rt_mastered_exit")
     # T2 correct ∧ fragile → 正常推进 + 脆弱标记回流，tier 不升档
     if v == "correct" and inputs.fragile:
-        return RoutingDirective("advance", form="selfex", ladder=ladder, reason_code="rt_fragile_pass")
+        return RoutingDirective(
+            "advance", form="selfex", ladder=ladder, reason_code="rt_fragile_pass"
+        )
     # T3 correct（普通）→ selfex 快检后推进
     if v == "correct":
         return RoutingDirective("advance", form="selfex", ladder=ladder, reason_code="rt_confirm")
     # T3b selfex/误解映射答错（no_penalty）→ 结构化误解辨析卡（Z1）
     if v == "misconception_recheck":
         return RoutingDirective(
-            "guide", form=_pick(inputs.traits, "select", "binary"), ladder=ladder,
+            "guide",
+            form=_pick(inputs.traits, "select", "binary"),
+            ladder=ladder,
             reason_code="rt_misconception_recheck",
         )
     # T3c clarification（guiding）→ nudge 卡收尾（Z2）
@@ -254,10 +262,14 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
     if v in ("wrong", "partial") and inputs.help_signal:
         if int(inputs.help_count or 0) >= 2 and inputs.detour_available:
             return RoutingDirective(
-                "teach", ladder=ladder, reason_code="rt_help_detour",
+                "teach",
+                ladder=ladder,
+                reason_code="rt_help_detour",
             )
         return RoutingDirective(
-            "probe", form=_pick(inputs.traits, "judge", "binary"), ladder=ladder,
+            "probe",
+            form=_pick(inputs.traits, "judge", "binary"),
+            ladder=ladder,
             reason_code="rt_help_detour",
         )
 
@@ -268,35 +280,51 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
             if slip:
                 # 同形式重试 + L1 高亮线索（不改形式）
                 return RoutingDirective(
-                    "guide", form=inputs.form or None, ladder=ladder, hint_level=1,
+                    "guide",
+                    form=inputs.form or None,
+                    ladder=ladder,
+                    hint_level=1,
                     reason_code="rt_first_fail_guide",
                 )
             # 概念性 → 换认知动作形式追问 + L1（不回溯不讲解）
             return RoutingDirective(
-                "guide", form=_switch_action_form(inputs.traits, inputs.form), ladder=ladder,
-                hint_level=1, reason_code="rt_first_fail_guide",
+                "guide",
+                form=_switch_action_form(inputs.traits, inputs.form),
+                ladder=ladder,
+                hint_level=1,
+                reason_code="rt_first_fail_guide",
             )
         # T6 stall≥2 ∧ 本步未做 detour ∧ 预算可用 → KG 溯源微补救
         if stall >= 2 and not inputs.detour_done and inputs.detour_available:
             return RoutingDirective(
-                "probe", form=_pick(inputs.traits, "judge", "binary"), ladder=ladder,
+                "probe",
+                form=_pick(inputs.traits, "judge", "binary"),
+                ladder=ladder,
                 reason_code="rt_gap_detour",
             )
         # T7 stall≥2 ∧ detour 不可用（零邻接/blocked/预算尽）→ 换表征重练
         # （判断→排序→标注轮换；结构性不会先换形式不回溯）
         if stall >= 2 and not inputs.detour_available:
             return RoutingDirective(
-                "recard", form=_representation_next(inputs.form), ladder=ladder,
+                "recard",
+                form=_representation_next(inputs.form),
+                ladder=ladder,
                 reason_code="rt_recard",
             )
         # T8 同形式连败≥2 ∧ ladder<3 → 阶梯升级一级（L2 概念卡 / L3 拆步）
         if inputs.same_form_fail_streak >= SAME_FORM_FAIL_STREAK_LADDER and ladder < LADDER_MAX:
             return RoutingDirective(
-                "ladder_up", form=_pick(inputs.traits, "construct", "cloze"), ladder=ladder + 1,
+                "ladder_up",
+                form=_pick(inputs.traits, "construct", "cloze"),
+                ladder=ladder + 1,
                 reason_code="rt_ladder_up",
             )
         # T9 ladder≥3 ∧ 同形式连败≥2 → L4 换数孪生题（复用 detour 换数生成管线）
-        if ladder >= LADDER_MAX and inputs.same_form_fail_streak >= SAME_FORM_FAIL_STREAK_LADDER and inputs.detour_available:
+        if (
+            ladder >= LADDER_MAX
+            and inputs.same_form_fail_streak >= SAME_FORM_FAIL_STREAK_LADDER
+            and inputs.detour_available
+        ):
             return RoutingDirective("twin", ladder=LADDER_MAX, reason_code="rt_twin")
         # T-DEMO / T-DEMO2 / T10：预算耗尽线（RC2 次序修正：置于 T6/T7 KG 溯源补救线
         # 之后——DESIGN §5.3 表序 T5→T6→T7→T8→T9→T-DEMO→T-DEMO2→T10。stall 触发的
@@ -309,7 +337,9 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
                 return directive
         # 兜底：换形式继续引导（有限阶梯内）
         return RoutingDirective(
-            "guide", form=_switch_action_form(inputs.traits, inputs.form), ladder=ladder,
+            "guide",
+            form=_switch_action_form(inputs.traits, inputs.form),
+            ladder=ladder,
             reason_code="rt_first_fail_guide",
         )
 
@@ -325,7 +355,9 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
         return RoutingDirective("transfer", ladder=ladder, reason_code="rt_transfer")
     if v == "check_fail_first":
         return RoutingDirective(
-            "check_retry", form=_feedback_next(inputs.form), ladder=ladder,
+            "check_retry",
+            form=_feedback_next(inputs.form),
+            ladder=ladder,
             reason_code="rt_check_retry",
         )
     if v == "check_fail_repeat":
@@ -346,7 +378,10 @@ def route_turn(inputs: RoutingInputs) -> RoutingDirective:
 
     # T18 以上无可下发形式（traits 缺失/物料链全败）→ expr_input（必带 last_resort）
     return RoutingDirective(
-        "guide", form="expr_input", ladder=ladder, reason_code="rt_last_resort",
+        "guide",
+        form="expr_input",
+        ladder=ladder,
+        reason_code="rt_last_resort",
     )
 
 
@@ -366,9 +401,15 @@ def _pick(traits: dict, action: str, default: str) -> str:
     """按认知动作候选链选第一个可行形式（R-图象对象优先：annotate 动作下有图前置 figure_probe）。"""
     candidates = list(COGNITIVE_ACTION_MAP.get(action, [default]))
     if traits.get("has_figure") and action in FIGURE_FIRST_CYCLE:
-        candidates = list(FIGURE_FIRST_CYCLE[action]) + [c for c in candidates if c not in FIGURE_FIRST_CYCLE[action]]
+        candidates = list(FIGURE_FIRST_CYCLE[action]) + [
+            c for c in candidates if c not in FIGURE_FIRST_CYCLE[action]
+        ]
     # 区间语义 → numline 优先（R-区间答案不让学生打字）
-    if traits.get("is_sign_judgment") and action == "judge" and traits.get("has_interval_semantics"):
+    if (
+        traits.get("is_sign_judgment")
+        and action == "judge"
+        and traits.get("has_interval_semantics")
+    ):
         candidates = ["numline", "binary"]
     for c in candidates:
         return c
@@ -462,7 +503,9 @@ def routing_inputs_from_plan(
     node = step_node(plan, step_no)
     steps = plan.get("steps") or []
     step = steps[step_no - 1] if 1 <= step_no <= len(steps) else {}
-    tier_snap = (plan.get("tier_snapshot") or {}) if isinstance(plan.get("tier_snapshot"), dict) else {}
+    tier_snap = (
+        (plan.get("tier_snapshot") or {}) if isinstance(plan.get("tier_snapshot"), dict) else {}
+    )
     prior = tier_snap.get("bkt_p") or tier_snap.get("mastery")
     return RoutingInputs(
         verdict=verdict,

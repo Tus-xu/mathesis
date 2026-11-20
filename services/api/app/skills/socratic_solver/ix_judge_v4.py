@@ -80,7 +80,9 @@ def judge_binary(spec: dict, payload: dict) -> dict:
         "wrong",
         via="ix_binary",
         misconception=maps_to or "concept",
-        feedback_hint=f"选了「{label or choice}」，与这一步的判断不符" if label else "判断与这一步不符",
+        feedback_hint=(
+            f"选了「{label or choice}」，与这一步的判断不符" if label else "判断与这一步不符"
+        ),
         form_detail=detail,
     )
 
@@ -156,7 +158,9 @@ def judge_numline(spec: dict, payload: dict) -> dict:
             results.append({"id": tid, "ok": ok, "expected_x": tx, "got_x": gx})
             n_ok += int(ok)
         if n_ok == len(results) and results:
-            return _base("correct", via="ix_numline", uptake="absorbed", form_detail={"drops": results})
+            return _base(
+                "correct", via="ix_numline", uptake="absorbed", form_detail={"drops": results}
+            )
         if n_ok == 0:
             return _base(
                 "wrong",
@@ -180,7 +184,9 @@ def judge_numline(spec: dict, payload: dict) -> dict:
     if not got:
         return _clarification("ix_numline", "符号段标注缺失，转文本判答")
     if got == truth:
-        return _base("correct", via="ix_numline", uptake="absorbed", form_detail={"segments_ok": True})
+        return _base(
+            "correct", via="ix_numline", uptake="absorbed", form_detail={"segments_ok": True}
+        )
     missing = sorted(truth - got)
     extra = sorted(got - truth)
     # 无一段命中 → wrong（概念性），不再把「全错」也记 partial：
@@ -192,14 +198,20 @@ def judge_numline(spec: dict, payload: dict) -> dict:
             misconception="concept",
             feedback_hint="标出的符号段与正确答案没有一段重合",
             probe_question="先找出式子的零点，再看每个区间里各个因子的正负",
-            form_detail={"missing_segments": [list(m) for m in missing], "wrong_segments": [list(m) for m in extra]},
+            form_detail={
+                "missing_segments": [list(m) for m in missing],
+                "wrong_segments": [list(m) for m in extra],
+            },
         )
     return _base(
         "partial",
         via="ix_numline",
         feedback_hint="符号段有漏标/错标",
         probe_question="对照你标的区间，逐段检查每个区间里 f(x) 的符号",
-        form_detail={"missing_segments": [list(m) for m in missing], "wrong_segments": [list(m) for m in extra]},
+        form_detail={
+            "missing_segments": [list(m) for m in missing],
+            "wrong_segments": [list(m) for m in extra],
+        },
     )
 
 
@@ -266,7 +278,9 @@ def judge_figure_probe(spec: dict, payload: dict) -> dict:
         if not near:
             extra += 1
     if len(hits) == len(results) and extra == 0:
-        return _base("correct", via="ix_figure_probe", uptake="absorbed", form_detail={"targets": results})
+        return _base(
+            "correct", via="ix_figure_probe", uptake="absorbed", form_detail={"targets": results}
+        )
     if len(hits) == len(results) and extra > 0:
         return _base(
             "partial",
@@ -353,7 +367,9 @@ def judge_expr_input(spec: dict, payload: dict) -> dict:
     if not latex:
         return _clarification("ix_expr_input", "未输入表达式，转文本判答")
     if normalize_for_compare(latex) == normalize_for_compare(expect):
-        return _base("correct", via="ix_expr_input", uptake="absorbed", form_detail={"latex": latex})
+        return _base(
+            "correct", via="ix_expr_input", uptake="absorbed", form_detail={"latex": latex}
+        )
     return _base(
         "wrong",
         via="ix_expr_input",

@@ -3009,9 +3009,7 @@ async def _resolve_kp_code(
     name = str(kp_name or "").strip()
     if not name:
         return None
-    objs = (
-        (await db.execute(select(KnowledgePoint).order_by(KnowledgePoint.code))).scalars().all()
-    )
+    objs = (await db.execute(select(KnowledgePoint).order_by(KnowledgePoint.code))).scalars().all()
     norm_name = _normalize_kp_name(name)
 
     def _alias_list(obj: KnowledgePoint) -> list[str]:
@@ -3020,7 +3018,11 @@ async def _resolve_kp_code(
     # ② 精确 name / aliases / 归一化相等
     for obj in objs:
         nm = str(obj.name or "")
-        if name == nm or name in _alias_list(obj) or (norm_name and norm_name == _normalize_kp_name(nm)):
+        if (
+            name == nm
+            or name in _alias_list(obj)
+            or (norm_name and norm_name == _normalize_kp_name(nm))
+        ):
             return obj.code
     # ③④ 双向 contains（原名与归一名；≤1 字的短名不参与 contains，防单字误命中）
     for obj in objs:
