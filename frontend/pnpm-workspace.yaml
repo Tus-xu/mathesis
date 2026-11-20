@@ -1,0 +1,5 @@
+# frontend 是独立前端工程（不在根 workspace 的 packages/* 中）。
+# 显式声明自身为 workspace 根，避免在仓库根 pnpm-workspace.yaml 下被当作根 workspace 安装，
+# 导致 CI 中 `pnpm install` 不安装 frontend 依赖（vue-tsc 等找不到）。
+packages:
+  - "."
