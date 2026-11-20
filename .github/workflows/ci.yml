@@ -116,6 +116,9 @@ jobs:
   frontend:
     name: Frontend Typecheck / Test / Build
     runs-on: ubuntu-latest
+    # 产品面向国内用户：固定 Asia/Shanghai，避免 runner 默认 UTC 让消息时间/日期断言漂移
+    env:
+      TZ: Asia/Shanghai
     defaults:
       run:
         working-directory: frontend
