@@ -72,7 +72,8 @@ class TestReplacePoints:
                 events.append(ev)
             cards = [ev["data"] for ev in events if ev.get("type") == "card"]
             assert cards, "V4 R1：判定回合结构化卡出现率 100%（物料失败也要发卡）"
-            assert cards[0]["form"] in ("numline", "cloze"), "降级链产物（卡面=实际形式）"
+            # 断言没有唯一式子时，T18 的 free_text 也是合法降级卡（R1：必发卡）
+            assert cards[0]["form"] in ("numline", "cloze", "free_text"), "降级链产物（卡面=实际形式）"
             assert cards[0]["spec"], "结构化 spec 下发"
 
     async def test_step_entry_total_failure_free_text_last_resort(self):

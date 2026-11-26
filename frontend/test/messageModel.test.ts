@@ -174,6 +174,27 @@ describe('sgv2 引导对话 V2（student-guided-solving-v2 §8）', () => {
     expect(msgs[0].usedChoices).toEqual([false]) // 数组长度 = cards 数（每卡一个标志）
   })
 
+  it('markHistoryUsedChoices：同一 AI 消息先反馈旧交互卡再发新卡 → 只置旧卡，新卡可继续作答', () => {
+    const oldIx = { card_type: 'socratic_interaction', interaction_id: 'ix_old', form: 'restate_check' }
+    const newIx = { card_type: 'socratic_interaction', interaction_id: 'ix_new', form: 'free_text' }
+    const msgs: AnyMsg[] = [
+      { key: 'a1', role: 'assistant', cards: [oldIx, newIx], usedInteractions: [] },
+      { key: 'u1', role: 'user', text: '[挑错] AI 复述全部正确', rawText: '[挑错] AI 复述全部正确' },
+    ]
+    markHistoryUsedChoices(msgs)
+    expect(msgs[0].usedInteractions).toEqual([true, false])
+  })
+
+  it('markHistoryUsedChoices：后续只是「来点提示」求助 → 交互卡不置已用（仍可作答）', () => {
+    const ix = { card_type: 'socratic_interaction', interaction_id: 'ix_free', form: 'free_text' }
+    const msgs: AnyMsg[] = [
+      { key: 'a1', role: 'assistant', cards: [ix], usedInteractions: [] },
+      { key: 'u1', role: 'user', text: '来点提示', rawText: '来点提示' },
+    ]
+    markHistoryUsedChoices(msgs)
+    expect(msgs[0].usedInteractions).toEqual([])
+  })
+
   it('markHistoryUsedChoices：无选项卡 / 无后续用户消息 → usedChoices 保持原样，幂等可重复执行', () => {
     const msgs: AnyMsg[] = [
       { key: 'a1', role: 'assistant', cards: [{ card_type: 'socratic_hint', level: 2 }], usedChoices: [] },

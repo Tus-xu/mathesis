@@ -804,6 +804,15 @@ class TestFTierDivergence:
 
 # ========== F（W1/A3）：同会话 ≥4 种形式——确定性驱动（替代 sim 真实模型断言） ==========
 
+# T05：T05 唯一式守卫会把**多结论断言**（如 `$x=3$ 或 $x=-1$`）降级为
+# free_text——这是教学正确性要求（不能只拼一个根就推进整步）。形式多样性
+# 验收必须用「每步一个可拼装结论」的解法物料，否则断言形式本身不适用。
+SOL_FORMS = (
+    "[[STEP]]\n断言：$f'(x)=3x^2-3$\n原因：逐项求导\n"
+    "[[STEP]]\n断言：$x=1$\n原因：令导数为零\n"
+    "最终答案：\\boxed{1}"
+)
+
 
 class TestFSameSessionFormDiversity:
     """A3+F 口径「同会话 ≥4 种免打字形式」的确定性证明。
@@ -829,7 +838,7 @@ class TestFSameSessionFormDiversity:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
             llm = MockLLM(
-                stream_by_scene={"socratic_solver": [SOL_A] * 8},
+                stream_by_scene={"socratic_solver": [SOL_FORMS] * 8},
                 stream_text="",
             )
             ctx = _ctx(db, llm, user, conv)
@@ -926,13 +935,14 @@ class TestA9MaterialLeakGuard:
         assert ids == ["k1", "k2"], f"泄题干扰卡必须弃置，实际卡 {ids}"
         assert spec["_distractors"] == []
 
-        # 整体泄题（终答命中步骤卡文本「两根为」前缀）→ None
+        # 整体泄题（终答命中步骤卡文本「零乘积」方法名）→ None
+        # 三轮复审：公式型步骤卡改用 reason 方法名，卡面不再含断言原文
         chat2 = _leak_chat(["无关弯路"])
         spec2 = await ix_materials.build_sequence_spec(
             chat2,
             QUESTION,
             steps,
-            plan={**plan, "final_answer": "两根为"},
+            plan={**plan, "final_answer": "零乘积"},
             current_step=1,
             distractors=1,
         )

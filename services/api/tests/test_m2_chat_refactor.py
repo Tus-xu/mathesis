@@ -429,8 +429,15 @@ class TestStop:
         """停止端点语义：按会话前缀置位全部取消键；已置位的不重复计数；
         指定 client_msg_id 时只置位对应键（httpx ASGITransport 不做增量流式，
         端到端断流行为由 test_stopped_stream_49901_and_persists 覆盖）"""
-        client, token, _ = auth_client
-        conv_id = str(uuid.uuid4())
+        client, token, user_id = auth_client
+        # T03：stop 现在先校验会话归属，必须有真实 Conversation 行
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="stop keys"
+            )
+            s.add(conv)
+            await s.commit()
+            conv_id = str(conv.id)
         ev1, ev2 = asyncio.Event(), asyncio.Event()
         key1 = f"{conv_id}:cmid_a"
         key2 = f"{conv_id}:cmid_b"
@@ -468,6 +475,37 @@ class TestStop:
         finally:
             for k in (key1, key2, other_key, f"{conv_id}:cmid_c"):
                 ar._ACTIVE.pop(k, None)
+
+    async def test_stop_rejects_non_owner_without_side_effect(self, auth_client):
+        """T03/IR-01：非会话所有者 stop 必须 40401，且不得置位取消键。"""
+        client, token, user_id = auth_client
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="owner only"
+            )
+            s.add(conv)
+            await s.commit()
+            conv_id = str(conv.id)
+        ev = asyncio.Event()
+        key = f"{conv_id}:cmid_owner"
+        ar._ACTIVE[key] = ev
+        try:
+            phone2 = f"139{str(uuid.uuid4().int)[:8]}"
+            await client.post("/api/auth/sms-code", json={"phone": phone2})
+            login2 = await client.post(
+                "/api/auth/login", json={"phone": phone2, "code": "123456"}
+            )
+            token2 = login2.json()["data"]["token"]
+            resp = await client.post(
+                "/api/agent/chat/stop",
+                json={"conversation_id": conv_id},
+                headers=_headers(token2),
+            )
+            data = resp.json()
+            assert data["code"] == 40401
+            assert not ev.is_set()
+        finally:
+            ar._ACTIVE.pop(key, None)
 
     async def test_stopped_stream_49901_and_persists(self, auth_client):
         """流中断行为：取消键置位后 1s 级断流、error 49901、部分回答落 interrupted
@@ -548,15 +586,103 @@ class TestStop:
             assert "开始回答" in rows[0].content
             assert rows[0].parent_id == um_id
 
+    async def test_cancelled_error_persists_partial_with_identity(self, auth_client):
+        """T03/R01/R05：断连 CancelledError 必须落 1 条 interrupted assistant，
+        且 Message.id == envelope.msg_id，notice 为「回答中断」。"""
+        client, token, user_id = auth_client
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="cancel"
+            )
+            s.add(conv)
+            await s.flush()
+            um = Message(
+                conversation_id=conv.id,
+                client_msg_id="cmid_cancel",
+                role="user",
+                content="会被断开的问题",
+            )
+            s.add(um)
+            await s.commit()
+            conv_id, um_id = str(conv.id), um.id
+
+        cancel_event = asyncio.Event()
+        ps = _patch_chat(slow=True)
+        with ps[0], ps[1], ps[2], ps[3], ps[4]:
+            async with _test_session_factory() as s2:
+                agen = ar._reply_events(
+                    log=ar.logger,
+                    db=s2,
+                    model_router=_FakeModelRouter(),
+                    user_id=user_id,
+                    request_id="req-cancel-test",
+                    active_role="student",
+                    conversation_id=conv_id,
+                    user_message="会被断开的问题",
+                    user_msg=SimpleNamespace(id=um_id),
+                    ai_client_msg_id="ai_cmid_cancel",
+                    decision=RouteDecision(skill_id="chat", confidence=0.9, params={}),
+                    attachment_texts=[],
+                    parsed_events=[],
+                    has_attachments=False,
+                    thinking_pref=None,
+                    cancel_event=cancel_event,
+                    supersede_ids=[],
+                    background_tasks=BackgroundTasks(),
+                    title_task=None,
+                    t_start=time.monotonic(),
+                )
+                await agen.__anext__()  # meta
+                token_chunk = await agen.__anext__()  # token 开始回答
+                assert "开始回答" in token_chunk
+                with pytest.raises(asyncio.CancelledError):
+                    await agen.athrow(asyncio.CancelledError())
+
+        # 等待独立落库任务结束（强引用集合清空）
+        for _ in range(100):
+            if not ar._PARTIAL_PERSIST_TASKS:
+                break
+            await asyncio.sleep(0.02)
+
+        async with _db() as s:
+            rows = (
+                (
+                    await s.execute(
+                        select(Message).where(
+                            Message.conversation_id == uuid.UUID(conv_id),
+                            Message.role == "assistant",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert len(rows) == 1
+            row = rows[0]
+            assert row.envelope["msg_id"] == str(row.id)
+            assert row.envelope["meta"]["interrupted"] is True
+            assert row.envelope["meta"].get("stopped") is not True
+            assert "回答中断" in row.envelope["blocks"][1]["content"]
+
     async def test_stop_without_active_stream(self, auth_client):
-        """无进行中流 → stopped=0"""
-        client, token, _ = auth_client
+        """无进行中流 → stopped=0 / accepted=false / state=idle"""
+        client, token, user_id = auth_client
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="idle"
+            )
+            s.add(conv)
+            await s.commit()
+            conv_id = str(conv.id)
         resp = await client.post(
             "/api/agent/chat/stop",
-            json={"conversation_id": str(uuid.uuid4())},
+            json={"conversation_id": conv_id},
             headers=_headers(token),
         )
-        assert resp.json()["data"]["stopped"] == 0
+        data = resp.json()["data"]
+        assert data["stopped"] == 0
+        assert data["accepted"] is False
+        assert data["state"] == "idle"
 
 
 # ==================== 5. feedback ====================
@@ -1199,3 +1325,125 @@ class TestTutorContextDecision:
         assert resp.status_code == 200
         assert registry.requested == ["socratic_solver"]
         assert _CaptureSkill.last_params["question"] == "改后作答：$x=3$"
+
+
+# ==================== 6. T03 身份/重放/续跑/跨 worker ====================
+
+
+class TestIdentityReceipt:
+    async def test_message_id_equals_envelope_msg_id(self, auth_client):
+        """T03/N1：Message.id、envelope.msg_id、done.message_id 必须同一身份。"""
+        client, token, _ = auth_client
+        conv_id, text = await _send_chat(client, token)
+        done = _sse_data(text, "done")
+        items = (await _get_messages(client, token, conv_id))["items"]
+
+        for item in items:
+            if item.get("envelope"):
+                assert item["envelope"]["msg_id"] == item["id"], item
+        assert any(m["id"] == done["message_id"] for m in items)
+        assert done["conversation_id"] == conv_id
+        assert done["client_msg_id"]
+
+
+class TestReplayProjection:
+    async def test_replay_includes_action_block(self, auth_client):
+        """IR-06：action 已落 envelope，幂等重放必须还原。"""
+        client, token, user_id = auth_client
+        cmid = f"cmid_action_{uuid.uuid4().hex[:8]}"
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="action replay"
+            )
+            s.add(conv)
+            await s.flush()
+            um = Message(
+                conversation_id=conv.id,
+                client_msg_id=cmid,
+                role="user",
+                content="打开错题本",
+            )
+            s.add(um)
+            await s.flush()
+            am = Message(
+                conversation_id=conv.id,
+                client_msg_id=f"ai_{cmid}",
+                role="assistant",
+                content="好的，马上为你打开错题本",
+                parent_id=um.id,
+                envelope={
+                    "msg_id": str(uuid.uuid4()),
+                    "role": "assistant",
+                    "blocks": [
+                        {"type": "markdown", "content": "好的，马上为你打开错题本"},
+                        {
+                            "type": "action",
+                            "data": {
+                                "kind": "open_page",
+                                "to": "/errors",
+                                "label": "错题本",
+                            },
+                        },
+                    ],
+                    "meta": {"skill": "chat", "confidence": 1.0},
+                },
+            )
+            s.add(am)
+            await s.commit()
+
+        resp = await client.post(
+            "/api/agent/chat", json=_chat_body(cmid), headers=_headers(token)
+        )
+        assert resp.status_code == 200
+        assert "event: action" in resp.text
+        assert "open_page" in resp.text
+
+
+class TestIdempotentResume:
+    async def test_user_message_without_assistant_resumes(self, auth_client):
+        """IR-02：user 已落库、无 assistant、无活动租约 → 续跑而不是 40901。"""
+        client, token, user_id = auth_client
+        cmid = f"cmid_resume_{uuid.uuid4().hex[:8]}"
+        async with _db() as s:
+            conv = Conversation(
+                user_id=uuid.UUID(user_id), active_role="student", title="resume"
+            )
+            s.add(conv)
+            await s.flush()
+            s.add(
+                Message(
+                    conversation_id=conv.id,
+                    client_msg_id=cmid,
+                    role="user",
+                    content="解释一下导数的定义",
+                )
+            )
+            await s.commit()
+            conv_id = str(conv.id)
+
+        ps = _patch_chat()
+        with ps[0], ps[1], ps[2], ps[3], ps[4]:
+            resp = await client.post(
+                "/api/agent/chat", json=_chat_body(cmid), headers=_headers(token)
+            )
+        assert resp.status_code == 200
+        assert _sse_data(resp.text, "meta") is not None
+        assert "event: done" in resp.text
+        items = (await _get_messages(client, token, conv_id))["items"]
+        assert len([m for m in items if m["role"] == "assistant"]) == 1
+
+
+class TestCrossWorkerCancel:
+    async def test_watcher_sets_event_from_redis(self, monkeypatch):
+        """T03：跨 worker 的 Redis 取消键必须在 1s 级置位本地 Event。"""
+
+        class _FakeRedis:
+            async def get(self, key):
+                return "1"
+
+        monkeypatch.setattr(ar, "get_redis", lambda: _FakeRedis())
+        event = asyncio.Event()
+        await asyncio.wait_for(
+            ar._watch_cancel("conv-x", "cmid-x", event), timeout=2
+        )
+        assert event.is_set()

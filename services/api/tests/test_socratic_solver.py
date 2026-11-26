@@ -120,9 +120,35 @@ class MockLLM:
         self.chat_calls: list[dict] = []  # kwargs 记录（scene/temperature/thinking/max_tokens）
         self.stream_calls: list[dict] = []
 
+    @staticmethod
+    def _default_resolution(messages) -> str:
+        raw = messages[-1]["content"] if messages else ""
+        student = raw.split("【学生消息】", 1)[-1].split("【前端题干】", 1)[0].strip()
+        if "出" in student and "题" in student:
+            intent, problem = "generate_problem", ""
+        elif len(student) < 6:
+            intent, problem = "chat", ""
+        else:
+            intent, problem = "solve", student
+        return json.dumps(
+            {
+                "intent": intent,
+                "problem_text": problem,
+                "topic": "数学",
+                "reading_lead": "先看题目给了什么、要求什么。",
+                "reading_task": "圈出已知与所求",
+                "reading_focus": ["已知条件", "要求的量"],
+                "n_expected": 2,
+                "confidence": 0.9,
+            },
+            ensure_ascii=False,
+        )
+
     async def chat(self, messages, **kwargs):
         self.chat_calls.append({"messages": messages, **kwargs})
         queue = self.chat_by_scene.get(kwargs.get("scene")) or []
+        if kwargs.get("scene") == "socratic_problem_resolve" and not queue:
+            return {"content": self._default_resolution(messages)}
         content = queue.pop(0) if queue else "{}"
         return {"content": content}
 

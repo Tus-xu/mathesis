@@ -2639,7 +2639,9 @@ class TestButlerWiring:
 class TestSessionMetricsObservability:
     """G13（§10.3 步骤 12）：会话级教学观测进 socratic_completed payload 与结构化日志"""
 
-    async def test_metrics_reach_sediment_event(self):
+    async def test_metrics_reach_sediment_event_single_write(self):
+        """T05 P1-6：按 source_id 统计全部 socratic_completed 行（不按幂等键过滤）——
+        旧「键控行 + 无键短事件行」双写在该断言下必须失败。"""
         async with _db() as db:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
@@ -2673,16 +2675,16 @@ class TestSessionMetricsObservability:
                         select(LearningEvent).where(
                             LearningEvent.user_id == user.id,
                             LearningEvent.event_type == "socratic_completed",
-                            # 只取技能直写的键控行——butler event_bus.emit 会再落一条
-                            # 无键 pending 行（既有双写语义），不属本断言范围
-                            LearningEvent.idempotency_key == f"socratic_completed:{ts.id}",
+                            # P1-6：不按 idempotency_key 过滤——一次会话只允许一条
+                            # socratic_completed（旧双写 bug 的「键控行+无键行」会在此暴露）
+                            LearningEvent.source_id == str(ts.id),
                         )
                     )
                 )
                 .scalars()
                 .all()
             )
-            assert len(le_rows) == 1, "socratic_completed 键控行幂等唯一"
+            assert len(le_rows) == 1, "一次会话只写一条 socratic_completed（按 source_id 总数=1）"
             metrics = le_rows[0].payload["metrics"]
             assert set(metrics) >= {
                 "scaffold_distribution",

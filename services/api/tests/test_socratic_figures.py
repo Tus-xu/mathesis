@@ -104,6 +104,24 @@ class MockLLM:
     async def chat(self, messages, **kwargs):
         self.chat_calls.append(kwargs)
         queue = self.chat_by_scene.get(kwargs.get("scene")) or []
+        if kwargs.get("scene") == "socratic_problem_resolve" and not queue:
+            raw = messages[-1]["content"] if messages else ""
+            student = raw.split("【学生消息】", 1)[-1].split("【前端题干】", 1)[0].strip()
+            return {
+                "content": json.dumps(
+                    {
+                        "intent": "solve",
+                        "problem_text": student,
+                        "topic": "数学",
+                        "reading_lead": "先看题目给了什么、要求什么。",
+                        "reading_task": "圈出已知与所求",
+                        "reading_focus": ["已知条件", "要求的量"],
+                        "n_expected": 2,
+                        "confidence": 0.9,
+                    },
+                    ensure_ascii=False,
+                )
+            }
         content = queue.pop(0) if queue else "{}"
         return {"content": content}
 

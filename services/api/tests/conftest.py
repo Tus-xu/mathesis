@@ -278,13 +278,26 @@ def _seed_kp_whitelist() -> None:
             finally:
                 await tgt.close()
             return
-        tgt = await asyncpg.connect(database=TEST_DB_NAME, **TEST_DB)
         try:
             rows = await dev.fetch(
                 "SELECT id, parent_id, grade, code, name, aliases FROM knowledge_points WHERE code LIKE 'MATH-%'"
             )
+        except Exception as exc:  # noqa: BLE001 - 空库/未迁移开发库没有该表
+            rows = _load_kp_fixture()
+            if not rows:
+                print(
+                    f"[conftest] 开发库无 knowledge_points 且无内置夹具，跳过 kp 白名单种子: {exc!r}"
+                )
+                await dev.close()
+                return
+            print(
+                f"[conftest] 开发库 knowledge_points 不可用（{exc!r}），"
+                f"改用内置夹具 {len(rows)} 行"
+            )
+        tgt = await asyncpg.connect(database=TEST_DB_NAME, **TEST_DB)
+        try:
             copied = await _insert_kp_rows(tgt, [dict(r) for r in rows])
-            print(f"[conftest] 已从开发库复制 {copied}/{len(rows)} 个真实知识点到测试库")
+            print(f"[conftest] 已复制 {copied}/{len(rows)} 个知识点到测试库")
             # 夹具兜底合并（hermetic 保障）：内置夹具是 MATH-PEP 树的权威快照
             # （301 个，来源 exports/20260914）。开发库可能被重建/清空导致 MATH-%
             # 源枯竭（如仅剩测试种下的 MATH-SIM-*），而 butler「函数」别名解析、
@@ -300,8 +313,6 @@ def _seed_kp_whitelist() -> None:
         finally:
             await dev.close()
             await tgt.close()
-
-    asyncio.run(_run())
 
     asyncio.run(_run())
 
