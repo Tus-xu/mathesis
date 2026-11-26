@@ -196,15 +196,16 @@ function tapPaletteKey(p) {
 
 <style scoped>
 .soc-ix {
-  margin-top: 10px; padding: 12px 14px; border-radius: var(--radius-md);
-  border: 1px solid rgba(91, 91, 214, 0.3); background: rgba(250, 250, 255, 0.7);
+  margin-top: 10px; padding: 13px 15px; border-radius: 14px;
+  border: 1px solid rgba(91, 91, 214, 0.28); background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 .si-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 9px; }
 .si-stage {
   font-size: 10.5px; font-weight: 800; color: #fff; border-radius: 999px; padding: 1px 8px;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6); letter-spacing: .02em;
+  background: #5b5bd6; letter-spacing: .02em;
 }
-.si-lead { font-size: 13.5px; font-weight: 700; color: var(--text-primary); flex: 1; min-width: 120px; }
+.si-lead { font-size: 13.5px; font-weight: 600; color: var(--text-primary); flex: 1; min-width: 120px; }
 .si-form {
   font-size: 10.5px; color: #5b5fc7; background: #eef2ff; border: 1px solid rgba(99, 102, 241, 0.25);
   border-radius: 999px; padding: 1px 8px; cursor: help; white-space: nowrap;

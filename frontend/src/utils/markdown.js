@@ -156,7 +156,12 @@ export function renderMarkdown(src, { streamingTail = false, imgMode = 'question
     .replace(/\*\*([一-鿿])/g, '$1')
   return DOMPurify.sanitize(out, {
     USE_PROFILES: { html: true, mathMl: true, svg: true },
-    ADD_ATTR: ['referrerpolicy', 'loading', 'decoding'],
+    // KaTeX 把原始 TeX 放在 <semantics><annotation encoding="application/x-tex">；
+    // DOMPurify 的 mathMl profile 默认禁止这两个标签，会把注解文本变成 <math> 的直接
+    // 文本节点 → 复制/读屏同时得到 MathML 与原始 TeX。保留注解元素（仍受 DOMPurify
+    // 消毒），原码只作元数据，不再是正文文本（T04a R4）。
+    ADD_TAGS: ['semantics', 'annotation'],
+    ADD_ATTR: ['referrerpolicy', 'loading', 'decoding', 'encoding'],
     afterSanitizeAttributes: (node) => {
       if (node.tagName === 'IMG') {
         const srcAttr = node.getAttribute('src') || ''

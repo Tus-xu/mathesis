@@ -23,6 +23,24 @@
     <!-- sgv4（DESIGN F12）：「想一想」区改为指向追问交互卡的引导条——追问的结构化交互
          由同轮 socratic_interaction 卡承载（T5 首错换形式追问 / T3b 误解辨析卡），
          本卡不再渲染虚线文本框占位（认知指向：去下面的交互卡作答，不是打字） -->
+    <!-- 知识回溯入口：点击才生成（真实 RAG+图谱，不预生成/不硬编码） -->
+    <div v-if="backtrackOffer" class="se-backtrack">
+      <div class="se-bt-main">
+        <div class="se-bt-title">↩ 回到「{{ backtrackOffer.kp_name }}」补一补</div>
+        <div class="se-bt-sub">
+          约 {{ backtrackOffer.estimated_minutes || 2 }} 分钟
+          <template v-if="backtrackOffer.reason"> · {{ backtrackOffer.reason }}</template>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="se-bt-btn"
+        @click="$emit('act', { action: 'backtrack', sessionId: card.session_id, stepNo: card.step_no })"
+      >
+        开始回顾 →
+      </button>
+    </div>
+
     <div v-if="card.probe_question" class="se-probe">
       <span class="se-label">想一想</span>
       <div class="se-body">
@@ -41,11 +59,18 @@ import { wrapBareLatex } from '@/utils/latex'
 const props = defineProps({
   card: { type: Object, required: true },
 })
+defineEmits(['act'])
 
 const tex = (v) => wrapBareLatex(String(v ?? ''))
 
 // verdict 着色：wrong 红色系 / 其余（partial）琥珀系（judge 契约：wrong|partial 才发卡）
 const verdict = computed(() => String(props.card.verdict || ''))
+
+const backtrackOffer = computed(() =>
+  props.card?.backtrack_offer && typeof props.card.backtrack_offer === 'object'
+    ? props.card.backtrack_offer
+    : null,
+)
 
 const verdictZh = computed(
   () => ({ wrong: '这步答错了', partial: '差一点，再具体些' }[verdict.value] || '')
@@ -102,4 +127,18 @@ const verdictZh = computed(
   margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #6d28d9;
 }
 .is-partial .se-probe-go { color: #b45309; }
+.se-backtrack {
+  display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  margin-top: 9px; padding: 10px 12px; border-radius: 12px;
+  background: rgba(238, 240, 255, 0.9); border: 1px solid rgba(91, 91, 214, 0.28);
+}
+.se-bt-main { min-width: 0; }
+.se-bt-title { font-size: 13px; font-weight: 800; color: #4f4fc4; }
+.se-bt-sub { margin-top: 2px; font-size: 11.5px; color: #667085; line-height: 1.5; }
+.se-bt-btn {
+  flex: 0 0 auto; height: 34px; padding: 0 14px; border: none; border-radius: 999px;
+  background: #5b5bd6; color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 3px 10px rgba(91, 91, 214, 0.25);
+}
+.se-bt-btn:hover { background: #4f4fc4; }
 </style>

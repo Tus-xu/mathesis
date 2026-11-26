@@ -632,20 +632,26 @@ body { font-family: var(--font); background: var(--bg); color: var(--ink); line-
 .v4-chat .msg-list { padding: 18px 22px; gap: 14px; }
 .v4-chat .msg-row.user { justify-content: flex-end; }
 .v4-chat .msg-row.user .user-col { max-width: 82%; align-items: flex-end; }
-.v4-chat .msg-row.user::before {
-  content: "婷"; width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; order: 1; margin-left: 12px;
-  background: linear-gradient(135deg, #fbbf24, #f97316); color: #fff; font-weight: 700; font-size: 13px;
-  display: flex; align-items: center; justify-content: center; margin-top: 2px;
-}
-.v4-chat .msg-row.user .user-col { order: 0; }
 .v4-chat .bubble { padding: 12px 16px; border-radius: 14px; line-height: 1.6; font-size: 13.5px; }
 .v4-chat .user-bubble { background: var(--indigo) !important; color: #fff; border-top-right-radius: 4px; box-shadow: none; }
 .v4-chat .ai-avatar {
   width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--brand), var(--brand2)) !important;
   color: #fff; font-weight: 700; font-size: 14px; font-family: var(--font-num); font-style: italic;
 }
-.v4-chat .ai-bubble { background: var(--bg2) !important; color: var(--ink); border-top-left-radius: 4px; border: none; box-shadow: none; }
+/* T04c：AI 回答升级为“白底 + 一层主边界”（16px），与页面背景形成单一层级；
+   内部结构化卡片不再各自叠主边界，降为内容块（仅对话态覆写，组件本身不改） */
+.v4-chat .ai-bubble {
+  background: var(--card) !important; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 16px !important; box-shadow: none;
+}
 .v4-chat .ai-bubble .md-body { color: var(--ink) !important; }
+.v4-chat .ai-bubble .src-card,
+.v4-chat .ai-bubble .gb-plot,
+.v4-chat .ai-bubble .math-figure,
+.v4-chat .ai-bubble .soc-ix {
+  background: var(--bg2); border-color: transparent; box-shadow: none;
+}
+.v4-chat .ai-bubble .src-card:hover { border-color: var(--line); }
 .v4-chat .ai-bubble .md-body code { background: var(--brand-soft); color: var(--brand-deep); }
 .v4-chat .chat-input { padding: 14px 20px; border-top: 1px solid var(--line); }
 .v4-chat .ci-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--bg2); box-shadow: none; }
@@ -661,6 +667,18 @@ body { font-family: var(--font); background: var(--bg); color: var(--ink); line-
 .v4-chat .history-btn { border-radius: 99px; }
 .v4-chat .thinking-bar summary, .v4-chat .status-bar summary { border-radius: 99px; }
 
+/* ===== 移动端 Shell（≤720px）：侧栏抽屉 + 遮罩，复用同一套导航 ===== */
+.nav-toggle {
+  display: none; align-items: center; justify-content: center;
+  width: 36px; height: 36px; padding: 0; flex-shrink: 0;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--card); color: var(--ink); cursor: pointer;
+}
+.nav-toggle:hover { background: var(--bg2); }
+.nav-toggle-bars { display: inline-flex; flex-direction: column; gap: 4px; width: 16px; }
+.nav-toggle-bars i { display: block; height: 2px; border-radius: 2px; background: currentColor; }
+.nav-scrim { display: none; }
+
 /* Responsive */
 @media (max-width: 1280px) {
   .layout { grid-template-columns: 200px 1fr; }
@@ -669,6 +687,59 @@ body { font-family: var(--font); background: var(--bg); color: var(--ink); line-
   .dialog-layout { grid-template-columns: 180px 1fr; }
   .action-grid { grid-template-columns: repeat(2, 1fr); }
   .feature-row { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 720px) {
+  /* 主区独占一行：侧栏脱离 grid，变成左侧滑出抽屉（不再挤压内容宽度） */
+  .layout, .layout.collapsed {
+    grid-template-columns: 1fr;
+    grid-template-areas: "topbar" "main";
+    width: 100%;
+  }
+  .topbar-inner { padding: 0 12px; gap: 8px; }
+  .nav-toggle { display: inline-flex; }
+  .topbar .brand { gap: 8px; font-size: 14px; }
+  .topbar .brand .sub { display: none; }
+  .topbar .streak { padding: 5px 9px; font-size: 11.5px; gap: 4px; }
+  .topbar .streak .ic { font-size: 12px; }
+  .topbar .user-chip { padding: 3px; border-color: transparent; background: transparent; }
+  .topbar .user-chip .text { display: none; }
+  .topbar .user-chip .avatar { width: 32px; height: 32px; }
+
+  .sidebar {
+    position: fixed; top: var(--topbar-h); bottom: 0; left: 0;
+    width: min(280px, 84vw); height: auto; z-index: 60;
+    transform: translateX(-104%); visibility: hidden;
+    transition: transform .22s ease, visibility .22s ease;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, .22);
+  }
+  .layout.mobile-nav-open .sidebar { transform: translateX(0); visibility: visible; }
+  .nav-scrim {
+    display: block; position: fixed; left: 0; right: 0;
+    top: var(--topbar-h); bottom: 0; z-index: 55;
+    background: rgba(15, 23, 42, .38);
+  }
+  /* 抽屉内始终显示完整导航（桌面 collapsed 偏好不得把移动抽屉变成图标条） */
+  .layout.collapsed .sidebar { padding: 18px 12px; }
+  .layout.collapsed .sidebar h4 { display: block; }
+  .layout.collapsed .sidebar .nav-item { justify-content: flex-start; padding: 9px 12px; gap: 10px; }
+  .layout.collapsed .sidebar .nav-item .txt,
+  .layout.collapsed .sidebar .nav-item .badge,
+  .layout.collapsed .sidebar .nav-item .new { display: inline; }
+  .layout.collapsed .sidebar .nav-item[data-tip]:hover::after { content: none; }
+  .layout.collapsed .sb-nav-head { justify-content: space-between; }
+  .layout .sidebar .sb-nav-head .collapse-btn { display: none; }
+
+  .main { padding: 18px 16px; }
+  .main--dialog { padding: 0; }
+  /* 回到底部：固定悬浮但不遮发送（输入条 z-index 1301 高于它） */
+  .v4-chat .back-bottom {
+    position: fixed; bottom: calc(112px + env(safe-area-inset-bottom)); right: 14px; z-index: 20;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink2); box-shadow: var(--shadow-md);
+    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
 }
 
 /* =========================================================================

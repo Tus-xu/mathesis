@@ -6,7 +6,8 @@
     <div class="att-main">
       <div class="att-name" :title="task.filename">{{ task.filename }}</div>
       <div class="att-status">
-        <template v-if="task.status === 'hashing'"><span class="spinner"></span> 计算摘要…</template>
+        <template v-if="task.status === 'preparing'"><span class="spinner"></span> 准备中…</template>
+        <template v-else-if="task.status === 'hashing'"><span class="spinner"></span> 计算摘要…</template>
         <template v-else-if="task.status === 'uploading'">上传中 {{ task.progress }}%</template>
         <template v-else-if="task.status === 'uploaded'">待解析…</template>
         <template v-else-if="task.status === 'parsing'">

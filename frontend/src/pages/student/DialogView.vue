@@ -14,7 +14,10 @@
         </div>
       </div>
 
-      <div class="dialog-messages" ref="listRef" @scroll="onListScroll">
+      <div
+        class="dialog-messages" :class="{ 'dialog-messages--reading': chat.messages.value.length }"
+        ref="listRef" @scroll="onListScroll"
+      >
         <div v-if="chat.msgLoading.value" class="list-loading"><span class="spinner"></span> 加载历史消息…</div>
 
         <template v-if="chat.messages.value.length">
@@ -102,6 +105,7 @@
         :tasks="upload.tasks"
         :rate-limited-until="upload.state.rateLimitedUntil"
         :kb-docs="selectedKbDocs"
+        v-model:guided="guidedMode"
         v-model:thinking="chat.thinkingOn.value"
         v-model:webSearch="chat.webSearchOn.value"
         :web-search-enabled="chat.webSearchOptInEnabled.value"
@@ -144,11 +148,21 @@ const router = useRouter()
 const toast = useToastStore()
 const upload = useFileUpload(toast)
 const skillStore = useSkillStore()
+// 对话输入框下方的「引导式解题」触发器：开启后本轮强制 socratic_solver
+// 引导式开关是学习偏好：刷新/换会话后仍应保持，否则正在引导的会话会显示成关闭。
+const guidedMode = ref(false)
+try { guidedMode.value = localStorage.getItem('ma_guided_solving') === '1' } catch { /* 隐私模式 */ }
+watch(guidedMode, (v) => {
+  try { localStorage.setItem('ma_guided_solving', v ? '1' : '0') } catch { /* 隐私模式 */ }
+})
 const conv = useConvStore()
 const { confirm } = useConfirm()
 
 const listRef = ref(null)
 const inputRef = ref(null)
+// 草稿清空回执（T04a）：SSE meta 到达（请求已受理）后才清空 composer；
+// 失败/断流时保留原文，学生可直接重试。
+let pendingDraftText = ''
 
 /* ===== 滚动状态 ===== */
 const showBackBtn = ref(false)
@@ -185,6 +199,23 @@ const chat = useChat({
     resolveSkills: (keys) => keys.map((k) => SKILL_ID_BY_KEY[k]).filter(Boolean),
   },
 })
+// 打开一条引导会话时，开关应如实显示为“开”；只自动同步一次，
+// 之后学生手动关掉不会被新消息强行打开。
+let guidedSynced = false
+watch(() => conv.activeId, () => { guidedSynced = false })
+watch(
+  () => chat.messages.value.length,
+  (n) => {
+    if (guidedSynced || !n) return
+    guidedSynced = true
+    const guided = chat.messages.value.some(
+      (m) => m.skill === 'socratic_solver'
+        || (m.cards || []).some((c) => String(c.type || c.card_type || '').startsWith('socratic_')),
+    )
+    if (guided) guidedMode.value = true
+  },
+)
+
 // ===== S1 首页 hero（V2 文档：首页即对话学习） =====
 import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
@@ -304,7 +335,17 @@ function scrollBottom(force = false) {
   })
 }
 
-function onSseActivity() {
+function onSseActivity(event) {
+  if (event === 'meta') {
+    // 服务端已接受本条消息，才清理随消息发出的附件任务
+    upload.clearSent()
+  }
+  if (event === 'meta' && pendingDraftText) {
+    inputRef.value?.clearDraftIfUnchanged(pendingDraftText)
+    pendingDraftText = ''
+  } else if (event === 'stream_end') {
+    pendingDraftText = ''
+  }
   nextTick(() => {
     const el = listRef.value
     if (!el) return
@@ -373,6 +414,17 @@ function onDrop(e) {
 
 /* ===== 发送 ===== */
 function onSend(text) {
+  if (chat.streaming.value) return
+  // 附件未就绪时绝不静默丢弃：解析中的图片曾被当作纯文字发出去，
+  // 模型只看到“帮我求解这个题目”，于是把指令本身当成题干。
+  if (upload.tasks.some((t) => ['preparing', 'hashing', 'uploading', 'uploaded', 'parsing'].includes(t.status))) {
+    toast.info('附件还在解析，请稍候再发送')
+    return
+  }
+  if (upload.tasks.some((t) => t.status === 'failed')) {
+    toast.error('附件解析失败，请重试或移除后再发送')
+    return
+  }
   const atts = upload.parsedAttachments().map((a) => {
     const t = upload.tasks.find((x) => x.fileId === a.file_id)
     return {
@@ -380,12 +432,12 @@ function onSend(text) {
       localUrl: t?.file && a.kind === 'image' ? URL.createObjectURL(t.file) : '',
     }
   })
-  const attachmentTexts = atts
-    .map((a) => (upload.tasks || []).find((t) => t.fileId === a.file_id)?.ocrText || '')
-    .filter(Boolean)
   const kbIds = selectedKbDocs.value.map((d) => d.id)
-  chat.doSend(text, { attachments: atts, attachmentTexts, displayText: text, skillKeys: [...skillStore.activeKeys], kbDocIds: kbIds })
-  if (atts.length) upload.clearSent()
+  pendingDraftText = text
+  const skillKeys = guidedMode.value ? ['socratic'] : [...skillStore.activeKeys]
+  chat.doSend(text, { attachments: atts, displayText: text, skillKeys, kbDocIds: kbIds })
+  // 不在这里清理：等后端 meta 到达再清。请求失败/断流时附件仍可重试，
+  // 而不是“气泡里有图、重试却没图”。
   // 引用的知识库资料保持选中（ima 式）：后续追问继续携带，直到学生手动移除
 }
 
@@ -557,6 +609,16 @@ function onVersionSwitch(msg, targetId) {
 // concept_continue（L2 概念卡唯一出口 → 检验/练习交互）。
 // 选项卡在消息内渲染、点选即作为 attempt 发送（V2 单发纪律：每步最多一次，见 MessageBubble）
 function onTutorAction(action) {
+  // 知识回溯入口（错因卡按钮）：带原会话与步号，后端按 RAG+图谱生成回溯计划
+  if (action && typeof action === 'object' && action.action === 'backtrack') {
+    chat.doSend('开始回顾', {
+      tutorAction: 'backtrack',
+      tutorSessionId: action.sessionId || '',
+      tutorStepNo: action.stepNo || null,
+      skillKeys: ['socratic'],
+    })
+    return
+  }
   if (action === 'hint' || action === 'nudge_hint') chat.doSend('来点提示', { tutorAction: 'hint' })
   else if (action === 'answer') chat.doSend('直接看答案', { tutorAction: 'answer' })
   else if (action === 'detour_skip') chat.doSend('跳过补课，看这步怎么做', { tutorAction: 'detour_skip' })
@@ -828,7 +890,9 @@ watch(
 </script>
 
 <style scoped>
-.dialog-page { height: calc(100vh - 52px); }
+/* 顶栏真实高度 = var(--topbar-h)（tokens.css:27 = 60px）；
+   旧 52px 会多出 8px 页面纵向滚动，把 composer 底部推出视口。 */
+.dialog-page { height: calc(100vh - var(--topbar-h)); height: calc(100dvh - var(--topbar-h)); }
 /* sgv2：顶部步徽标 + 知识点 chip（.step 基础样式在 v4.css 全局） */
 .dialog-badges { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .dialog-badges .kp-chip {
@@ -839,6 +903,20 @@ watch(
 .dialog-page .dialog-main {
   height: 100%; max-width: none; margin: 0; background: transparent;
   border: none; box-shadow: none; border-radius: 0;
+  /* T04c：对话阅读列宽（局部变量，只作用于对话页；不改全局 shell 宽度） */
+  --dialog-column: 860px;
+}
+/* 对话态：标题栏 / 消息列 / 快捷指令 / 输入条同列居中（1440 与 1906 均为 860）。
+   首页空态不套 860，.home-welcome 仍按自身 1180 双列布局。 */
+.dialog-main > .dialog-header,
+.dialog-main > .sugg,
+.dialog-main > .chat-input {
+  width: 100%; max-width: var(--dialog-column);
+  margin-left: auto; margin-right: auto;
+}
+.dialog-main > .dialog-messages--reading {
+  width: 100%; max-width: var(--dialog-column);
+  margin-left: auto; margin-right: auto;
 }
 .dialog-messages { padding: 20px 36px 8px; }
 .dialog-messages { padding: 18px 28px; }
@@ -917,5 +995,10 @@ watch(
   .hero-entries { gap: 9px; margin-bottom: 18px; }
   .he-card { width: calc(50% - 5px); padding: 14px 8px 12px; }
   .he-card span { font-size: 12.5px; }
+  /* 390：阅读列自然 100%，压缩消息区左右留白，保证卡片正文可读 */
+  .dialog-messages { padding: 14px 12px 8px; }
+  .dialog-main > .sugg { padding-left: 12px; padding-right: 12px; }
+  .dialog-main > .chat-input { padding-left: 12px; padding-right: 12px; }
+  .dialog-header { padding: 12px 14px; }
 }
 </style>

@@ -568,9 +568,13 @@ export const MASTERY_STATE_ZH = {
  *
  * sgv3（CHAIN-DESIGN §6.2）扩展：socratic_interaction 交互卡已用态同函数还原——
  * 交互作答（提交/打字回退/跳过）都会产生紧随的用户消息，故「该 AI 消息之后存在
- * 用户消息」即判定该消息内全部交互卡已回应 → usedInteractions[cardIndex]=true
- * （与选项卡「点选即发送后置灰」同语义；历史交互卡不可再作答）。
+ * 用户消息」即判定该消息内**第一张**交互卡已回应 → usedInteractions[cardIndex]=true。
+ * 不能标记全部：一次状态推进可能在同一条 AI 消息里先给“已答卡的反馈”，再发下一张
+ * 新卡（restate_check → free_text），把新卡也置灰会导致学生刷新后无法继续作答。
  */
+// 求助动作也是用户消息，但不会消费交互卡（后端按 help 处理，卡仍可作答）。
+const HELP_ONLY_TEXTS = new Set(['来点提示', '我没思路', '直接看答案'])
+
 export function markHistoryUsedChoices(messages) {
   if (!Array.isArray(messages)) return
   for (let i = 0; i < messages.length; i++) {
@@ -594,9 +598,12 @@ export function markHistoryUsedChoices(messages) {
       }
     }
     if (!nextUser) continue
+    const nextText = String(nextUser.rawText || nextUser.text || '').trim()
+    if (HELP_ONLY_TEXTS.has(nextText)) continue
     const used = new Array(cards.length).fill(false)
     const usedIx = new Array(cards.length).fill(false)
     let marked = false
+    let firstInteractionMarked = false
     cards.forEach((c, ci) => {
       const t = c?.type || c?.card_type || ''
       if (t === 'socratic_step_choice') {
@@ -604,7 +611,11 @@ export function markHistoryUsedChoices(messages) {
         const sent = String(nextUser.rawText || nextUser.text || '').trim()
         if (sent && opts.some((o) => String(o || '').trim() === sent)) { used[ci] = true; marked = true }
       }
-      if (t === 'socratic_interaction') { usedIx[ci] = true; marked = true }
+      if (t === 'socratic_interaction' && !firstInteractionMarked) {
+        usedIx[ci] = true
+        firstInteractionMarked = true
+        marked = true
+      }
     })
     if (hasChoice) m.usedChoices = used
     if (hasInteraction) m.usedInteractions = usedIx

@@ -72,8 +72,8 @@
         v-if="lassoDraft" class="ix-an-lasso drafting"
         :style="{ left: lassoDraft[0] * 100 + '%', top: lassoDraft[1] * 100 + '%', width: lassoDraft[2] * 100 + '%', height: lassoDraft[3] * 100 + '%' }"
       ></div>
-      <div class="ix-an-lasso-tip">在图上按住拖一个框，把题目告诉你的条件圈出来（可圈多处）</div>
     </div>
+    <div v-if="mode === 'lasso'" class="ix-an-lasso-tip">在图上按住拖一个框，把题目告诉你的条件圈出来（可圈多处）</div>
 
     <div class="ix-an-actions">
       <button type="button" class="ix-submit" :disabled="!canSubmit" @click="submit">{{ submitLabel }}</button>
@@ -82,7 +82,8 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { filesApi } from '@/api'
 
 const props = defineProps({
   /** CHAIN-DESIGN §5.1 spec：{mode, canvas{...}, targets_hint, n_expected} */
@@ -190,7 +191,26 @@ function toggleRegion(id) {
 }
 
 /* ===== lasso 框选：归一化 bbox [x,y,w,h]（0-1，相对图片容器） ===== */
-const imageUrl = computed(() => String(canvas.value.image_url || canvas.value.imageUrl || ''))
+// 后端下发的是 {type:'image', file_id}；前端负责换预签名 URL。
+// 之前只读 image_url，导致上传题图永远显示“加载中或已过期”。
+const imageUrl = ref(String(canvas.value.image_url || canvas.value.imageUrl || ''))
+let imageLoading = false
+async function resolveImageUrl() {
+  if (imageUrl.value || imageLoading) return
+  const fileId = String(canvas.value.file_id || '')
+  if (!fileId) return
+  imageLoading = true
+  try {
+    const data = await filesApi.contentUrl(fileId)
+    imageUrl.value = data?.url || ''
+  } catch {
+    imageUrl.value = ''
+  } finally {
+    imageLoading = false
+  }
+}
+onMounted(resolveImageUrl)
+watch(canvas, resolveImageUrl)
 const lassoBoxes = ref([])
 const lassoDraft = ref(null)
 const lassoAnchor = ref(null)
@@ -286,7 +306,7 @@ function submit() {
   border: 1px solid var(--border); background: #fff; color: #dc2626; cursor: pointer;
   font-size: 10px; line-height: 1; display: flex; align-items: center; justify-content: center;
 }
-.ix-an-lasso-tip { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; font-size: 10.5px; color: #fff; background: rgba(30, 27, 55, 0.55); pointer-events: none; }
+.ix-an-lasso-tip { margin-top: 6px; font-size: 11px; color: var(--text-muted); pointer-events: none; }
 .ix-an-empty { padding: 14px 10px; text-align: center; font-size: 12px; color: var(--text-muted); }
 .ix-an-actions { margin-top: 9px; }
 .ix-submit {

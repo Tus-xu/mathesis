@@ -60,6 +60,32 @@
       🚫 「{{ name }}」两次补课未过——这部分本次不再绕行，由老师直接示范
     </div>
 
+    <!-- 知识追溯：真实步骤 + 教材出处 + 图谱前置（数据由后端 knowledge_trace 下发） -->
+    <div v-if="trace.length" class="sc-trace">
+      <div class="sc-trace-head">
+        <span class="sc-trace-title">🧭 知识追溯 · 这道题用了 {{ trace.length }} 个知识点</span>
+        <button type="button" class="sc-replay" @click="replayTrace">重新播放</button>
+      </div>
+      <div class="sc-track">
+        <div
+          v-for="(t, i) in trace"
+          :key="i"
+          class="sc-tnode"
+          :class="[t.status, { active: traceActive === i }]"
+        >
+          <div class="sc-tdot">{{ i + 1 }}</div>
+          <div class="sc-tname">{{ t.kp_name || t.kp_code || '知识点' }}</div>
+          <div class="sc-tstate">{{ traceStatusZh(t.status) }}</div>
+          <div v-if="t.citations && t.citations[0]" class="sc-tsrc">
+            《{{ t.citations[0].doc_title }}》
+          </div>
+        </div>
+      </div>
+      <div class="sc-trace-note">
+        已回放 {{ trace.length ? traceActive + 1 : 0 }}/{{ trace.length }} · 每一步都来自教材切片与知识图谱前置
+      </div>
+    </div>
+
     <!-- v1.4 完成后续学按钮行（对齐愿景 03：讲解完必须有下一步出口，形成学习闭环）
          sgv3（CHAIN-DESIGN §2.1/§10-W7）：新增第五出口「出一道考考 AI」——transfer
          opt-in 出口（学生点选才进 transfer 交互，会话临时复活；不点即结束），
@@ -75,7 +101,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { wrapBareLatex } from '@/utils/latex'
 import { difficultyName } from '@/components/student/labels'
@@ -92,6 +118,49 @@ const stripStepMarks = (v) => String(v ?? '').replace(/\s*\[\[STEP\]\]?/g, ' ')
 const tex = (v) => wrapBareLatex(stripStepMarks(v))
 
 const steps = computed(() => (Array.isArray(props.card.steps) ? props.card.steps : []))
+
+/* ===== 知识追溯（完成卡时间轴；后端 knowledge_trace，真实步骤+教材出处） ===== */
+const trace = computed(() =>
+  (Array.isArray(props.card.knowledge_trace) ? props.card.knowledge_trace : []).filter(
+    (t) => t && (t.kp_name || t.kp_code),
+  ),
+)
+const traceActive = ref(0)
+let traceTimer = null
+function traceStatusZh(status) {
+  return (
+    {
+      first_try: '一次过',
+      corrected: '订正后通过',
+      hinted: '提示后通过',
+      revealed: '看了解答',
+      pending: '未完成',
+    }[status] || '已记录'
+  )
+}
+function replayTrace() {
+  if (!trace.value.length) return
+  if (traceTimer) clearInterval(traceTimer)
+  traceActive.value = 0
+  traceTimer = setInterval(() => {
+    if (traceActive.value >= trace.value.length - 1) {
+      clearInterval(traceTimer)
+      traceTimer = null
+      return
+    }
+    traceActive.value += 1
+  }, 900)
+}
+watch(
+  () => trace.value.length,
+  (n) => {
+    if (n) traceActive.value = n - 1
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (traceTimer) clearInterval(traceTimer)
+})
 
 const outcomeText = computed(
   () => ({ independent: '独立完成', guided: '引导完成', revealed: '查看解答' }[props.card.outcome] || '已完成')
@@ -251,4 +320,38 @@ const reviewPlanned = computed(() =>
   background: linear-gradient(135deg, #f0fdfa 0%, #ecfeff 100%);
 }
 .sc-act.quizai:hover { border-color: #0d9488; color: #0f766e; background: #cffafe; }
+.sc-trace {
+  margin-top: 12px; padding: 12px; border-radius: 14px;
+  border: 1px solid rgba(91, 91, 214, 0.22); background: rgba(249, 250, 255, 0.9);
+}
+.sc-trace-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sc-trace-title { font-size: 12.5px; font-weight: 800; color: #3f3fb0; }
+.sc-replay {
+  border: 1px solid rgba(91, 91, 214, 0.3); background: #fff; color: #4f4fc4;
+  border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.sc-track {
+  display: flex; gap: 0; margin-top: 12px; overflow-x: auto; padding-bottom: 2px;
+}
+.sc-tnode {
+  position: relative; flex: 1 0 132px; min-width: 132px; padding: 0 10px;
+  text-align: center; opacity: 0.55; transition: opacity .25s ease, transform .25s ease;
+}
+.sc-tnode.active { opacity: 1; transform: translateY(-2px); }
+.sc-tdot {
+  width: 24px; height: 24px; margin: 0 auto 6px; border-radius: 50%;
+  background: #e4e7f2; color: #667085; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800;
+}
+.sc-tnode.active .sc-tdot { background: #5b5bd6; color: #fff; box-shadow: 0 0 0 4px rgba(91, 91, 214, 0.12); }
+.sc-tnode.first_try .sc-tdot { background: #12b76a; color: #fff; }
+.sc-tnode.corrected .sc-tdot { background: #f79009; color: #fff; }
+.sc-tnode.revealed .sc-tdot { background: #98a2b3; color: #fff; }
+.sc-tname { font-size: 12px; font-weight: 700; color: #344054; line-height: 1.4; }
+.sc-tstate { margin-top: 3px; font-size: 10.5px; color: #667085; }
+.sc-tsrc {
+  margin-top: 4px; font-size: 10px; color: #0f766e;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sc-trace-note { margin-top: 8px; font-size: 10.5px; color: #98a2b3; text-align: right; }
 </style>

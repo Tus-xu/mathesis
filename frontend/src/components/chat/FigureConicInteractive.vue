@@ -19,19 +19,23 @@
       <text :x="sx(xmax) - 6" :y="sy(0) - 8" font-size="12" font-style="italic">x</text>
       <text :x="sx(0) + 8" :y="sy(ymax) + 10" font-size="12" font-style="italic">y</text>
       <text v-if="showOrigin" :x="sx(0) - 14" :y="sy(0) + 15" font-size="12">O</text>
-      <!-- 准线（抛物线） -->
-      <line v-if="curve === 'parabola'" :x1="s.dir.x1" :y1="s.dir.y1" :x2="s.dir.x2" :y2="s.dir.y2"
-        stroke="#8a93a0" stroke-width="1" stroke-dasharray="5,4" />
-      <text v-if="curve === 'parabola'" :x="s.dir.x2 - 8" :y="s.dir.y2 - 4" font-size="11" fill="#8a93a0">l</text>
-      <!-- 渐近线（双曲线） -->
-      <line v-for="(a, i) in asymptotes" :key="'as' + i" :x1="a.x1" :y1="a.y1" :x2="a.x2" :y2="a.y2"
-        stroke="#8a93a0" stroke-width="1" stroke-dasharray="5,4" />
+      <!-- 准线（抛物线）：T05 二轮复审——预览载荷已剥离 show_aux，默认不画 -->
+      <template v-if="showAux">
+        <line v-if="curve === 'parabola'" :x1="s.dir.x1" :y1="s.dir.y1" :x2="s.dir.x2" :y2="s.dir.y2"
+          stroke="#8a93a0" stroke-width="1" stroke-dasharray="5,4" />
+        <text v-if="curve === 'parabola'" :x="s.dir.x2 - 8" :y="s.dir.y2 - 4" font-size="11" fill="#8a93a0">l</text>
+        <!-- 渐近线（双曲线） -->
+        <line v-for="(a, i) in asymptotes" :key="'as' + i" :x1="a.x1" :y1="a.y1" :x2="a.x2" :y2="a.y2"
+          stroke="#8a93a0" stroke-width="1" stroke-dasharray="5,4" />
+      </template>
       <!-- 曲线 -->
       <path :d="curvePath" fill="none" stroke="#1a5fb4" stroke-width="2" />
       <path v-if="curvePath2" :d="curvePath2" fill="none" stroke="#1a5fb4" stroke-width="2" />
-      <!-- 焦半径（虚线，实时联动） -->
-      <line v-for="(s2, i) in focalRadii" :key="'fr' + i" :x1="s2.x1" :y1="s2.y1" :x2="s2.x2" :y2="s2.y2"
-        stroke="#8a93a0" stroke-width="1.2" stroke-dasharray="4,4" />
+      <!-- 焦半径（虚线，实时联动）：预览未声明 show_focal_radii 时不画 -->
+      <g v-if="showFocal">
+        <line v-for="(s2, i) in focalRadii" :key="'fr' + i" :x1="s2.x1" :y1="s2.y1" :x2="s2.x2" :y2="s2.y2"
+          stroke="#8a93a0" stroke-width="1.2" stroke-dasharray="4,4" />
+      </g>
       <!-- 焦点 -->
       <g v-for="(f, i) in fociScreen" :key="'f' + i">
         <circle :cx="f.x" :cy="f.y" r="3" fill="#222" />
@@ -41,10 +45,11 @@
       <circle :cx="MView.sx" :cy="MView.sy" r="6" fill="#c01c28" stroke="#fff" stroke-width="1.5"
         style="cursor: grab" @pointerdown.stop="onDown" />
       <text :x="MView.sx + 9" :y="MView.sy - 8" font-size="13" font-style="italic" fill="#c01c28">{{ gliderLabel }}</text>
-      <!-- 定义式读数 -->
-      <text x="10" y="18" font-size="13" fill="#1a5fb4">{{ definitionText }}</text>
+      <!-- 定义式读数：同样依赖焦半径，预览不显示 -->
+      <text v-if="showFocal" x="10" y="18" font-size="13" fill="#1a5fb4">{{ definitionText }}</text>
     </svg>
-    <div class="fci-hint">🖐 拖动红点 {{ gliderLabel }} 沿曲线滑动，观察焦半径与定义式读数</div>
+    <div v-if="showFocal" class="fci-hint">🖐 拖动红点 {{ gliderLabel }} 沿曲线滑动，观察焦半径与定义式读数</div>
+    <div v-else class="fci-hint">🖐 拖动红点 {{ gliderLabel }} 沿曲线滑动观察</div>
   </div>
 </template>
 
@@ -64,6 +69,10 @@ const dragging = ref(false)
 const p = props.params
 const curve = p.curve || 'ellipse'
 const axis = p.axis || 'x'
+// T05 二轮复审：预览载荷会剥离 show_aux/show_focal_radii（答案性要素），
+// 组件必须默认隐藏；只有完整帧显式声明 true 才画渐近线/准线/焦半径/定义式。
+const showAux = p.show_aux === true
+const showFocal = p.show_focal_radii === true
 const cx = p.cx || 0
 const cy = p.cy || 0
 const gliderLabel = (p.points && p.points[0] && p.points[0].label) || 'M'

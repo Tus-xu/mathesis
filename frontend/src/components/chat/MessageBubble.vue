@@ -40,7 +40,7 @@
   </div>
 
   <!-- AI 左气泡 -->
-  <div v-else class="msg-row ai">
+  <div v-else class="msg-row ai" :class="{ 'is-socratic': msg.skill === 'socratic_solver' }">
     <div class="ai-avatar">π</div>
     <div class="ai-col">
       <!-- 过程提示（status 事件，可折叠） -->
@@ -118,7 +118,15 @@
             <div class="sp-track"><div class="sp-fill" :class="verdictCls(c.verdict)" :style="{ width: progressPct(c) }"></div></div>
           </div>
           <!-- sgv2 错因分析卡：错在哪 + 原话依据 + 追问（misconception_zh 后端下发） -->
-          <SocraticErrorAnalysisCard v-else-if="cardType(c) === 'socratic_error_analysis'" :card="c" />
+          <SocraticErrorAnalysisCard
+            v-else-if="cardType(c) === 'socratic_error_analysis'"
+            :card="c"
+            @act="$emit('tutorAction', $event)"
+          />
+          <SocraticBacktrackCard
+            v-else-if="cardType(c) === 'socratic_backtrack'"
+            :card="c"
+          />
           <!-- 引导式解题「每步思路选项」：点选即作为学生回答发送，走既有判答链路；
                V2 单发纪律 + 已用态（点击置灰，历史回显由 markHistoryUsedChoices 还原） -->
           <div
@@ -290,7 +298,10 @@
         <!-- 底部徽标行（tokens/耗时已挪入操作条 meta 的 title tooltip，不再常驻） -->
         <div v-if="hasFoot" class="msg-foot">
           <span v-if="msg.badge" class="tag cyan">{{ badgeText }}</span>
-          <span v-if="msg.interrupted || msg.status === 'aborted'" class="tag orange">已中断</span>
+          <!-- D5：本地 abort 兜底不等于已停止；只有 49901/历史 interrupted 才是确认终态 -->
+          <span v-if="stopUnconfirmed" class="tag orange stop-pending">状态待确认（刷新核对）</span>
+          <span v-else-if="msg.status === 'aborted'" class="tag orange">已停止</span>
+          <span v-else-if="msg.interrupted" class="tag orange">已中断</span>
           <span v-if="msg.status === 'error'" class="tag red">{{ msg.errorText || '出错了' }}</span>
         </div>
 
@@ -378,6 +389,7 @@ import QuizSetCard from './QuizSetCard.vue'
 import GenericCard from './GenericCard.vue'
 import SocraticCompleteCard from './SocraticCompleteCard.vue'
 import SocraticErrorAnalysisCard from './SocraticErrorAnalysisCard.vue'
+import SocraticBacktrackCard from './SocraticBacktrackCard.vue'
 import SocraticReplayCard from './SocraticReplayCard.vue'
 import SocraticDetourCard from './SocraticDetourCard.vue'
 import SocraticInteractionCard from './SocraticInteractionCard.vue'
@@ -473,7 +485,10 @@ function submitDown() {
 
 /* ===== 展示计算 ===== */
 const skillTitle = computed(() => {
-  try { return props.msg.skill ? skillByKey(props.msg.skill).title : '' } catch { return props.msg.skill }
+  const id = String(props.msg.skill || '')
+  if (!id) return ''
+  const hit = SKILLS.find((s) => s.key === (SKILL_KEY_BY_ID[id] || id))
+  return hit ? hit.title : id
 })
 
 /**
@@ -498,8 +513,10 @@ const metaTooltip = computed(() => {
   return parts.join(' · ')
 })
 
+// D5：停止状态待确认（本地 abort 兜底）优先于普通中断文案
+const stopUnconfirmed = computed(() => props.msg.stopState === 'unconfirmed')
 const hasFoot = computed(
-  () => props.msg.badge || props.msg.interrupted
+  () => props.msg.badge || props.msg.interrupted || stopUnconfirmed.value
     || props.msg.status === 'aborted' || props.msg.status === 'error'
 )
 
@@ -767,6 +784,18 @@ function stageName(stage) {
 }
 .ai-col { max-width: 82%; min-width: 0; }
 .ai-bubble { border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-lg); padding: var(--space-3) var(--space-4); background: var(--bg-white); border: 1px solid var(--border); }
+/* 引导式解题：对齐演示项目的“讲解在纸面上、卡片自带边框”结构。
+   AI 消息不再套一层带阴影的白气泡（避免卡中卡），内容区放宽到 880px。 */
+.msg-row.ai.is-socratic .ai-col { max-width: min(880px, 100%); width: 100%; }
+.msg-row.ai.is-socratic .ai-bubble {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
+.msg-row.ai.is-socratic .ai-bubble :deep(.md-body) { color: var(--ink); }
+.msg-row.ai.is-socratic .msg-foot { padding-left: 0; }
 .typing { color: var(--text-muted); font-size: var(--text-sm); display: flex; align-items: center; gap: var(--space-2); }
 
 .status-bar { margin-bottom: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }

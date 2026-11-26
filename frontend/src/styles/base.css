@@ -169,6 +169,15 @@ body {
 .md-body .katex-display,
 .md-body .katex-display > .katex { overflow-x: auto; overflow-y: hidden; }
 .md-body .katex-display { padding: 2px 0 2px 0; }
+
+/* === 公式无障碍层（T04a R4）：MathML 供读屏，但不进入选区造成复制重复 ===
+   KaTeX 官方用 clip-path 视觉裁剪；这里补 clip 兼容旧内核，并让 MathML 不参与
+   框选/复制。视觉字形由 aria-hidden 的 .katex-html 提供，复制时只得到一份。 */
+.md-body .katex-mathml {
+  clip: rect(1px, 1px, 1px, 1px);
+  -webkit-user-select: none;
+  user-select: none;
+}
 @media (min-width: 769px) {
   .md-body .katex-display { white-space: normal; }
 }

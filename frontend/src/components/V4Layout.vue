@@ -1,5 +1,5 @@
 <template>
-  <div class="layout" :class="{ collapsed }">
+  <div class="layout" :class="{ collapsed, 'mobile-nav-open': mobileNavOpen }">
     <!-- PHASE 6 氛围光斑层（student-next 同款三光斑，pointer-events:none 不挡交互） -->
     <div class="ambient" aria-hidden="true">
       <span class="ambient-b1"></span><span class="ambient-b2"></span><span class="ambient-b3"></span>
@@ -7,6 +7,13 @@
     <!-- ===== 顶部栏（无导航/搜索；保留 Logo + 连击 + 用户头像→个人中心） ===== -->
     <header class="topbar">
       <div class="topbar-inner">
+        <!-- 移动端（≤720px）导航抽屉开关：复用侧栏导航，不新建移动壳 -->
+        <button
+          type="button" class="nav-toggle" :aria-expanded="mobileNavOpen ? 'true' : 'false'"
+          aria-label="打开导航菜单" title="导航菜单" @click.stop="mobileNavOpen = !mobileNavOpen"
+        >
+          <span class="nav-toggle-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
         <div class="brand">
           <div class="mark">π</div>
           <span>智学数研</span>
@@ -39,6 +46,9 @@
       </div>
     </header>
 
+    <!-- 移动端抽屉遮罩：点按关闭（仅 ≤720px 显示） -->
+    <div v-if="mobileNavOpen" class="nav-scrim" aria-hidden="true" @click="mobileNavOpen = false"></div>
+
     <!-- ===== 左侧边栏（可折叠：折叠后仅图标 + hover 提示；标题已在顶部栏） ===== -->
     <aside class="sidebar">
       <!-- 第一行：学习闭环 标题 + 折叠按钮（齐平，整体上移） -->
@@ -63,7 +73,7 @@
 
 
       <!-- ===== 下半区：对话历史（仅在 /dialog 路由显示 + 折叠时隐藏） ===== -->
-      <div v-if="!collapsed && isDialogRoute" v-show="!collapsed && isDialogRoute" class="sb-convs">
+      <div v-if="isDialogRoute && (!collapsed || mobileNavOpen)" class="sb-convs">
         <button class="btn btn-primary btn-sm sb-new" @click="onNewConv">＋ 新对话</button>
         <ConversationSidebar
           :conversations="conv.items"
@@ -99,7 +109,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
@@ -118,6 +128,9 @@ const conv = useConvStore()
 const skillStore = useSkillStore()
 
 const collapsed = ref(localStorage.getItem('ma_sidebar_collapsed') === '1')
+// 移动端（≤720px）侧栏抽屉：仅临时 UI 态，不写入 localStorage，
+// 与桌面端 collapsed 偏好互不污染（复用同一套导航与侧栏内容）。
+const mobileNavOpen = ref(false)
 // v4 原文件实验室默认收起
 const labOpen = ref(localStorage.getItem('ma_lab_open') === '1')
 
@@ -172,6 +185,7 @@ const mainNav = computed(() => [
 const isActive = (item) => route.path === item.to || (item.to && route.path.startsWith(item.to + '/'))
 
 function go(item) {
+  mobileNavOpen.value = false
   if (item.to) {
     router.push(item.to)
   } else if (item.badge) {
@@ -179,6 +193,11 @@ function go(item) {
   } else {
     toast.info(`${item.name}（该功能尚未配置）`)
   }
+}
+// 路由变化后收起移动抽屉（含浏览器后退/深链跳转）
+watch(() => route.path, () => { mobileNavOpen.value = false })
+function onDocKeydown(e) {
+  if (e.key === 'Escape') mobileNavOpen.value = false
 }
 
 /** 是否处于对话学习路由（控制侧边栏历史模块的显隐） */
@@ -199,8 +218,14 @@ async function onLogout() {
   userMenuOpen.value = false
   try { await auth.logout() } finally { router.push('/login') }
 }
-onMounted(() => document.addEventListener('click', onDocClickCloseUserMenu))
-onBeforeUnmount(() => document.removeEventListener('click', onDocClickCloseUserMenu))
+onMounted(() => {
+  document.addEventListener('click', onDocClickCloseUserMenu)
+  document.addEventListener('keydown', onDocKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClickCloseUserMenu)
+  document.removeEventListener('keydown', onDocKeydown)
+})
 
 /* ===== 顶栏 / 右侧全局面板（growth/overview + growth/panel） ===== */
 const overview = ref(null)
@@ -288,6 +313,7 @@ onMounted(() => {
 
 /** 选中会话：切到对话页并打开该会话；已在对话页时仅切换会话 */
 function onSelectConv(id) {
+  mobileNavOpen.value = false
   conv.select(id)
   if (route.path.startsWith('/dialog')) {
     router.push(`/dialog/${id}`).catch(() => {})
@@ -297,6 +323,7 @@ function onSelectConv(id) {
 }
 
 async function onNewConv() {
+  mobileNavOpen.value = false
   try {
     const c = await conv.create()
     skillStore.resetDefault()

@@ -110,31 +110,25 @@ export function useFileUpload(toast) {
   }
 
   async function addFiles(fileList, { purpose = 'chat_attachment' } = {}) {
+    // 先同步登记 preparing 占位：压缩/读取还没开始时，发送门禁也能看到附件，
+    // 不会出现“刚选完图立刻发送 → 附件集合为空 → 静默丢图”的窗口。
+    const pending = []
     for (const raw of [...fileList]) {
-      const file = purpose === 'question_photo' ? await compressImage(raw) : raw
       if (tasks.length >= MAX_ATTACHMENTS) {
         toast.error('单条消息最多 3 个附件')
         break
       }
-      const mime = resolveMime(file)
-      if (!ALLOWED_MIMES.has(mime)) {
-        toast.error(`不支持的文件类型：${file.name}`)
-        continue
-      }
-      if (file.size > MAX_SIZE) {
-        toast.error(`文件超过 20MB 限制：${file.name}`)
-        continue
-      }
+      const mime0 = resolveMime(raw)
       const task = reactive({
         localId: ++localSeq,
-        file,
+        file: raw,
         fileId: '',
-        filename: file.name,
-        mime,
-        size: file.size,
-        kind: mime.startsWith('image/') ? 'image' : 'doc',
+        filename: raw.name,
+        mime: mime0,
+        size: raw.size,
+        kind: mime0.startsWith('image/') ? 'image' : 'doc',
         purpose,
-        status: 'hashing', // hashing|uploading|uploaded|parsing|parsed|failed
+        status: 'preparing', // preparing|hashing|uploading|uploaded|parsing|parsed|failed
         progress: 0,
         error: '',
         engine: '',
@@ -142,6 +136,30 @@ export function useFileUpload(toast) {
         pollRetried: false,
       })
       tasks.push(task)
+      pending.push({ raw, task })
+    }
+
+    for (const { raw, task } of pending) {
+      const file = purpose === 'question_photo' ? await compressImage(raw) : raw
+      const mime = resolveMime(file)
+      if (!ALLOWED_MIMES.has(mime)) {
+        toast.error(`不支持的文件类型：${file.name}`)
+        removeTask(task)
+        continue
+      }
+      if (file.size > MAX_SIZE) {
+        toast.error(`文件超过 20MB 限制：${file.name}`)
+        removeTask(task)
+        continue
+      }
+      Object.assign(task, {
+        file,
+        filename: file.name,
+        mime,
+        size: file.size,
+        kind: mime.startsWith('image/') ? 'image' : 'doc',
+        status: 'hashing',
+      })
       runPipeline(task).catch((e) => {
         if (e?.code === 42901) {
           state.rateLimitedUntil = Date.now() + 60000
@@ -182,6 +200,7 @@ export function useFileUpload(toast) {
 
   async function startParse(task) {
     task.status = 'parsing'
+    task.parseStartedAt = Date.now()
     try {
       await filesApi.parse(task.fileId, { purpose: task.purpose })
     } catch (e) {
@@ -255,6 +274,10 @@ export function useFileUpload(toast) {
       } else if (d.status === 'failed') {
         task.status = 'failed'
         task.error = d.error || '解析失败'
+      } else if (task.parseStartedAt && Date.now() - task.parseStartedAt > 90_000) {
+        // 没有总超时会让发送门禁永久卡住；90s 后转 failed，保留重试/移除出口。
+        task.status = 'failed'
+        task.error = '解析超时，请重试或移除附件'
       } else {
         schedulePoll(task, Math.min(POLL_MAX_MS, Math.round(delay * 1.6)))
       }
@@ -286,7 +309,15 @@ export function useFileUpload(toast) {
     return tasks
       .filter((t) => t.status === 'parsed' && t.fileId)
       .slice(0, MAX_ATTACHMENTS)
-      .map((t) => ({ file_id: t.fileId, kind: t.kind, filename: t.filename }))
+      .map((t) => ({
+        file_id: t.fileId,
+        kind: t.kind,
+        filename: t.filename,
+        // 气泡缩略图/文档卡读 name/mime/size；缺了会显示 undefined 或退化成空卡
+        name: t.filename,
+        mime: t.mime,
+        size: t.size,
+      }))
   }
 
   /** 发送成功后清理已随消息发出的附件任务 */

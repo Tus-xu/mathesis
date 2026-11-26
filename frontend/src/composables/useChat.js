@@ -15,7 +15,7 @@
  *     onLatex(d) / onFileParsed(d)  业务联动
  *   }
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { agentApi } from '@/api'
 import { streamChat } from '@/api/sse'
 import { useToastStore } from '@/stores/toast'
@@ -28,6 +28,11 @@ const CONV_PAGE = 30
 const MSG_PAGE = 20
 /** 分支类操作（edit/regenerate/activate）完成后重拉消息的窗口大小 */
 const BRANCH_REFRESH_LIMIT = 50
+/**
+ * D5 stop-first：点击停止后等待服务端终态（error 49901 / done）的上限。
+ * 超过则本地断开兜底，但只标“状态待确认”，刷新后以历史 interrupted/notice 为准。
+ */
+const STOP_CONFIRM_TIMEOUT_MS = 3000
 
 export function useChat({
   workspace = 'student',
@@ -50,6 +55,11 @@ export function useChat({
   const historyHasMore = ref(false)
   const historyLoading = ref(false)
   const streaming = ref(false)
+  // D5 停止状态投影：idle（未在停）→ stopping（已点击/等服务端终态）→
+  // confirmed（收到 49901，服务端确认已停）| unconfirmed（本地兜底断开，刷新后以历史为准）
+  // 注意：本地 abort 不等于已停止；只有 49901/历史 interrupted 才算终态确认。
+  const stopState = ref('idle')
+  const stopping = computed(() => stopState.value === 'stopping')
   // 思考模式开关：默认开（深度推理+思考面板）；localStorage 跨会话记忆
   // 迭代15 B7a 延迟治理：思考模式默认关（实测 socratic 37s→~10s），学生可手动开
   const thinkingOn = ref(localStorage.getItem('ma_thinking') === 'on')
@@ -74,13 +84,82 @@ export function useChat({
     }
   }
 
-  let currentStream = null // { abort, cmid, convId }
+  let currentStream = null // { abort, cmid, convId, aiLive }
   let loadSeq = 0
   let titleTimer = null
+  // 停止请求竞态锁：在途/已受理期间重复点击不得发第二次
+  let stopInFlight = false
+  let stopSeq = 0 // 每次新停止/新流递增，旧 stop 响应不得改写新流状态
+  let stopTimer = null
 
   /* ===== 内部工具 ===== */
   function isOfflineNewEndpoint(e) {
     return e?.status === 404 || e?.status === 405 || e?.code === 404 || e?.code === 405
+  }
+
+  /* ===== D5 停止状态机（stop-first） ===== */
+  function clearStopTimer() {
+    if (stopTimer) {
+      clearTimeout(stopTimer)
+      stopTimer = null
+    }
+  }
+
+  /** 新流开始时清掉上一轮停止状态（消息气泡自身的 stopState 保留，用于历史/失败态展示） */
+  function resetStopState() {
+    clearStopTimer()
+    stopInFlight = false
+    stopSeq++ // 使仍在途的旧 stop 响应失效
+    if (stopState.value !== 'idle') stopState.value = 'idle'
+  }
+
+  /**
+   * 流终态归约：49901 = 服务端确认已停（confirmed）；done/其它 error 时若仍在 stopping，
+   * 说明停止没生效（或无法确认），复位按钮但不谎报已停止。
+   */
+  function handleTerminalEvent(event, data, aiLive) {
+    if (event !== 'done' && event !== 'error') return
+    clearStopTimer()
+    // 只允许当前流改写全局停止态；旧流的迟到事件只落消息自身
+    const ownsStop = currentStream?.aiLive === aiLive
+    if (event === 'error' && data?.code === 49901) {
+      aiLive.stopState = 'confirmed'
+      if (ownsStop && (stopState.value === 'stopping' || stopState.value === 'unconfirmed')) {
+        stopState.value = 'confirmed'
+      }
+      return
+    }
+    if (event === 'done') {
+      if (ownsStop && stopState.value === 'stopping') {
+        stopState.value = 'idle'
+        toast.info('停止未生效，回答已完成')
+      } else if (ownsStop && stopState.value === 'confirmed') {
+        stopState.value = 'idle'
+      }
+      return
+    }
+    // 非 49901 的 error：停止请求无法再确认，按钮复位（气泡按 error 展示）
+    if (ownsStop && (stopState.value === 'stopping' || stopState.value === 'confirmed')) {
+      stopState.value = 'idle'
+    }
+  }
+
+  /** 本地 abort 兜底：只标待确认，不冒充“已停止”；刷新后以历史 interrupted 为准 */
+  function markStopPending(cur) {
+    clearStopTimer()
+    if (cur?.aiLive) cur.aiLive.stopState = 'unconfirmed'
+    stopState.value = 'unconfirmed'
+    cur?.abort?.()
+  }
+
+  /** stop 后 3s 未收到终态 → 本地断开并标待确认（timer 由终态/新流/dispose 清理） */
+  function armStopWatchdog(cur) {
+    clearStopTimer()
+    stopTimer = setTimeout(() => {
+      stopTimer = null
+      if (currentStream !== cur || !streaming.value) return
+      markStopPending(cur)
+    }, STOP_CONFIRM_TIMEOUT_MS)
   }
 
   /** SSE 事件统一归约（chat / regenerate / edit 三端点同一契约） */
@@ -94,6 +173,9 @@ export function useChat({
     }
     applySseEvent(aiLive, event, data, {
       onMeta: (d) => {
+        // D5：新会话首条消息发送时 activeConvId 为空；meta 到达后必须补进当前流，
+        // 否则停止按钮拿不到 conversation_id，无法定位服务端 run。
+        if (currentStream && d.conversation_id) currentStream.convId = d.conversation_id
         if (d.conversation_id && d.conversation_id !== activeConvId.value) {
           activeConvId.value = d.conversation_id
           hooks.onConversationId?.(d.conversation_id)
@@ -124,7 +206,7 @@ export function useChat({
   }
 
   /** 流收尾公共逻辑：aborted/异常态标记 + 状态复位 */
-  async function settleStream(aiLive, finished, terminatedRef) {
+  async function settleStream(aiLive, finished, terminatedRef, cur = null) {
     try {
       const res = await finished
       if (res?.aborted || !terminatedRef.value) {
@@ -141,6 +223,20 @@ export function useChat({
       if (!terminatedRef.value) toast.error(aiLive.errorText)
       return true
     } finally {
+      clearStopTimer()
+      if (cur) {
+        if (stopState.value === 'stopping') {
+          // 流已结束但没有 49901/done：无法确认服务端取消是否生效
+          if (aiLive.status === 'aborted') {
+            aiLive.stopState = 'unconfirmed'
+            stopState.value = 'unconfirmed'
+          } else {
+            stopState.value = 'idle'
+          }
+        } else if (stopState.value === 'confirmed') {
+          stopState.value = 'idle' // 49901 已确认，按钮/状态复位
+        }
+      }
       streaming.value = false
       currentStream = null
     }
@@ -328,7 +424,6 @@ export function useChat({
   /* ===== 发送与 SSE ===== */
   async function doSend(text, {
     attachments = [],
-    attachmentTexts = [],
     clientMsgId = '',
     tutorAction = '',
     tutorSessionId = '',
@@ -358,6 +453,7 @@ export function useChat({
     }
     // 关键：SSE 事件必须落在响应式代理上（直接改原始对象不触发视图更新）
     const aiLive = messages.value.find((m) => m.key === aiMsg.key) || aiMsg
+    resetStopState()
     streaming.value = true
 
     // skills = 已解析的技能 id 数组；未显式给时经 hooks.resolveSkills 做 key→id 映射
@@ -397,7 +493,6 @@ export function useChat({
         ...(skillIds.length ? { skills: skillIds } : {}),
         ...(sendThinking ? { thinking: thinkingOn.value } : {}),
         ...(optedIn ? { web_search_opt_in: true } : {}),
-        ...(attachmentTexts.length ? { attachment_texts: attachmentTexts } : {}),
       },
       ...(activeConvId.value ? { conversation_id: activeConvId.value } : {}),
       ...(attachments.length ? { attachments: attachments.map(({ file_id, kind }) => ({ file_id, kind })) } : {}),
@@ -409,24 +504,61 @@ export function useChat({
       onEvent: (event, data) => {
         if (event === 'done' || event === 'error') terminated = true
         reduceEvent(aiLive, event, data)
+        handleTerminalEvent(event, data, aiLive)
         if (event === 'done') scheduleTitleRefresh()
         if (event === 'error' && data?.code !== 49901) toast.error(data?.message || '服务繁忙，请稍后重试')
         hooks.onEvent?.(event, data, aiLive)
       },
     })
-    currentStream = { abort, cmid, convId: activeConvId.value }
-    await settleStream(aiLive, finished, terminatedRef)
+    currentStream = { abort, cmid, convId: activeConvId.value, aiLive }
+    await settleStream(aiLive, finished, terminatedRef, currentStream)
     hooks.onEvent?.('stream_end', null, aiLive)
   }
 
-  /** 停止生成：后端置位取消事件（M2 §2.4）+ 本地 abort 双保险 */
+  /**
+   * 停止生成（D5 stop-first）：先 POST /agent/chat/stop，服务端受理（accepted=true /
+   * 旧后端 stopped>0）后保持流，等 error 49901 或 done 再复位。
+   * - 未受理（accepted=false/stopped=0）：说明流已自然结束或不在本进程，等当前流收尾；
+   * - 请求失败/404/超时：才本地 abort 兜底，但只标“状态待确认”，刷新后以历史为准；
+   * - 在途/已受理期间重复点击不再发第二次；3s 无终态由 watchdog 本地断开。
+   */
   async function stopStreaming() {
     const cur = currentStream
-    if (!cur) return
-    cur.abort()
-    currentStream = null
-    if (cur.convId) {
-      try { await agentApi.stopChat(cur.convId, cur.cmid) } catch { /* 旧后端 404 静默，本地 abort 已生效 */ }
+    if (!cur || !streaming.value) return
+    // 竞态：stop 请求在途或已进入 stopping，一律不重复发送
+    if (stopInFlight || stopState.value === 'stopping') return
+    const seq = ++stopSeq
+    stopInFlight = true
+    stopState.value = 'stopping'
+    // 从点击起 3s 无终态则本地断开（覆盖 stop API 慢/丢回执）
+    armStopWatchdog(cur)
+
+    const convId = cur.convId
+    if (!convId) {
+      // 新会话 meta 尚未到达：拿不到 conversation_id，只能本地断开并标待确认
+      stopInFlight = false
+      markStopPending(cur)
+      return
+    }
+
+    try {
+      const resp = await agentApi.stopChat(convId, cur.cmid)
+      // stop 期间流已自然结束 / 已开始新流：终态归约已接管，不能再改全局停止态或 timer
+      if (currentStream !== cur || seq !== stopSeq) return
+      // 兼容旧后端：无 accepted 时 stopped>0 视为已受理
+      const accepted = resp?.accepted === true || Number(resp?.stopped) > 0
+      if (accepted) {
+        // 已受理：保持流直到 49901/done；以受理时刻重新计 3s 终态窗口
+        armStopWatchdog(cur)
+      }
+      // accepted=false/stopped=0：流已自然结束或不在本进程，不本地 abort；
+      // 等待当前流收尾（若 3s 内无终态，watchdog 断开并标待确认）。
+    } catch {
+      if (currentStream !== cur || seq !== stopSeq) return
+      // 404/40401/网络/超时：本地 abort 兜底，但不冒充已停止
+      markStopPending(cur)
+    } finally {
+      if (seq === stopSeq) stopInFlight = false
     }
   }
 
@@ -445,6 +577,7 @@ export function useChat({
     const aiNew = newAssistantMsg(aiMsg.clientMsgId)
     messages.value.splice(idx, 1, aiNew)
     const aiLive = messages.value.find((m) => m.key === aiNew.key) || aiNew
+    resetStopState()
     streaming.value = true
     hooks.onEvent?.('stream_start', null, aiLive)
 
@@ -457,13 +590,14 @@ export function useChat({
         onEvent: (event, data) => {
           if (event === 'done' || event === 'error') terminated = true
           reduceEvent(aiLive, event, data)
+          handleTerminalEvent(event, data, aiLive)
           if (event === 'error' && data?.code !== 49901) toast.error(data?.message || '服务繁忙，请稍后重试')
           hooks.onEvent?.(event, data, aiLive)
         },
       },
     )
-    currentStream = { abort, cmid: aiMsg.clientMsgId, convId }
-    const ok = await settleStream(aiLive, finished, terminatedRef)
+    currentStream = { abort, cmid: aiMsg.clientMsgId, convId, aiLive }
+    const ok = await settleStream(aiLive, finished, terminatedRef, currentStream)
     hooks.onEvent?.('stream_end', null, aiLive)
 
     if (!ok) {
@@ -518,6 +652,7 @@ export function useChat({
     const aiMsg = newAssistantMsg(cmid)
     messages.value.push(aiMsg)
     const aiLive = messages.value.find((m) => m.key === aiMsg.key) || aiMsg
+    resetStopState()
     streaming.value = true
     hooks.onEvent?.('stream_start', null, aiLive)
 
@@ -530,13 +665,14 @@ export function useChat({
         onEvent: (event, data) => {
           if (event === 'done' || event === 'error') terminated = true
           reduceEvent(aiLive, event, data)
+          handleTerminalEvent(event, data, aiLive)
           if (event === 'error' && data?.code !== 49901) toast.error(data?.message || '服务繁忙，请稍后重试')
           hooks.onEvent?.(event, data, aiLive)
         },
       },
     )
-    currentStream = { abort, cmid, convId }
-    const ok = await settleStream(aiLive, finished, terminatedRef)
+    currentStream = { abort, cmid, convId, aiLive }
+    const ok = await settleStream(aiLive, finished, terminatedRef, currentStream)
     hooks.onEvent?.('stream_end', null, aiLive)
 
     if (!ok) {
@@ -581,6 +717,7 @@ export function useChat({
 
   /* ===== 清理 ===== */
   function dispose() {
+    resetStopState()
     if (currentStream) {
       currentStream.abort()
       currentStream = null
@@ -594,6 +731,8 @@ export function useChat({
     conversations, convLoading, convHasMore, convQuery,
     activeConvId, messages, msgLoading,
     historyHasMore, historyLoading, streaming, thinkingOn,
+    // D5 停止状态投影
+    stopping, stopState,
     // 联网搜索授权（阶段 6A 预接线）
     webSearchOn, webSearchOptInEnabled, loadFeatures,
     // 会话
