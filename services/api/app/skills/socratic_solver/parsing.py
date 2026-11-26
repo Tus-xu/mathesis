@@ -240,12 +240,41 @@ def _extract_alt_solution(text: str) -> str:
 
 _LATEX_DECOR_RE = re.compile(r"\\(?:left|right|displaystyle|limits|!|,|;|:|quad|qquad|~| )")
 
+# T05 二轮复审：学生用 Unicode 数学符号输入（∈/∪/∞/≤/≥/−/×/÷/π/√/°）是
+# 自然写法，而标准答案是 LaTeX。先统一到 LaTeX 别名，再走现有的去装饰比较，
+# 避免「正确自然式被判 wrong」。
+_UNICODE_MATH_MAP = str.maketrans(
+    {
+        "∈": r"\in ",
+        "∉": r"\notin ",
+        "∪": r"\cup ",
+        "∩": r"\cap ",
+        "∞": r"\infty ",
+        "≤": r"\le ",
+        "≥": r"\ge ",
+        "≠": r"\ne ",
+        "−": "-",
+        "×": r"\times ",
+        "÷": r"\div ",
+        "π": r"\pi ",
+        "√": r"\sqrt ",
+        "°": r"^\circ ",
+        "·": r"\cdot ",
+    }
+)
+
 
 def normalize_for_compare(text: str) -> str:
-    """归一化：去空白、去 LaTeX 装饰（$、花括号、修饰命令、反斜杠）"""
+    """归一化：Unicode 数学符号→LaTeX 别名，再去空白/装饰（$、花括号、反斜杠）"""
     if not text:
         return ""
-    s = _LATEX_DECOR_RE.sub("", text)
+    s = text.translate(_UNICODE_MATH_MAP)
+    # 关系符别名统一（\leq/\geq/\neq → \le/\ge/\ne），避免同一含义不同写法
+    # (?![A-Za-z]) 而非 \b：\geq1 / \leq1 后紧跟数字时 \b 不成立，别名会失效
+    s = re.sub(r"\\leq?(?![A-Za-z])", r"\\le", s)
+    s = re.sub(r"\\geq?(?![A-Za-z])", r"\\ge", s)
+    s = re.sub(r"\\neq?(?![A-Za-z])", r"\\ne", s)
+    s = _LATEX_DECOR_RE.sub("", s)
     s = s.replace("\\boxed", "")
     s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
     s = re.sub(r"[\s$~{}\\]+", "", s)
@@ -354,6 +383,100 @@ def extract_math_expr(text: str) -> str | None:
         if any(c.isdigit() for c in frag) and any(op in frag for op in "=+*/^"):
             return frag
     return None
+
+
+def _split_top_level_conclusions(expr: str) -> list[str]:
+    """按顶层逗号/分号/顿号/和/与/或/且切分结论；括号内的逗号（区间、坐标）不切。
+
+    T05 review P2-12：`$x=-1 和 x=1$` / `$x=-1 与 x=1$` 是同一公式段内的两个
+    结论，不切会把整串（含中文）当成 assemble 目标，前端永远拼不出；和/与只在
+    顶层切分，`\\text{和}` 这类花括号内文本（depth>0）不受影响。
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in expr:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        if depth == 0 and ch in ",，;；、和与":
+            parts.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf).strip())
+    # “或/且”连接的两个结论（区间内的文字极少出现，按顶层处理）
+    expanded: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        expanded.extend(x.strip() for x in re.split(r"或|且", part) if x.strip())
+    return [p for p in expanded if p]
+
+
+# T05 review M1：公式之外的结论性散文。`$f'(x)=0$ 的驻点为 -1 和 1` 只有一个
+# 行内公式，但真正的结论在公式外；若把条件式 `f'(x)=0` 当本步答案，学生只写
+# 条件就能推进整步。公式外出现独立数字，或条件式（右端为 0）+ 结论词，即降级。
+_OUTSIDE_CONCLUSION_WORDS_RE = re.compile(
+    r"驻点|零点|根为|根是|解为|解得|极值|极大|极小|递增|递减|单调|区间|取得|最小值|最大值|交点"
+)
+# 前提引导词：不等式/条件式本身只是前提时，公式外的结论词才是本步结论。
+_PREMISE_LEAD_RE = re.compile(
+    r"由|令|当|在|若|因为|由于|可知|可得|故|所以|因此|从而|于是|使|便|得|时|则"
+)
+_RELATION_RE = re.compile(r"[=<>≤≥]|\\le|\\ge|\\leq|\\geq")
+
+
+def _outside_text(text: str) -> str:
+    return _INLINE_MATH_RE.sub(" ", text or "")
+
+
+def _has_textual_conclusion_outside(text: str) -> bool:
+    """行内公式之外是否还有独立结论（数字）。"""
+    return re.search(r"[0-9]", _outside_text(text)) is not None
+
+
+def _is_condition_formula(formula: str) -> bool:
+    """形如 f'(x)=0 的条件式（右端为 0），其后的散文才是结论。"""
+    if "=" not in formula:
+        return False
+    return formula.rsplit("=", 1)[-1].strip() in {"0", "０"}
+
+
+def extract_unique_math_expr(text: str) -> str | None:
+    """只在文本**恰好一个结论**时返回它；多公式/单段多结论/条件片段返回 None。
+
+    T05 P0：expr_input 的目标式不能对多公式断言取「最后一个」——那会把
+    `(1,+∞)`、`f(1)=1-3=-2` 这类片段当成本步教学结论，学生写真实结论被判错。
+    也无法把 `$x=-1, x=1$` 这种**单段内含两个结论**当唯一式（CAS 会截断逗号后
+    的值，片段可被判对）。无法确定唯一目标时，调用方应降级 free_text。
+    T05 review M1：`$f'(x)=0$ 的驻点为 -1 和 1` 的唯一公式只是条件，真正结论
+    在公式外——公式外有独立数字，或条件式 + 结论词，同样返回 None。
+    """
+    if not text:
+        return None
+    inline = [x.strip() for x in _INLINE_MATH_RE.findall(text) if x.strip()]
+    if len(inline) != 1:
+        return None
+    conclusions = _split_top_level_conclusions(inline[0])
+    if len(conclusions) != 1:
+        return None
+    conclusion = conclusions[0]
+    outside = _outside_text(text)
+    if _has_textual_conclusion_outside(text):
+        return None
+    # 条件式（f'(x)=0）或任何关系式/不等式，若公式外还有「由/令/当/时…」+
+    # 结论词（递增/极值/区间…），说明真正的结论在散文里——不能把条件当答案。
+    if _is_condition_formula(conclusion) and _OUTSIDE_CONCLUSION_WORDS_RE.search(outside):
+        return None
+    if (
+        _RELATION_RE.search(conclusion)
+        and _PREMISE_LEAD_RE.search(outside)
+        and _OUTSIDE_CONCLUSION_WORDS_RE.search(outside)
+    ):
+        return None
+    return conclusion
 
 
 # ========== V3（CHAIN-DESIGN §9）：题目门禁共享常量与确定性打分（单一事实源） ==========

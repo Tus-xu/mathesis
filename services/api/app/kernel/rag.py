@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -539,7 +539,14 @@ class RAGPipeline:
             if kp_ids:
                 stmt = stmt.where(Chunk.kp_ids.overlap(kp_ids))
             if scope:
-                stmt = stmt.where(KnowledgeDoc.meta_["scope"].astext.in_(scope.split(",")))
+                # 全局教材切片：scope="student" + shared=true，任何端都可检索；
+                # 其它端私有文档仍按 scope 单值过滤。
+                stmt = stmt.where(
+                    or_(
+                        KnowledgeDoc.meta_["scope"].astext.in_(scope.split(",")),
+                        KnowledgeDoc.meta_["shared"].astext == "true",
+                    )
+                )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
             result = await db.execute(stmt.order_by(distance).limit(RECALL_TOP_K))
@@ -589,7 +596,10 @@ class RAGPipeline:
                 where_clauses.append("c.kp_ids && CAST(:kp_ids AS uuid[])")
                 params["kp_ids"] = kp_ids
             if scope:
-                where_clauses.append("d.meta->>'scope' = ANY(CAST(:scope AS text[]))")
+                where_clauses.append(
+                    "(d.meta->>'scope' = ANY(CAST(:scope AS text[])) "
+                    "OR d.meta->>'shared' = 'true')"
+                )
                 params["scope"] = scope.split(",")
             if source_kinds:
                 where_clauses.append("c.meta->>'source_kind' = ANY(CAST(:source_kinds AS text[]))")
@@ -683,7 +693,14 @@ class RAGPipeline:
             if content_type:
                 stmt = stmt.where(KnowledgeDoc.source_type == content_type)
             if scope:
-                stmt = stmt.where(KnowledgeDoc.meta_["scope"].astext.in_(scope.split(",")))
+                # 全局教材切片：scope="student" + shared=true，任何端都可检索；
+                # 其它端私有文档仍按 scope 单值过滤。
+                stmt = stmt.where(
+                    or_(
+                        KnowledgeDoc.meta_["scope"].astext.in_(scope.split(",")),
+                        KnowledgeDoc.meta_["shared"].astext == "true",
+                    )
+                )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
             chunk_result = await db.execute(stmt.limit(RECALL_TOP_K))

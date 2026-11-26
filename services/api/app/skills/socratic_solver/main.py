@@ -66,6 +66,7 @@ from app.skills.socratic_solver.figures import (
     should_plan_figures,
 )
 from app.skills.socratic_solver.interactions import FormDecision
+from app.skills.socratic_solver.problem_resolver import resolve_problem
 from app.skills.socratic_solver.parsing import (
     GENERATE_INTENT_RE,
     extract_code_blocks,
@@ -95,6 +96,33 @@ _SENTENCE_FLUSH_CHARS = 100  # 流式下发：无句号缓冲超过该长度强�
 _JUDGE_MAX_TOKENS = 900
 # V2（DESIGN §3.6）：老师话语环形缓冲 2→4 条（复读闸门查重窗口）
 _MAX_RECENT_TUTOR_MSGS = 4
+
+# T05 二轮复审：plan 中由运行期（学生交互/状态机）拥有的键。后台求解写回只
+# 合并这些键，不覆盖本次求解产物；求解等待后也用它把本轮已加载的运行状态
+# 贴回最新 plan。tier_state/mastery_baseline/problem_source_sha256 是求解写回
+# 的计算产物，不在此列（等待后以最新 plan 为准）。
+RUNTIME_PLAN_KEYS = (
+    "phase",
+    "stage",
+    "interaction_history",
+    "wager",
+    "reading",
+    "replay",
+    "form_features_disabled",
+    "detours",
+    "detour_blocked",
+    "diagnosis",
+    "streak_independent",
+    "rounds_total",
+    "repetition_blocked",
+    "template_blocked",
+    "round_budget",
+    "recent_tutor_msgs",
+    "recent_attempts",
+    "interactions",
+    "last_interaction_card",
+    "last_help_signal",
+)
 # V2（DESIGN §4.3）：KC 标注硬超时。V3（CHAIN-DESIGN §3.1 ⑦） KC 挪到后台求解
 # 写回点——不再阻塞首答（首交互延迟由 reading 程序化物料决定），超时红利放宽
 # 3s→12s（实测真实 LLM KC 标注 3s 内不稳定超时 → kp 缺失 → detour/placement 空转）
@@ -250,51 +278,77 @@ class SocraticSolverExecutor(SkillExecutor):
             meta["confidence"] = 0.3
             meta["problem_gate"] = "need_problem"
         else:
-            # v1.11 上下文种子回落：消息无题干特征但指代既有题目（"基于刚才的题讲解"），
-            # 取本会话最近题卡/引导题干作种子讲题；无种子诚实兜底，绝不幻觉编题。
-            from app.skills.smart_quiz.main import (
-                USER_QUESTION_DETECT_RE,
-                recent_seed_question,
-            )
-
-            if not re.search(USER_QUESTION_DETECT_RE, question) and re.search(
-                r"刚才|刚刚|这道|这题|那道|原题|上述|该题|错题", question
-            ):
-                seed = await recent_seed_question(
-                    getattr(ctx, "db", None), getattr(ctx, "conversation_id", None)
-                )
-                if seed:
-                    question = f"{seed}\n\n{question}"
-                else:
-                    # V3（§9.1 入口②）：指代失败 → 门禁卡（不再只发一句文本）
-                    yield {"type": "token", "data": {"text": prompts.NEED_PROBLEM_TEXT}}
-                    yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
-                    meta["confidence"] = 0.3
-                    meta["problem_gate"] = "need_problem"
-                    yield {"type": "_result_meta", "data": meta}
-                    return
             _image_file_ids = list(params.get("image_file_ids") or [])
             _image_sha = (
                 await self._original_image_sha(_image_file_ids, ctx) if _image_file_ids else None
             )
-            # V3（§9.1 入口③）：_new_problem 前置门禁（主闸，含 ROUTE_TO_QUIZ/NEED_PROBLEM）
-            gate = await self._problem_gate(question, _image_file_ids, ctx)
-            if gate == "need_problem":
+            attachment_text = str(params.get("attachment_context") or "")
+            student_message = str(params.get("student_intent") or question or "")
+            question_hint = str(params.get("question_text") or "")
+            if (
+                not question_hint
+                and question
+                and question != student_message
+                and "<attachment>" not in question
+            ):
+                question_hint = question
+            # 指代既有题：只查最近题卡作种子（不是题目判定，最终仍由 LLM 解析）
+            if not question_hint and not attachment_text and re.search(
+                r"刚才|刚刚|这道|这题|那道|原题|上述|该题|错题", student_message
+            ):
+                from app.skills.smart_quiz.main import recent_seed_question
+
+                seed = await recent_seed_question(
+                    getattr(ctx, "db", None), getattr(ctx, "conversation_id", None)
+                )
+                if seed:
+                    question_hint = seed
+            # LLM-first 解析：消息 + 附件 OCR → 意图 + 干净题干 + 本题读题引导。
+            # 任何规则词表都不再决定“这是不是一道题”。
+            resolution = await resolve_problem(
+                self._material_chat(ctx),
+                student_message=student_message,
+                attachment_text=attachment_text,
+                question_text=question_hint,
+            )
+            intent = (resolution or {}).get("intent") or "provide_problem"
+            meta["problem_gate"] = intent
+            if resolution is None:
+                # 解析器不可用：请学生给题，绝不规则猜题
                 yield {"type": "token", "data": {"text": prompts.NEED_PROBLEM_TEXT}}
                 yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
                 meta["confidence"] = 0.3
-                meta["problem_gate"] = "need_problem"
                 yield {"type": "_result_meta", "data": meta}
                 return
-            if gate == "route_quiz":
-                # 出题意图（无题干）→ 转告 smart_quiz（先出题，题干就位后回流引导）
+            if intent == "generate_problem":
+                # 学生要 AI 新出题（不是求解已有题）→ smart_quiz 出题后回流引导
                 yield {"type": "token", "data": {"text": prompts.ROUTE_QUIZ_TEXT}}
                 meta["confidence"] = 0.4
                 meta["problem_gate"] = "route_quiz"
-                async for ev in self._delegate_quiz_events(question, ctx):
+                async for ev in self._delegate_quiz_events(student_message, ctx):
                     yield ev
                 yield {"type": "_result_meta", "data": meta}
                 return
+            if intent != "solve":
+                text = (
+                    prompts.PROVIDE_PROBLEM_TEXT
+                    if intent == "provide_problem"
+                    else prompts.NEED_PROBLEM_TEXT
+                )
+                yield {"type": "token", "data": {"text": text}}
+                yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
+                meta["confidence"] = 0.3
+                yield {"type": "_result_meta", "data": meta}
+                return
+            question = resolution["problem_text"]
+            reading_plan = {
+                "reading_lead": resolution.get("reading_lead") or "",
+                "reading_task": resolution.get("reading_task") or "",
+                "reading_focus": resolution.get("reading_focus") or [],
+                "n_expected": resolution.get("n_expected") or 2,
+                "topic": resolution.get("topic") or "",
+            }
+            meta["problem_chars"] = len(question)
             async for event in self._new_problem(
                 # 迭代15 B7a 延迟治理：默认快速模式（实测 thinking 开 37s→关 ~10s），
                 # 前端「思考模式」开关显式传 True 时才深度推理
@@ -304,6 +358,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 thinking=params.get("thinking", False),
                 image_file_ids=_image_file_ids,
                 image_sha=_image_sha,
+                reading_plan=reading_plan,
             ):
                 yield event
 
@@ -408,6 +463,7 @@ class SocraticSolverExecutor(SkillExecutor):
         thinking: bool = False,
         image_file_ids: list[str] | None = None,
         image_sha: str | None = None,
+        reading_plan: dict | None = None,
     ) -> AsyncGenerator[dict, None]:
         """V3（CHAIN-DESIGN §3.1）编排改造：`_gate_and_open` 两段化——
 
@@ -447,6 +503,8 @@ class SocraticSolverExecutor(SkillExecutor):
         policy.set_phase(plan, policy.PHASE_OPENING)
         policy.set_stage(plan, policy.STAGE_READING)
         plan["reading"] = {"act": 1}
+        if reading_plan:
+            plan["reading_plan"] = reading_plan
         session = TutorSession(
             user_id=ctx.user_id,
             conversation_id=ctx.conversation_id,
@@ -546,6 +604,29 @@ class SocraticSolverExecutor(SkillExecutor):
 
         return async_session_factory
 
+    @staticmethod
+    async def _write_plan_merge(db: Any, session_id: str, payload: dict) -> None:
+        """SQL 级 JSONB 原子合并：plan = coalesce(plan,'{}') || payload。
+
+        T05 竞态根治：后台求解与请求提交各自只写自己拥有的键，绝不整列覆盖。
+        两侧键集不相交，PostgreSQL 行锁只串行化两条短 UPDATE——不会出现
+        「读旧 plan → 整列提交」覆盖对方刚写入的状态，也不会形成
+        「请求未提交 UPDATE ↔ 后台 commit」锁环。
+        """
+        from sqlalchemy import text
+
+        await db.execute(
+            text(
+                "UPDATE tutor_sessions "
+                "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
+                "WHERE id = :sid"
+            ),
+            {
+                "payload": json.dumps(payload, ensure_ascii=False, default=str),
+                "sid": uuid.UUID(str(session_id)),
+            },
+        )
+
     async def _bg_solve_and_writeback(
         self,
         session_id: str,
@@ -588,47 +669,32 @@ class SocraticSolverExecutor(SkillExecutor):
                         # V3：后台求解的 status 事件不再外发（SSE 已结束）——收集为
                         # plan.solve_status_log 观测（续写/闩锁/TIR 阶段可回放，测试同源）
                         status_log.append(str((ev.get("data") or {}).get("text") or "")[:60])
-                session = await bg_db.get(TutorSession, uuid.UUID(session_id))
-                if session is None:
-                    return
-                plan = dict(session.plan or {})
-                runtime_keys = (
-                    "solve_pending",
-                    "phase",
-                    "stage",
-                    "tier_state",
-                    "interaction_history",
-                    "wager",
-                    "reading",
-                    "replay",
-                    "form_features_disabled",
-                    "detours",
-                    "detour_blocked",
-                    "mastery_baseline",
-                    "diagnosis",
-                    "streak_independent",
-                    "rounds_total",
-                    "repetition_blocked",
-                    "template_blocked",
-                    "round_budget",
-                    "recent_tutor_msgs",
-                    "recent_attempts",
-                    "interactions",
-                    "problem_source_sha256",
-                )
                 if sol_plan is None:
-                    plan.update(
+                    # 失败写回也只合并求解键，运行键（reading/interactions）不动。
+                    await self._write_plan_merge(
+                        bg_db,
+                        session_id,
                         {
                             "solve_pending": False,
                             "solve_failed": True,
                             "degrade_reason": reason,
                             "solve_attempts": calls,
                             "solve_status_log": status_log[-12:],
-                        }
+                        },
                     )
-                    session.plan = plan
-                    session.status = STATUS_DEGRADED
-                    session.completed_at = datetime.now(UTC)
+                    from sqlalchemy import text
+
+                    await bg_db.execute(
+                        text(
+                            "UPDATE tutor_sessions SET status=:st, completed_at=:ts "
+                            "WHERE id=:sid"
+                        ),
+                        {
+                            "st": STATUS_DEGRADED,
+                            "ts": datetime.now(UTC),
+                            "sid": uuid.UUID(session_id),
+                        },
+                    )
                     await bg_db.commit()
                     logger.info(
                         "socratic.degraded",
@@ -638,9 +704,6 @@ class SocraticSolverExecutor(SkillExecutor):
                     )
                     return
                 merged = dict(sol_plan)
-                for k in runtime_keys:
-                    if k in plan:
-                        merged[k] = plan[k]
                 merged["solve_pending"] = False
                 merged["solve_failed"] = False
                 merged["solve_status_log"] = status_log[-12:]
@@ -673,9 +736,25 @@ class SocraticSolverExecutor(SkillExecutor):
                 # tier 四源分层（§7.2）：learner_snapshot 单点接入
                 tier = await self._compute_initial_tier(bg_ctx, merged)
                 policy.transition_tier(merged, tier, reason="initial_snapshot", round_no=0)
-                session.plan = merged
-                session.current_step = 1
-                self._touch_plan(session)
+                # T05 竞态根治：SQL JSONB 原子合并，只写求解键。求解期间学生写入
+                # 的 reading/interactions/phase 等运行键原样保留；也不再需要
+                # “先读最新 plan 再整列提交”，因此没有丢失更新与锁环。
+                # 求解侧拥有的全部键（consistency/tool_calls/figures_planned/
+                # problem_source_sha256/…）都要写回；运行键（phase/stage/
+                # reading/interactions/…）由请求侧拥有，绝不能出现在这里。
+                solve_payload: dict = {
+                    k: v for k, v in merged.items() if k not in RUNTIME_PLAN_KEYS
+                }
+                solve_payload.update(
+                    {
+                        "solve_pending": False,
+                        "solve_failed": False,
+                        "degrade_reason": None,
+                        "solve_attempts": calls,
+                        "solve_status_log": status_log[-12:],
+                    }
+                )
+                await self._write_plan_merge(bg_db, session_id, solve_payload)
                 await bg_db.commit()
                 logger.info(
                     "socratic.bg_solve_done",
@@ -689,20 +768,29 @@ class SocraticSolverExecutor(SkillExecutor):
             try:
                 factory2 = self._bg_session_factory(bind)
                 async with factory2() as db2:
-                    s2 = await db2.get(TutorSession, uuid.UUID(session_id))
-                    if s2 is not None and (s2.plan or {}).get("solve_pending"):
-                        p2 = dict(s2.plan or {})
-                        p2.update(
-                            {
-                                "solve_pending": False,
-                                "solve_failed": True,
-                                "degrade_reason": "llm_unavailable",
-                            }
-                        )
-                        s2.plan = p2
-                        s2.status = STATUS_DEGRADED
-                        s2.completed_at = datetime.now(UTC)
-                        await db2.commit()
+                    await self._write_plan_merge(
+                        db2,
+                        session_id,
+                        {
+                            "solve_pending": False,
+                            "solve_failed": True,
+                            "degrade_reason": "llm_unavailable",
+                        },
+                    )
+                    from sqlalchemy import text
+
+                    await db2.execute(
+                        text(
+                            "UPDATE tutor_sessions SET status=:st, completed_at=:ts "
+                            "WHERE id=:sid"
+                        ),
+                        {
+                            "st": STATUS_DEGRADED,
+                            "ts": datetime.now(UTC),
+                            "sid": uuid.UUID(session_id),
+                        },
+                    )
+                    await db2.commit()
             except Exception as e2:  # noqa: BLE001
                 logger.error("socratic.bg_solve_writeback_failed", error=str(e2)[:150])
 
@@ -887,9 +975,10 @@ class SocraticSolverExecutor(SkillExecutor):
             and ix_materials._sign_table_from_assertion(step) is not None
         )
         return {
-            "has_figure": bool(fig)
-            or bool(plan.get("problem_source_sha256"))
-            or bool(plan.get("figures_planned")),
+            # T05 P1：has_figure 只看**本步**是否真有图。plan 级 figures_planned /
+            # problem_source_sha256 只说明整题有图计划，若混入会让无图步骤选
+            # annotate(figure)/figure_probe，物料失败后整步降级 expr_input。
+            "has_figure": bool(fig),
             "is_wordy": len(question) >= 60 or question.count("，") + question.count(",") >= 4,
             "is_algebraic": bool(
                 re.search(r"[a-zA-Z]\s*[=<>]|\^|\\frac|\\sqrt|[0-9]x|x[0-9]", question)
@@ -947,8 +1036,19 @@ class SocraticSolverExecutor(SkillExecutor):
         纯文字长题→triage；短题→annotate(tokens)。绝不发选项卡（红线 a）。"""
         plan = session.plan
         question = session.question_text or ""
+        reading_plan = plan.get("reading_plan") or {}
+        reading_lead = str(reading_plan.get("reading_lead") or "")
+        reading_task = str(reading_plan.get("reading_task") or "") or reading_lead
+        reading_focus = [
+            str(x) for x in (reading_plan.get("reading_focus") or []) if str(x).strip()
+        ]
+        reading_n = int(reading_plan.get("n_expected") or len(reading_focus) or 2)
         tier = policy.current_tier(plan)
         traits = self._traits_of(session, None)
+        # 学生上传了原题图：读题第一幕优先在原图上圈画（lasso），
+        # 不再把 OCR 文本用正则切成词块冒充“LLM 读题”。
+        if image_file_ids:
+            traits = {**traits, "has_figure": True}
         decision = interactions.choose_form(
             phase=policy.PHASE_OPENING,
             stage=policy.STAGE_READING,
@@ -960,10 +1060,9 @@ class SocraticSolverExecutor(SkillExecutor):
         )
         yield {
             "type": "status",
-            "data": {"stage": "reading", "text": "我们先把题目读进眼睛——先动笔，再动脑。"},
+            "data": {"stage": "reading", "text": "正在读题…"},
         }
         spec = None
-        lead_key = "annotate_tokens"
         try:
             if (
                 decision.form == interactions.FORM_ANNOTATE
@@ -971,12 +1070,11 @@ class SocraticSolverExecutor(SkillExecutor):
                 and image_file_ids
             ):
                 # R1 有图题：上传原题照片上圈画（lasso——多模态判定在 _on_interact 层）
-                lead_key = "annotate_figure"
                 spec = {
                     "mode": "lasso",
                     "canvas": {"type": "image", "file_id": image_file_ids[0]},
-                    "targets_hint": ["题目告诉你的位置", "关键点/线", "要求的对象"],
-                    "n_expected": 3,
+                    "targets_hint": reading_focus or ["题目告诉你的位置", "关键点/线", "要求的对象"],
+                    "n_expected": reading_n,
                     "_targets": [],
                 }
             elif spec is None and decision.form == interactions.FORM_TRIAGE:
@@ -1000,7 +1098,11 @@ class SocraticSolverExecutor(SkillExecutor):
                     history=plan.get("interaction_history"),
                 )
                 spec = await ix_materials.build_annotate_tokens_spec(
-                    self._material_chat(ctx), question, plan=plan, current_step=1
+                    self._material_chat(ctx),
+                    question,
+                    plan=plan,
+                    current_step=1,
+                    reading_plan=reading_plan,
                 )
         except Exception as e:  # noqa: BLE001 物料失败 fail-open（§14：词表兜底已在 materials 内）
             logger.info("socratic.reading_act1_material_failed", error=str(e)[:120])
@@ -1011,7 +1113,7 @@ class SocraticSolverExecutor(SkillExecutor):
             # 物料全失败（题干过短等）：直接进第二幕复述反转（读题理解仍发生）
             plan["reading"]["act"] = 2
             self._touch_plan(session)
-            await ctx.db.flush()
+            await self._commit_plan_safely(session, ctx)
             async for ev in self._emit_reading_act2(session, ctx):
                 yield ev
             return
@@ -1019,21 +1121,17 @@ class SocraticSolverExecutor(SkillExecutor):
             session,
             decision=decision,
             spec=spec,
+            prompt_lead=reading_task,
             step_no=0,
             allow_skip=True,
             skip_label="我读完了，直接开始",
         )
-        self._touch_plan(session)
-        # 立即 commit（断流保护 + 释放行锁：后台求解 task 的写回与本 UPDATE 并发，
-        # flush 未提交会让 task 的 UPDATE 等行锁、task 又被本请求 drain 等待——死锁）
-        await ctx.db.commit()
+        # 立即提交（断流保护 + 释放行锁）。求解未完成时只合并运行键，绝不整列写
+        # plan——后台求解的 steps 由它自己的原子合并拥有。
+        await self._commit_plan_safely(session, ctx)
         yield {
             "type": "token",
-            "data": {
-                "text": prompts.READING_MARK_LEADS.get(
-                    lead_key, prompts.IX_LEADS.get(decision.form, "")
-                )
-            },
+            "data": {"text": reading_lead or prompts.IX_LEADS.get(decision.form, "")},
         }
         yield {"type": "card", "data": card}
 
@@ -1062,7 +1160,7 @@ class SocraticSolverExecutor(SkillExecutor):
             # 画像也失败：读题不设门槛惩罚——直接进 planning（§2.2 状态图 miss 语义）
             reading["act"] = 3
             self._touch_plan(session)
-            await ctx.db.flush()
+            await self._commit_plan_safely(session, ctx)
             async for ev in self._enter_planning(session, ctx, {}):
                 yield ev
             return
@@ -1088,7 +1186,7 @@ class SocraticSolverExecutor(SkillExecutor):
             skip_label="看不出来，直接开始",
         )
         self._touch_plan(session)
-        await ctx.db.flush()
+        await self._commit_plan_safely(session, ctx)
         yield {
             "type": "token",
             "data": {
@@ -1120,7 +1218,7 @@ class SocraticSolverExecutor(SkillExecutor):
             if nxt == "retry_act1":
                 reading["retry_count"] = int(reading.get("retry_count") or 0) + 1
                 self._touch_plan(session)
-                await ctx.db.flush()
+                await self._commit_plan_safely(session, ctx)
                 yield {
                     "type": "token",
                     "data": {"text": "条件还没抓全——没关系，我们把题再读一遍，这次我不再绕弯子。"},
@@ -1136,7 +1234,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     plan["fast_path"] = True
                     meta["routing_reason"] = "rt_fast_path"
                     self._touch_plan(session)
-                    await ctx.db.flush()
+                    await self._commit_plan_safely(session, ctx)
                     yield {
                         "type": "token",
                         "data": {"text": "条件抓到了。这题你有底子，直接上手；卡住我再拆。"},
@@ -1145,7 +1243,7 @@ class SocraticSolverExecutor(SkillExecutor):
                         yield ev
                     return
                 self._touch_plan(session)
-                await ctx.db.flush()
+                await self._commit_plan_safely(session, ctx)
                 yield {
                     "type": "token",
                     "data": {"text": "不错，条件基本都在你眼里了。现在轮到你当老师——"},
@@ -1158,7 +1256,7 @@ class SocraticSolverExecutor(SkillExecutor):
             if verdict == "correct":
                 reading["act"] = 3
                 self._touch_plan(session)
-                await ctx.db.flush()
+                await self._commit_plan_safely(session, ctx)
                 yield {
                     "type": "token",
                     "data": {
@@ -1182,7 +1280,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     "error_move": "复述挑错未命中（读题偏差）",
                 }
             self._touch_plan(session)
-            await ctx.db.flush()
+            await self._commit_plan_safely(session, ctx)
             yield {
                 "type": "token",
                 "data": {
@@ -1214,6 +1312,11 @@ class SocraticSolverExecutor(SkillExecutor):
         plan = session.plan
         # ① 等待求解（有界；未完成先给诚实 status，超时走 degraded）
         if plan.get("solve_pending"):
+            # T05 三轮复审：先提交本轮运行键并释放行锁，再等待后台写回。否则
+            # 请求未提交的 plan UPDATE 会阻塞后台 commit，后台又在等请求 drain，
+            # 形成生产 150s+150s 的锁环。提交走 JSONB 运行键合并，不碰 steps。
+            await self._commit_plan_safely(session, ctx)
+            plan = session.plan or {}
             yield {
                 "type": "status",
                 "data": {
@@ -1357,8 +1460,37 @@ class SocraticSolverExecutor(SkillExecutor):
             logger.info("socratic.planning_material_failed", error=str(e)[:120])
             spec = None
         if spec is None:
-            async for ev in self._enter_guiding_first_step(session, ctx):
-                yield ev
+            # T05 review：planning 物料失败（多公式断言被唯一式守卫降级后，
+            # worked-example cloze 会返回 None）不能静默跳过 planning 直接进
+            # guiding——否则本轮学生文本会被当成第 1 步作答判分并推进，实测
+            # figure 旅程因此多出 1 个 figure、步骤提前一步。改为发 free_text
+            # 规划卡：下一轮文本按既有规则进 guiding 首步，不判分、不计步。
+            reason = prompts.LAST_RESORT_REASONS.get("rt_material_failed") or {}
+            yield {
+                "type": "token",
+                "data": {"text": "动笔前先用一句话说说你打算先做什么、再做什么。"},
+            }
+            yield {
+                "type": "card",
+                "data": self._issue_interaction(
+                    session,
+                    decision=FormDecision(
+                        form=interactions.FORM_FREE_TEXT,
+                        move=move,
+                        reason=f"{decision.reason}→free_text[planning_material_failed]",
+                    ),
+                    spec={"prompt": "说说这道题你打算先做什么、再做什么。"},
+                    step_no=0,
+                    allow_skip=True,
+                    skip_label="直接开始做",
+                    last_resort={
+                        "reason_code": "rt_material_failed",
+                        "reason_zh": reason.get("reason_zh") or "这一小步的互动材料没准备好",
+                        "keypad": reason.get("keypad") or [],
+                    },
+                    form_source="fallback",
+                ),
+            }
             return
         self._touch_plan(session)
         await ctx.db.flush()
@@ -1506,6 +1638,8 @@ class SocraticSolverExecutor(SkillExecutor):
         卡（带 last_resort.reason_code=rt_material_failed + keypad）——「spec is None
         → return 不发卡」行为被 R1 废除：判定回合结构化卡出现率必须 100%。"""
         plan = session.plan
+        # 全局教材切片：每张步骤卡带 1-2 条真实教材出处（RAG 失败 fail-open）
+        citations = await self._step_citations(session, step, step_no, ctx)
         # 入场即初始化本步 BKT 节点（p_known 首值 = tier_snapshot 掌握，无记录 0.3）
         routing.init_step_node(plan, step_no, self._p_known_prior(plan))
         if policy.form_disabled(plan, decision.form):
@@ -1526,7 +1660,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 history=plan.get("interaction_history"),
             )
             if policy.form_disabled(plan, decision.form):
-                async for ev in self._issue_t18_fallback(session, step, step_no, decision):
+                async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
                     yield ev
                 return
         spec = None
@@ -1603,7 +1737,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     }
                 else:
                     # choice 物料失败 → 不落裸文本，走 T18 降级链出结构化卡
-                    async for ev in self._issue_t18_fallback(session, step, step_no, decision):
+                    async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
                         yield ev
                 return
         except Exception as e:  # noqa: BLE001
@@ -1621,7 +1755,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     "data": self._issue_interaction(
                         session,
                         decision=decision,
-                        spec={"prompt": str(step.get("assertion") or "")[:60]},
+                        # T05 P0：不得把断言（本步答案）截断后当学生可见 prompt
+                        spec={"prompt": f"写出第 {step_no} 步的完整结论（文字或式子都可以）"},
                         step_no=step_no,
                         allow_skip=True,
                         skip_label="让我再想想",
@@ -1632,11 +1767,12 @@ class SocraticSolverExecutor(SkillExecutor):
                             "keypad": reason.get("keypad") or [],
                         },
                         form_source="fallback",
+                        citations=citations,
                     ),
                 }
                 return
             # V4 T18 降级链（§3.4）：自由文本直返已被 R1 废除
-            async for ev in self._issue_t18_fallback(session, step, step_no, decision):
+            async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
                 yield ev
             return
         yield {
@@ -1657,6 +1793,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 allow_skip=True,
                 skip_label="不知道怎么"
                 + ("拼" if effective_form == interactions.FORM_ASSEMBLE else "做"),
+                citations=citations,
             ),
         }
 
@@ -1666,7 +1803,13 @@ class SocraticSolverExecutor(SkillExecutor):
         return snap.get("bkt_p") or snap.get("mastery") if snap else None
 
     async def _issue_t18_fallback(
-        self, session: TutorSession, step: dict, step_no: int, decision: Any
+        self,
+        session: TutorSession,
+        step: dict,
+        step_no: int,
+        decision: Any,
+        *,
+        citations: list[dict] | None = None,
     ) -> AsyncGenerator[dict, None]:
         """T18 物料链全败兜底（DESIGN §3.3/§3.4）：expr_input（程序化，从断言提
         目标式，按题裁剪 keypad）→ 仍失败才落 free_text 卡，必带 last_resort
@@ -1688,12 +1831,22 @@ class SocraticSolverExecutor(SkillExecutor):
                         reason="T18→expr_input[rt_material_failed]",
                     ),
                     spec=spec,
+                    citations=citations,
                     step_no=step_no,
                     allow_skip=True,
                     skip_label="不知道怎么写",
                 ),
             }
             return
+        # T05 P1：T18 物料失败必须可观测——至少记录为何落到 free_text，
+        # 否则线上只有 rt_material_failed 一个笼统标签。
+        logger.info(
+            "socratic.t18_free_text_fallback",
+            session_id=str(session.id),
+            step_no=step_no,
+            assertion_len=len(str(step.get("assertion") or "")),
+            has_explicit_answer=bool(step.get("answer") or step.get("expr")),
+        )
         reason = prompts.LAST_RESORT_REASONS.get("rt_material_failed") or {}
         yield {
             "type": "card",
@@ -1704,7 +1857,10 @@ class SocraticSolverExecutor(SkillExecutor):
                     move=decision.move,
                     reason="T18→free_text[rt_material_failed]",
                 ),
-                spec={"prompt": str(step.get("assertion") or "")[:60]},
+                citations=citations,
+                # T05 P0：free_text prompt 不能截断言——断言就是本步答案，[:60]
+                # 既泄题又把公式截断。用通用指令，判答由 LLM 对照完整断言完成。
+                spec={"prompt": f"写出第 {step_no} 步的完整结论（文字或式子都可以）"},
                 step_no=step_no,
                 allow_skip=True,
                 skip_label="跳过这一步",
@@ -1735,9 +1891,64 @@ class SocraticSolverExecutor(SkillExecutor):
         plan = session.plan or {}
         # V2：幂等初始化策略状态（旧会话无 phase → 缺省 guiding，零迁移；DESIGN §6.5.6）
         policy.ensure_state(plan)
+        # T05 三轮复审：不在入口等待求解（生产求解按 95~108s 设计，等待只会
+        # 超时后继续用旧 plan）。求解未完成时，本轮提交走 `_commit_plan_safely`
+        # 的 JSONB 运行键原子合并——不会覆盖后台已写回的 steps；后台写回也只
+        # 合并求解键。真正需要 steps 的 planning 门槛会在**提交释放行锁之后**
+        # 等待求解（_enter_planning），因此不存在“请求持锁等后台”的锁环。
+        # T05 P1-8：graded_step_no / _graded_form 不在此处冻结（interaction_history[-1]
+        # 是「最后下发的新卡」，不是本轮实际判定形式）。由真正的判分点写入：
+        # _on_attempt（interaction_form or free_text）与 _on_interact（登记卡的 form）。
+
+        if tutor_action == "backtrack":
+            async for event in self._on_backtrack(session, ctx, meta, tutor_step_no):
+                yield event
+            meta.update(
+                {
+                    "current_step": session.current_step,
+                    "status": session.status,
+                    "leak_blocked": int(plan.get("leak_blocked") or 0),
+                }
+            )
+            self._merge_meta_socratic(meta, session.plan or {}, verdict=None)
+            try:
+                await self._commit_plan_safely(session, ctx)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("socratic.followup_commit_failed", error=str(e)[:150])
+                with contextlib.suppress(Exception):
+                    await ctx.db.rollback()
+            return
+
+        # T05 二轮复审：planning 阶段的普通文本/规划卡主输入不是「第 1 步作答」。
+        # 前端 free_text 卡固定发 tutor_action='attempt'，旧分流守卫要求
+        # not tutor_action，导致规划文字被 _on_attempt 按 steps[0] 判分、写学情、
+        # 消费轮次。这里在判答前截住，直接进 guiding 首步（不判分、不计步）。
+        if (
+            policy.get_stage(plan) == policy.STAGE_PLANNING
+            and policy.get_phase(plan) == policy.PHASE_OPENING
+            and tutor_action in (None, "attempt")
+            and not tutor_interaction
+        ):
+            async for event in self._enter_guiding_first_step(session, ctx):
+                yield event
+            meta.update(
+                {
+                    "current_step": session.current_step,
+                    "status": session.status,
+                    "leak_blocked": int(plan.get("leak_blocked") or 0),
+                }
+            )
+            self._merge_meta_socratic(meta, session.plan or {}, verdict=None)
+            try:
+                await self._commit_plan_safely(session, ctx)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("socratic.followup_commit_failed", error=str(e)[:150])
+                with contextlib.suppress(Exception):
+                    await ctx.db.rollback()
+            return
 
         # V3（CHAIN-DESIGN §5.10）：交互卡结构化作答判定网关——ix_judge 确定性判定
-        # → 与 _judge 同构 verdict 进 _on_attempt 既有分流（优先级不变）。未登记
+        # → 与 _on_attempt 同构 verdict 进 _on_attempt 既有分流（优先级不变）。未登记
         # interaction_id（防伪失败）→ 按普通文本走 _judge（兜底线，永不白屏）。
         if tutor_action == "interact":
             async for event in self._on_interact(
@@ -1759,9 +1970,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 }
             )
             self._merge_meta_socratic(meta, session.plan or {}, verdict=meta.get("verdict"))
-            self._touch_plan(session)
             try:
-                await ctx.db.commit()
+                await self._commit_plan_safely(session, ctx)
             except Exception as e:  # noqa: BLE001
                 logger.warning("socratic.followup_commit_failed", error=str(e)[:150])
                 with contextlib.suppress(Exception):
@@ -1780,9 +1990,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 }
             )
             self._merge_meta_socratic(meta, session.plan or {}, verdict=meta.get("verdict"))
-            self._touch_plan(session)
             try:
-                await ctx.db.commit()
+                await self._commit_plan_safely(session, ctx)
             except Exception as e:  # noqa: BLE001
                 logger.warning("socratic.followup_commit_failed", error=str(e)[:150])
                 with contextlib.suppress(Exception):
@@ -1808,7 +2017,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     if self._active_placement(plan) is not None:
                         # placement 已 active：文本作答走 _on_attempt 的 placement
                         # 分流判答（不得重发 placement 卡——防每轮重复开前测）
-                        async for event in self._on_attempt(session, message, ctx, meta):
+                        async for event in self._on_attempt(
+                            session, message, ctx, meta, client_msg_id=client_msg_id
+                        ):
                             yield event
                     else:
                         async for event in self._enter_planning(session, ctx, {}):
@@ -1824,9 +2035,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     }
                 )
                 self._merge_meta_socratic(meta, session.plan or {}, verdict=None)
-                self._touch_plan(session)
                 try:
-                    await ctx.db.commit()
+                    await self._commit_plan_safely(session, ctx)
                 except Exception as e:  # noqa: BLE001
                     logger.warning("socratic.followup_commit_failed", error=str(e)[:150])
                     with contextlib.suppress(Exception):
@@ -2043,10 +2253,9 @@ class SocraticSolverExecutor(SkillExecutor):
         self._merge_meta_socratic(meta, session.plan or {}, verdict=meta.get("verdict"))
         # V2：policy 层对 plan/steps 的就地写入统一在此触发持久化（JSONB 原地变更
         # 不被追踪，见 _touch_plan）
-        self._touch_plan(session)
         # 判答/提示/揭示后的状态推进持久化（断流保护，语义同 _new_problem 的提交点）
         try:
-            await ctx.db.commit()
+            await self._commit_plan_safely(session, ctx)
         except Exception as e:  # noqa: BLE001
             # 回滚防止事务进入 failed 态（后续 flush 会 PendingRollbackError，
             # 污染 _regenerate_followup 的快照恢复 flush）
@@ -2184,6 +2393,24 @@ class SocraticSolverExecutor(SkillExecutor):
         meta["misconception"] = verdict_dict.get("misconception")
         meta["error_move"] = verdict_dict.get("error_move")
         meta["interaction_form"] = form
+        # T05 P1-8：本轮实际判定形式 = 登记的交互卡 form（不是最后下发的新卡）。
+        # graded_step_no 只在卡片确实属于某个教学步骤（entry.step>=1）时写；
+        # reading/planning 卡登记 step=0，不能冒充「刚判定了第 1 步」。
+        if form:
+            entry_step = int(entry.get("step") or 0)
+            if entry_step >= 1:
+                meta["graded_step_no"] = entry_step
+            meta["_graded_form"] = form
+            meta["_graded_form_reason"] = next(
+                (
+                    h.get("reason")
+                    for h in reversed(plan.get("interaction_history") or [])
+                    if isinstance(h, dict)
+                    and h.get("form") == form
+                    and int(h.get("step") or 0) == entry_step
+                ),
+                None,
+            )
         meta["interaction_reason"] = next(
             (
                 h.get("reason")
@@ -2207,7 +2434,15 @@ class SocraticSolverExecutor(SkillExecutor):
             # RC4/A8：孪生题交互回流（隔离判答——不落原步 recent_attempts/预算；
             # 通过 → 回归原步重发交互卡）
             async for ev in self._on_twin_attempt(
-                session, entry, verdict, judge=verdict_dict, ctx=ctx, meta=meta, _record=_record
+                session,
+                entry,
+                verdict,
+                judge=verdict_dict,
+                ctx=ctx,
+                meta=meta,
+                _record=_record,
+                client_msg_id=client_msg_id,
+                interaction_form=form,
             ):
                 yield ev
             return
@@ -2741,7 +2976,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     "data": self._issue_interaction(
                         session,
                         decision=decision,
-                        spec={"prompt": str(step.get("assertion") or "")[:60]},
+                        # T05 P0：不得把断言（本步答案）截断后当学生可见 prompt
+                        spec={"prompt": f"写出第 {step_no} 步的完整结论（文字或式子都可以）"},
                         step_no=step_no,
                         allow_skip=True,
                         skip_label="让我再想想",
@@ -2976,9 +3212,64 @@ class SocraticSolverExecutor(SkillExecutor):
             ):
                 yield event
         finally:
+            snapshot_plan = snapshot.get("plan") or {}
             for field, value in snapshot.items():
                 setattr(session, field, value)
-            await ctx.db.flush()
+            # T05 四轮复审：不能整列恢复快照 plan——求解可能在本请求期间写回
+            # steps，整列 flush 会把 steps 覆盖回空。只恢复运行键，solve 键保留
+            # DB 当前值；随后 commit 只写被恢复的 ORM 列（plan 标记为已提交）。
+            await self._restore_plan_runtime(session, ctx, snapshot_plan)
+
+    async def _on_backtrack(
+        self,
+        session: TutorSession,
+        ctx: SkillContext,
+        meta: dict[str, Any],
+        step_no: int | None = None,
+    ) -> AsyncGenerator[dict, None]:
+        """知识回溯：按真实教材 RAG + approved 图谱前置链生成 2-3 层讲解计划。"""
+        from app.skills.socratic_solver.backtrack import build_backtrack_plan
+
+        plan = session.plan or {}
+        steps = plan.get("steps") or []
+        no = int(step_no or session.current_step or 1)
+        if not 1 <= no <= len(steps):
+            yield {"type": "token", "data": {"text": "这一步没有可回溯的上下文，我们先回到当前步骤。"}}
+            return
+        step = steps[no - 1]
+        judge = {
+            "error_move": plan.get("last_error_move") or plan.get("last_feedback_hint") or "",
+            "hypothesis_kp": plan.get("last_hypothesis_kp") or "",
+        }
+        data = await build_backtrack_plan(
+            chat_fn=self._material_chat(ctx),
+            db=ctx.db,
+            rag=ctx.rag,
+            question=session.question_text or "",
+            step=step,
+            judge=judge,
+        )
+        if not data:
+            yield {
+                "type": "token",
+                "data": {"text": "这次没有在教材里找到可教学的前置链——我们先留在原题，换一种提示方式再试。"},
+            }
+            return
+        updated = dict(plan)
+        updated["last_backtrack"] = data
+        session.plan = updated
+        self._touch_plan(session)
+        meta["backtrack_layers"] = len(data.get("layers") or [])
+        meta["backtrack_source"] = data.get("source")
+        yield {
+            "type": "card",
+            "data": {
+                "card_type": "socratic_backtrack",
+                "session_id": str(session.id),
+                "step_no": no,
+                "plan": data,
+            },
+        }
 
     async def _on_hint(
         self, session: TutorSession, ctx: SkillContext, meta: dict[str, Any]
@@ -3181,6 +3472,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     interaction_form=interaction_form,
                     interaction_payload=interaction_payload,
                     spent_ms=spent_ms,
+                    client_msg_id=client_msg_id,
                 ):
                     yield ev
                 return
@@ -3196,7 +3488,14 @@ class SocraticSolverExecutor(SkillExecutor):
         placement = self._active_placement(plan)
         if placement is not None and policy.get_phase(plan) == policy.PHASE_OPENING:
             async for ev in self._on_placement_attempt(
-                session, placement, message, ctx, meta, _record=_record
+                session,
+                placement,
+                message,
+                ctx,
+                meta,
+                _record=_record,
+                client_msg_id=client_msg_id,
+                interaction_form=interaction_form,
             ):
                 yield ev
             return
@@ -3331,6 +3630,13 @@ class SocraticSolverExecutor(SkillExecutor):
                 "feedback_hint": "学生选择了下一步思路，按方向可行性继续引导",
             }
 
+        # T05 P1-8：只有真正判分的轮次写 graded_*；form 取本次判定路径
+        # （文本作答 interaction_form=None → free_text），不是最后下发的卡。
+        # 此点 session.current_step 尚未推进（_on_correct 之后才 ++），即被判步号。
+        if verdict in {"correct", "partial", "wrong"}:
+            meta["graded_step_no"] = int(session.current_step or 0)
+            meta["_graded_form"] = str(interaction_form or "free_text")
+
         if verdict == "new_problem":
             if not _record:
                 # 重新生成语义：不真放弃旧会话、不新建会话（防状态污染），
@@ -3385,7 +3691,13 @@ class SocraticSolverExecutor(SkillExecutor):
         ):
             if _record and verdict in {"wrong", "partial"}:
                 await self.record_step_outcome(
-                    session, step, verdict, judge, ctx, client_msg_id=client_msg_id
+                    session,
+                    step,
+                    verdict,
+                    judge,
+                    ctx,
+                    client_msg_id=client_msg_id,
+                    interaction_form=interaction_form,
                 )
                 policy.record_hypothesis(
                     plan, session.current_step, judge.get("misconception"), judge.get("error_move")
@@ -3631,6 +3943,8 @@ class SocraticSolverExecutor(SkillExecutor):
             # 探因形式由规则引擎定（R16 公式缺口→cloze 等），free_text 不发卡
             plan["last_verdict"] = "partial"
             plan["last_misconception"] = judge.get("misconception")
+            plan["last_error_move"] = judge.get("error_move")
+            plan["last_hypothesis_kp"] = judge.get("hypothesis_kp")
             # 预算耗尽兜底（partial 也算无进展）：必须在发下一张追问卡之前消费——
             # 2026-10-28 修复：此前 partial 分支先 probe 再查预算，且 demo_issued 后
             # 没有出口分支，导致 27/8 轮仍可无限追问（真实会话实测）。
@@ -3766,8 +4080,12 @@ class SocraticSolverExecutor(SkillExecutor):
             async for ev in self._nudge_card_events(session, lead="先做完这道题，马上就能聊别的"):
                 yield ev
 
-        # 每轮判答后发进度卡（new_problem 已由新会话的 socratic_start 覆盖）
-        if verdict != "new_problem":
+        # T05 P1：converging 轮 _on_correct 已发“converging”进度卡，这里不再补
+        # “correct”，避免同一轮两张 socratic_progress；其它 verdict 仍由这里兜底。
+        already_converging = (
+            verdict == "correct" and policy.get_phase(plan) == policy.PHASE_CONVERGING
+        )
+        if verdict != "new_problem" and not already_converging:
             yield {"type": "card", "data": await self._progress_card(session, verdict, ctx)}
 
     async def _on_correct(
@@ -4267,6 +4585,8 @@ class SocraticSolverExecutor(SkillExecutor):
         # 教师卡壳→transfer 快检）；free_text 不发卡（R17 wrong 后禁 choice）
         plan["last_verdict"] = "wrong"
         plan["last_misconception"] = judge.get("misconception")
+        plan["last_error_move"] = judge.get("error_move")
+        plan["last_hypothesis_kp"] = judge.get("hypothesis_kp")
         for ev in await self._probe_interaction_events(
             session,
             step,
@@ -4601,6 +4921,8 @@ class SocraticSolverExecutor(SkillExecutor):
         meta: dict[str, Any],
         *,
         _record: bool = True,
+        client_msg_id: str | None = None,
+        interaction_form: str | None = None,
     ) -> AsyncGenerator[dict, None]:
         """G8：placement 作答的隔离判答（DESIGN §3.5 分流规格同款）——合成步判答，
         verdict 不写原步 recent_attempts/hypotheses/轮次预算/step_stats、不入错题本。
@@ -4659,6 +4981,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     kp_code_override=placement.get("kp_code"),
                     correct_override=True,
                     weight_override=0.3,
+                    client_msg_id=client_msg_id,
+                    interaction_form=interaction_form,
                 )
             await ctx.db.flush()
             yield {
@@ -4770,6 +5094,65 @@ class SocraticSolverExecutor(SkillExecutor):
         async for event in self._enter_planning(session, ctx, {}):
             yield event
 
+    async def _step_citations(
+        self, session: TutorSession, step: dict, step_no: int, ctx: SkillContext
+    ) -> list[dict]:
+        """本步教材出处（全局知识库 RAG，1-2 条；失败 fail-open 返回空）。
+
+        每一步智能体讲解/作答卡都必须能回溯教材：优先按本步 kp_code 过滤，
+        无 kp 时用断言+理由检索。缓存进 plan.step_citations，完成卡的
+        知识追溯直接复用，避免重复检索。
+        """
+        plan = session.plan or {}
+        cache = plan.get("step_citations") if isinstance(plan.get("step_citations"), dict) else {}
+        key = str(step_no)
+        if key in cache:
+            return list(cache.get(key) or [])
+        if ctx.rag is None:
+            return []
+        query = f"{step.get('assertion') or ''} {step.get('reason') or ''}".strip()
+        if not query:
+            return []
+        kp_code = str(step.get("kp_code") or "").strip() or None
+        try:
+            res = await asyncio.wait_for(
+                ctx.rag.retrieve(
+                    query,
+                    db=ctx.db,
+                    content_type="textbook",
+                    scope="student",
+                ),
+                timeout=2.5,
+            )
+            citations: list[dict] = []
+            seen: set[str] = set()
+            for c in list(getattr(res, "chunks", []) or [])[:2]:
+                meta = getattr(c, "meta", None) or {}
+                cid = str(getattr(c, "chunk_id", "") or meta.get("chunk_id") or "")
+                if cid and cid in seen:
+                    continue
+                seen.add(cid)
+                citations.append(
+                    {
+                        "doc_title": getattr(c, "doc_title", "") or meta.get("book_name") or "教材",
+                        "chunk_id": cid,
+                        "quote": re.sub(r"\s+", " ", str(getattr(c, "content", "") or "")).strip()[:220],
+                        "kp_codes": [
+                            str(meta.get("kp_code") or kp_code or "").strip()
+                        ]
+                        if (meta.get("kp_code") or kp_code)
+                        else [],
+                    }
+                )
+            updated = dict(plan)
+            updated.setdefault("step_citations", {})[key] = citations
+            session.plan = updated
+            self._touch_plan(session)
+            return citations
+        except Exception as e:  # noqa: BLE001
+            logger.info("socratic.step_citations_failed", step=step_no, error=str(e)[:120])
+            return []
+
     async def _teaching_context(self, session: TutorSession, step: dict, ctx: SkillContext) -> str:
         """V2（DESIGN §5.2 完整版）：每轮教学上下文块（≤150 token，fail-open 查询失败留空）——
         画像薄弱 Top3 一行 + 本步 kp 掌握档 + 最近未掌握前置祖先 + 本步轮次/档位 +
@@ -4866,6 +5249,35 @@ class SocraticSolverExecutor(SkillExecutor):
         "expr_input": 1.0,
     }
 
+    @staticmethod
+    def _step_outcome_idempotency_key(
+        session: TutorSession,
+        *,
+        verdict: str,
+        judge: dict,
+        interaction_form: str | None,
+        client_msg_id: str | None,
+    ) -> str:
+        """socratic_step 幂等键（P1-4）：有 cmid 用 cmid；缺失时用判定内容摘要。
+
+        T05 之前 cmid 缺失会 `uuid.uuid4()` 铸新键——重放（resend/resume、
+        detour/twin/placement 未透传）每次都生成新键，幂等形同虚设。确定性回退
+        键保证同一判定内容的重放（同 session/step/verdict/form/证据）命中同键。
+        """
+        anchor = str(client_msg_id or "").strip()
+        if not anchor:
+            seed = "|".join(
+                (
+                    str(verdict or ""),
+                    str(interaction_form or ""),
+                    str((judge or {}).get("evidence_quote") or ""),
+                    str((judge or {}).get("error_move") or ""),
+                    str((judge or {}).get("misconception") or ""),
+                )
+            )
+            anchor = "auto:" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:24]
+        return f"socratic_step:{session.id}:{session.current_step}:{anchor}"
+
     async def record_step_outcome(
         self,
         session: TutorSession,
@@ -4882,8 +5294,13 @@ class SocraticSolverExecutor(SkillExecutor):
     ) -> None:
         """V2（DESIGN §5.1）：每步判答完成后写掌握度（软正确信号 → weight）与
         LearningEvent(socratic_step)。挂点在 _on_attempt 判答后、统一 commit 点前；
-        写入失败 log 不阻塞（fail-open）。verdict ∈ {clarification, off_topic,
-        new_problem} / kp 未解析 / was_revealed 不写。
+        写入失败 log 不阻塞（fail-open）。verdict ∉ {correct, partial, wrong} 或
+        was_revealed 不写；kp 未解析/kp 未入库仍写事件（mastery_skipped=true），
+        只跳过掌握度写回（T05 P0-2/P2-3）。
+
+        P1-4 幂等/事务纪律：幂等键优先用 client_msg_id，缺失时用判定内容确定性
+        摘要（重放不铸新键）；写入前先查同键事件；掌握度写回与事件插入同在一个
+        savepoint 内，唯一键冲突只回滚 savepoint，外层请求事务不进入 failed 态。
 
         weight 表：独立答对（档≤1）1.0 / 档2 辅助 0.7 / 档3 示范后 0.5 /
         partial 0.5 / wrong 以 correct=False weight=1.0（错误也是证据）/ 补课检验 0.3。
@@ -4905,11 +5322,42 @@ class SocraticSolverExecutor(SkillExecutor):
         if step.get("was_revealed"):
             return  # 揭示后答对含复制成分，不计掌握度（DESIGN §3.1.7）
         kp_code = kp_code_override or step.get("kp_code")
-        if not kp_code:
-            return  # KC 解析失败 → 跳过（不写孤儿记录，与 _update_mastery 防御一致）
+        # T05 P0：kp 未解析时不能把整条 socratic_step 吞掉——否则任何未种子库
+        # 都没有逐步学习事件（CONTRACT §5 FAIL）。改为：事件照写（kp_code=null，
+        # 保留 kp_name/verdict），只跳过掌握度写回，避免写孤儿掌握记录。
+        has_kp = bool(kp_code)
+        idem = self._step_outcome_idempotency_key(
+            session,
+            verdict=verdict,
+            judge=judge,
+            interaction_form=interaction_form,
+            client_msg_id=client_msg_id,
+        )
         try:
+            from sqlalchemy.exc import IntegrityError
+
             from app.gateway.student_router import _update_mastery
             from app.models.learning_event import LearningEvent
+
+            # P1-4 幂等预检：同键事件已存在（同 cmid 重放 / detour·twin·placement
+            # 的确定性回退键）→ 不二次写掌握度与事件。no_autoflush 防止预检查询
+            # 提前冲刷本事务里的其它待写行（那会在 savepoint 之外污染事务）。
+            with ctx.db.no_autoflush:
+                existing = (
+                    await ctx.db.execute(
+                        select(LearningEvent.id)
+                        .where(LearningEvent.idempotency_key == idem)
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+            if existing is not None:
+                logger.info(
+                    "socratic.step_outcome_replayed",
+                    session_id=str(session.id),
+                    step=session.current_step,
+                    idempotency_key=idem,
+                )
+                return
 
             scaffold_pos = int(step.get("scaffold_pos") or 0)
             if correct_override is not None:
@@ -4926,57 +5374,92 @@ class SocraticSolverExecutor(SkillExecutor):
                 weight = 1.0
             form_w = self.FORM_EVIDENCE_WEIGHT.get(str(interaction_form or ""), 1.0)
             weight = max(0.1, round(weight * form_w, 4))
-            await _update_mastery(
-                ctx.db,
-                uuid.UUID(ctx.user_id),
-                kp_code,
-                correct=correct,
-                hint_count=0,
-                weight=weight,
-            )
-            idem = (
-                f"socratic_step:{session.id}:{session.current_step}:{client_msg_id or uuid.uuid4()}"
-            )
-            node = routing.step_node(session.plan or {}, session.current_step)
-            ctx.db.add(
-                LearningEvent(
-                    user_id=uuid.UUID(ctx.user_id),
-                    event_type="socratic_step",
-                    source_type="chat",
-                    source_id=str(session.id),
-                    payload={
-                        "session_id": str(session.id),
-                        "step_no": session.current_step,
-                        "kp_code": kp_code,
-                        "verdict": verdict,
-                        "misconception": judge.get("misconception"),
-                        "error_move": judge.get("error_move"),
-                        "scaffold_pos": scaffold_pos,
-                        "attempts": session.attempts_on_step,
-                        "was_revealed": bool(step.get("was_revealed")),
-                        "weight": weight,
-                        "form": interaction_form,  # V3 §5.0：证据形式进事件（可评测）
-                        # ---- V4 §5.1③ / R5：数据飞轮字段 ----
-                        "spent_ms": int((session.plan or {}).get("last_spent_ms") or 0),
-                        "edit_count": int((session.plan or {}).get("last_edit_count") or 0),
-                        "fragile": bool(node.get("fragile")),
-                        "p_before": float((session.plan or {}).get("_last_p_before") or 0) or None,
-                        "p_after": (
-                            float(node.get("p_known")) if node.get("p_known") is not None else None
-                        ),
-                        "routing_reason": (session.plan or {}).get("_last_routing_reason"),
-                    },
+            mastery_skipped = not has_kp
+            updated = False
+            try:
+                # P1-4：掌握度写回 + 事件插入放进同一个 savepoint——唯一键冲突
+                # （并发重放/预检与写入之间的 race）只回滚本 savepoint，外层请求
+                # 事务仍可继续提交本轮其它状态，不会丢掉整轮。事件插入失败时
+                # savepoint 一并回滚掌握度写回（mastery 只在事件落库后保留）。
+                async with ctx.db.begin_nested():
+                    if has_kp:
+                        updated = bool(
+                            await _update_mastery(
+                                ctx.db,
+                                uuid.UUID(ctx.user_id),
+                                kp_code,
+                                correct=correct,
+                                hint_count=0,
+                                weight=weight,
+                            )
+                        )
+                        # P2-3：kp_code 非空但库里无此 KP（_update_mastery=False）
+                        # 同样如实上报 mastery_skipped，并跳过前置传播/画像失效。
+                        mastery_skipped = not updated
+                    node = routing.step_node(session.plan or {}, session.current_step)
+                    ctx.db.add(
+                        LearningEvent(
+                            user_id=uuid.UUID(ctx.user_id),
+                            event_type="socratic_step",
+                            source_type="chat",
+                            source_id=str(session.id),
+                            payload={
+                                "session_id": str(session.id),
+                                "step_no": session.current_step,
+                                "kp_code": kp_code or None,
+                                "kp_name": step.get("kp_name"),
+                                "mastery_skipped": mastery_skipped,
+                                "verdict": verdict,
+                                "misconception": judge.get("misconception"),
+                                "error_move": judge.get("error_move"),
+                                "scaffold_pos": scaffold_pos,
+                                "attempts": session.attempts_on_step,
+                                "was_revealed": bool(step.get("was_revealed")),
+                                "weight": weight,
+                                # V3 §5.0：证据形式进事件；文本作答没有 interaction_form，
+                                # 用 free_text 明确记录，避免 form=null 的遥测缺口。
+                                "form": interaction_form or "free_text",
+                                # ---- V4 §5.1③ / R5：数据飞轮字段 ----
+                                "spent_ms": int((session.plan or {}).get("last_spent_ms") or 0),
+                                "edit_count": int((session.plan or {}).get("last_edit_count") or 0),
+                                "fragile": bool(node.get("fragile")),
+                                "p_before": (
+                                    float((session.plan or {}).get("_last_p_before") or 0) or None
+                                ),
+                                "p_after": (
+                                    float(node.get("p_known"))
+                                    if node.get("p_known") is not None
+                                    else None
+                                ),
+                                "routing_reason": (session.plan or {}).get(
+                                    "_last_routing_reason"
+                                ),
+                            },
+                            idempotency_key=idem,
+                        )
+                    )
+                    await ctx.db.flush()
+            except IntegrityError:
+                # 唯一键冲突 = 同键事件已落库（并发重放）。savepoint 已回滚
+                # （含本次掌握度写回），外层事务保持可用；本轮其余状态照常提交。
+                logger.info(
+                    "socratic.step_outcome_duplicate",
+                    session_id=str(session.id),
+                    step=session.current_step,
                     idempotency_key=idem,
                 )
-            )
+                return
             # G11（DESIGN §5.1）：correct 一跳前置掌握度传播——仅限真实引导答对
             # （detour/placement 通过走 correct_override，gap_kp 已按 weight=0.3 直写，
-            # 不再二次传播）；wrong 不惩罚前置
-            if correct and correct_override is None:
+            # 不再二次传播）；wrong 不惩罚前置。P2-3：掌握度未真正写回（kp 未入库）
+            # 时不传播。
+            if has_kp and updated and correct and correct_override is None:
                 await self._propagate_prereq_credit(ctx, kp_code, session=session)
             # G4a（DESIGN §5.2）：学情已变 → 失效画像 60s 缓存（fail-open），否则
-            # 同窗口内连续两题的 teaching 块/开场画像读旧掌握度
-            await self._invalidate_profile_cache(ctx)
+            # 同窗口内连续两题的 teaching 块/开场画像读旧掌握度。
+            # kp 未解析/未入库时没有掌握度变化，不失效画像。
+            if has_kp and updated:
+                await self._invalidate_profile_cache(ctx)
         except Exception as e:  # 写入失败不阻塞引导主链路（同既有埋点纪律）
             logger.warning("socratic.record_step_outcome_failed", error=str(e)[:150])
 
@@ -5681,6 +6164,7 @@ class SocraticSolverExecutor(SkillExecutor):
         interaction_form: str | None = None,
         interaction_payload: dict | None = None,
         spent_ms: int = 0,
+        client_msg_id: str | None = None,
     ) -> AsyncGenerator[dict, None]:
         """V2（DESIGN §3.5 分流规格）：补课题作答的隔离判答——
         judge 对象 = 检验/探测/迁移合成步（不落 plan.steps）；verdict 不写原步
@@ -5783,6 +6267,8 @@ class SocraticSolverExecutor(SkillExecutor):
                         kp_code_override=detour.get("kp_code"),
                         correct_override=True,
                         weight_override=0.3,
+                        client_msg_id=client_msg_id,
+                        interaction_form=interaction_form,
                     )
                 meta["routing_reason"] = "rt_bridge"
             else:
@@ -5798,6 +6284,8 @@ class SocraticSolverExecutor(SkillExecutor):
                         kp_code_override=detour.get("kp_code"),
                         correct_override=False,
                         weight_override=0.3,
+                        client_msg_id=client_msg_id,
+                        interaction_form=interaction_form,
                     )
                 meta["routing_reason"] = "rt_bridge"
             async for ev in self._bridge_detour_pass(session, detour, plan, ctx, meta):
@@ -5843,6 +6331,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     kp_code_override=detour.get("kp_code"),
                     correct_override=True,
                     weight_override=0.3,
+                    client_msg_id=client_msg_id,
+                    interaction_form=interaction_form,
                 )
             transfer_spec = None
             try:
@@ -5925,6 +6415,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     kp_code_override=detour.get("kp_code"),
                     correct_override=False,
                     weight_override=0.3,
+                    client_msg_id=client_msg_id,
+                    interaction_form=interaction_form,
                 )
             detour["check_rounds"] = int(detour.get("check_rounds") or 0) + 1
             check_rounds = int(detour["check_rounds"])
@@ -6401,6 +6893,8 @@ class SocraticSolverExecutor(SkillExecutor):
         ctx: SkillContext,
         meta: dict[str, Any],
         _record: bool = True,
+        client_msg_id: str | None = None,
+        interaction_form: str | None = None,
     ) -> AsyncGenerator[dict, None]:
         """RC4/A8：孪生题交互回流（隔离判答——verdict 不落原步 recent_attempts/
         轮次预算；学情按 detour 检验同口径 0.3 权重回流 gap kp，失败也写）。
@@ -6427,6 +6921,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 kp_code_override=twin.get("kp_code"),
                 correct_override=verdict == "correct",
                 weight_override=0.3,
+                client_msg_id=client_msg_id,
+                interaction_form=interaction_form,
             )
         if verdict == "correct":
             if twin is not None:
@@ -6678,8 +7174,9 @@ class SocraticSolverExecutor(SkillExecutor):
             # guiding/detour：跳过是「不会/先跳过」，交回既有判定链（help/partial 语义）
             async for ev in self._on_attempt(session, message, ctx, meta, _record=True):
                 yield ev
-        self._touch_plan(session)
-        await ctx.db.flush()
+        # T05 四轮复审：skip 收尾也可能发生在 solve_pending 期间——不能整列
+        # flush 旧 plan（会把后台已写回的 steps 覆盖掉）。走运行键原子合并。
+        await self._commit_plan_safely(session, ctx)
         meta.update(
             {
                 "current_step": session.current_step,
@@ -7020,6 +7517,10 @@ class SocraticSolverExecutor(SkillExecutor):
         """V2 新卡（DESIGN §6.2）：错因分析卡——misconception_zh 由后端下发
         （单一映射源 prompts.MISCONCEPTION_NAMES_ZH），前端不自建映射。"""
         misconception = judge.get("misconception")
+        from app.skills.socratic_solver.backtrack import quick_concept_name
+
+        concept = quick_concept_name(session.question_text or "", step, judge)
+        kp_name = concept or step.get("kp_name")
         return {
             "card_type": "socratic_error_analysis",
             "session_id": str(session.id),
@@ -7029,8 +7530,18 @@ class SocraticSolverExecutor(SkillExecutor):
             "misconception_zh": prompts.MISCONCEPTION_NAMES_ZH.get(misconception),
             "error_move": judge.get("error_move"),
             "evidence_quote": judge.get("evidence_quote"),
-            "kp_name": step.get("kp_name"),
+            "kp_name": kp_name,
             "probe_question": judge.get("probe_question"),
+            "backtrack_offer": (
+                {
+                    "kp_code": step.get("kp_code"),
+                    "kp_name": kp_name or "这一步的前置",
+                    "reason": judge.get("error_move") or "",
+                    "estimated_minutes": 2,
+                }
+                if (kp_name or step.get("kp_code"))
+                else None
+            ),
         }
 
     async def _sediment_session(
@@ -7055,57 +7566,47 @@ class SocraticSolverExecutor(SkillExecutor):
                 session.plan = plan
         except Exception as e:
             logger.warning("socratic.mastery_delta_cache_failed", error=str(e)[:150])
-        try:
-            from app.models.learning_event import LearningEvent
-
-            plan = session.plan or {}
-            detours = [
-                {
-                    "kp_code": d.get("kp_code"),
-                    "kp_name": d.get("kp_name"),
-                    "status": d.get("status"),
-                    "rounds": d.get("rounds"),
-                }
-                for d in (plan.get("detours") or [])
-                if isinstance(d, dict)
-            ]
-            # G13（DESIGN §10.3 步骤 12）：会话级教学观测——档位分布/轮次消耗/detour
-            # 回归率进事件 payload + 结构化日志，与 meta.socratic 轮级信封共同构成观测面
-            metrics = self._session_metrics(plan)
-            logger.info(
-                "socratic.session_metrics",
-                session_id=str(session.id),
-                outcome=outcome,
-                **metrics,
-            )
-            ctx.db.add(
-                LearningEvent(
-                    user_id=uuid.UUID(ctx.user_id),
-                    event_type="socratic_completed",
-                    source_type="chat",
-                    source_id=str(session.id),
-                    payload={
-                        "session_id": str(session.id),
-                        "outcome": outcome,
-                        "hint_stats": self._hint_stats(session),
-                        # G13：会话累计轮次（rounds_total；旧会话回落 round_budget.used）
-                        "rounds": int(plan.get("rounds_total") or 0)
-                        or (
-                            int(plan.get("round_budget", {}).get("used") or 0)
-                            if isinstance(plan.get("round_budget"), dict)
-                            else 0
-                        ),
-                        "detours": detours,
-                        "misconceptions": self._misconception_distribution(plan),
-                        "independent": self._is_independent(session),
-                        "metrics": metrics,
-                    },
-                    idempotency_key=f"socratic_completed:{session.id}",
-                )
-            )
-        except Exception as e:
-            logger.warning("socratic.sediment_event_failed", error=str(e)[:150])
-        # butler emit（best-effort，同 learning-events 消费者 5 模式）
+        plan = session.plan or {}
+        detours = [
+            {
+                "kp_code": d.get("kp_code"),
+                "kp_name": d.get("kp_name"),
+                "status": d.get("status"),
+                "rounds": d.get("rounds"),
+            }
+            for d in (plan.get("detours") or [])
+            if isinstance(d, dict)
+        ]
+        # G13（DESIGN §10.3 步骤 12）：会话级教学观测——档位分布/轮次消耗/detour
+        # 回归率进事件 payload + 结构化日志，与 meta.socratic 轮级信封共同构成观测面
+        metrics = self._session_metrics(plan)
+        logger.info(
+            "socratic.session_metrics",
+            session_id=str(session.id),
+            outcome=outcome,
+            **metrics,
+        )
+        # T05：一次会话只落一条 socratic_completed。此前「直接 add 全量事件 +
+        # bus.emit 短事件」会写两条（短事件无 idempotency_key），实测同一 session
+        # 产生 2 条 learning_events，存在双计掌握度/管家动作风险。统一走 bus.emit：
+        # 全量 payload + 同一 idempotency_key，再由 orchestrator 消费。
+        completed_payload = {
+            "session_id": str(session.id),
+            "outcome": outcome,
+            "hint_stats": self._hint_stats(session),
+            # G13：会话累计轮次（rounds_total；旧会话回落 round_budget.used）
+            "rounds": int(plan.get("rounds_total") or 0)
+            or (
+                int(plan.get("round_budget", {}).get("used") or 0)
+                if isinstance(plan.get("round_budget"), dict)
+                else 0
+            ),
+            "detours": detours,
+            "misconceptions": self._misconception_distribution(plan),
+            "knowledge_trace": self._knowledge_trace(session),
+            "independent": self._is_independent(session),
+            "metrics": metrics,
+        }
         try:
             from app.butler.event_bus import get_event_bus
             from app.butler.orchestrator import get_orchestrator
@@ -7117,7 +7618,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 event_type="socratic_completed",
                 source_type="chat",
                 source_id=str(session.id),
-                payload={"outcome": outcome, "session_id": str(session.id)},
+                payload=completed_payload,
+                idempotency_key=f"socratic_completed:{session.id}",
             )
             if ev is not None:
                 await get_orchestrator().dispatch(ctx.db, ev)
@@ -7255,9 +7757,27 @@ class SocraticSolverExecutor(SkillExecutor):
         self, meta: dict[str, Any], plan: dict, *, verdict: str | None
     ) -> None:
         """V2（DESIGN §6.3）：结构化信封 meta.socratic——阶段/脚手架/判分/错因/kp/
-        绕行/轮次/泄题计数，随信封落库供历史回显与评测。"""
-        step_no = int(meta.get("current_step") or 0)
+        绕行/轮次/泄题计数，随信封落库供历史回显与评测。
+
+        P1-8/P2-6：graded_step_no/_graded_form 只在真正判分的轮次写入（见
+        _on_attempt/_on_interact）；消费后从 meta pop，内部下划线键不再随
+        _result_meta → done.meta 下发。
+        """
+        graded_step_no = meta.pop("graded_step_no", None)
+        graded_form = meta.pop("_graded_form", None)
+        graded_form_reason = meta.pop("_graded_form_reason", None)
+        # 优先用刚判定的步号，而不是推进后的 current_step；否则答对后
+        # round_used/form 会指向下一步，前端进度与验收遥测失真。
+        step_no = int(graded_step_no or meta.get("current_step") or 0)
         block = policy.build_meta_socratic(plan, verdict=verdict, step_no=step_no)
+        if graded_step_no:
+            block["graded_step_no"] = int(graded_step_no)
+        # 本轮实际判定的交互形式（不是刚下发的新卡）；新卡可能已经写入
+        # interaction_history[-1]，直接读会把 form 指到下一步。
+        if graded_form:
+            block["form"] = graded_form
+            block["form_reason"] = graded_form_reason
+            block["graded_form"] = graded_form
         if verdict:
             block["verdict"] = verdict
         block["misconception"] = meta.get("misconception")
@@ -7466,6 +7986,84 @@ class SocraticSolverExecutor(SkillExecutor):
             logger.warning("socratic.figure_vision_failed", error=str(e)[:150])
             return None
 
+    @staticmethod
+    def _strip_figure_answer_metadata(payload: dict) -> dict:
+        """剥离 figure 预览载荷里的答案性元数据（顶层、figure_params.params、solid 三层）。
+
+        T05 P1：实测 future-step 入场 figure 的 `figure_params.params.points` 携带
+        了 roots/extrema（x=-1、x=1）；frames 本身安全，但元数据可被前端重绘泄题。
+        构帧（帧 1）刻意隐藏的答案性要素也必须从预览载荷剥离：function 的
+        `asymptotes`；triangle2d/3d 的 `circumcircle`/`right_angle`；conic 的
+        `show_aux`/`show_focal_radii`；sphere 的 `r`/`center`，以及 three.js 场景
+        `solid.solids[].radius/center`。前端静态展示只用预先渲染的 frames
+        （data URI），剥离这些键不影响本帧 SVG。
+        只改拷贝，不动原始 plan/figure（copy-on-write）。
+        """
+        safe = dict(payload or {})
+        fp = safe.get("figure_params")
+        if not isinstance(fp, dict):
+            return safe
+        fp = dict(fp)
+        for key in (
+            "points",
+            "roots",
+            "extrema",
+            "solutions",
+            "answers",
+            "truth",
+            "final_answer",
+        ):
+            fp.pop(key, None)
+        fig_type = str(fp.get("type") or "")
+        inner = fp.get("params")
+        if isinstance(inner, dict):
+            inner = dict(inner)
+            for key in ("points", "roots", "extrema", "solutions", "answers", "labels", "truth"):
+                inner.pop(key, None)
+            if fig_type == "function":
+                # 帧 1 只画坐标系与曲线；渐近线是第二帧才揭示的答案性要素。
+                inner.pop("asymptotes", None)
+            elif fig_type in ("triangle2d", "triangle3d"):
+                inner.pop("circumcircle", None)
+                inner.pop("right_angle", None)
+            elif fig_type == "conic":
+                inner.pop("show_aux", None)
+                inner.pop("show_focal_radii", None)
+            elif fig_type == "sphere":
+                # 球半径/球心是外接球题的答案数值；内接几何体边长是题干已知信息。
+                inner.pop("r", None)
+                inner.pop("center", None)
+                nested = inner.get("solid")
+                if isinstance(nested, dict):
+                    nested = dict(nested)
+                    nested_params = nested.get("params")
+                    if isinstance(nested_params, dict):
+                        nested_params = dict(nested_params)
+                        nested_params.pop("r", None)
+                        nested_params.pop("center", None)
+                        nested["params"] = nested_params
+                    inner["solid"] = nested
+            fp["params"] = inner
+        # N6 可拖动 3D 场景：球心/半径是答案性数值，预览不下发；多面体顶点保留。
+        solid = safe.get("solid")
+        if isinstance(solid, dict):
+            solid = dict(solid)
+            solids = solid.get("solids")
+            if isinstance(solids, list):
+                cleaned = []
+                for item in solids:
+                    if isinstance(item, dict):
+                        item = dict(item)
+                        if item.get("kind") == "sphere":
+                            item.pop("radius", None)
+                            item.pop("center", None)
+                    cleaned.append(item)
+                solid["solids"] = cleaned
+            safe["solid"] = solid
+        safe["figure_params"] = fp
+        return safe
+
+
     async def _figure_events(
         self, session: TutorSession, step_no: int, *, frame_limit: int | None = None
     ) -> AsyncGenerator[dict, None]:
@@ -7493,6 +8091,10 @@ class SocraticSolverExecutor(SkillExecutor):
         src_sha = (session.plan or {}).get("problem_source_sha256")
         if src_sha:
             payload["problem_source_sha256"] = str(src_sha)
+        # T05 P1：引导预览（frame_limit 有值）只给构图帧，剥离答案点元数据，
+        # 防止 points/roots/extrema 提前泄题；全帧回放/已判定步保留完整参数。
+        if frame_limit is not None:
+            payload = self._strip_figure_answer_metadata(payload)
         yield {"type": "figure", "data": payload}
 
     def _figure_context_block(self, session: TutorSession, step_no: int) -> str:
@@ -7895,11 +8497,64 @@ class SocraticSolverExecutor(SkillExecutor):
         plan[key] = value
         session.plan = plan
 
+    async def _restore_plan_runtime(
+        self, session: TutorSession, ctx: SkillContext, snapshot_plan: dict
+    ) -> None:
+        """regenerate 收尾：只恢复运行键，保留 DB 当前 solve 键（steps 等）。
+
+        regenerate 快照在请求开始时抓取；若后台求解在请求期间完成写回，整列
+        恢复快照会把 steps 覆盖回空。这里用 JSONB 运行键合并，随后把 ORM plan
+        标记为已提交，commit 只写被恢复的其它列。
+        """
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        payload = {
+            k: snapshot_plan.get(k) for k in RUNTIME_PLAN_KEYS if k in snapshot_plan
+        }
+        try:
+            with ctx.db.no_autoflush:
+                await self._write_plan_merge(ctx.db, str(session.id), payload)
+            set_committed_value(session, "plan", snapshot_plan)
+            await ctx.db.commit()
+            with contextlib.suppress(Exception):
+                await ctx.db.refresh(session)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("socratic.regenerate_restore_failed", error=str(e)[:150])
+            with contextlib.suppress(Exception):
+                await ctx.db.rollback()
+
+    async def _commit_plan_safely(self, session: TutorSession, ctx: SkillContext) -> None:
+        """提交本轮：求解未完成时只用 JSONB 原子合并运行键，绝不整列写 plan。
+
+        - 求解期间 DB plan 的 solve 键（steps/final_answer/solve_pending/…）由
+          后台 `_write_plan_merge` 拥有；本轮若整列提交旧 plan 会覆盖 steps。
+        - 这里只 `plan = plan || runtime_payload`（RUNTIME_PLAN_KEYS），后台的
+          solve 键原样保留；随后把 ORM plan 标记为已提交，避免 commit 再整列写。
+        - 提交后 refresh，让本请求后续代码看到已合并的 steps（若有）。
+        """
+        plan = session.plan or {}
+        if plan.get("solve_pending"):
+            from sqlalchemy.orm.attributes import set_committed_value
+
+            payload = {k: plan.get(k) for k in RUNTIME_PLAN_KEYS if k in plan}
+            try:
+                # no_autoflush：不能让本事务先把旧 plan flush 出去（那会覆盖 steps）
+                with ctx.db.no_autoflush:
+                    await self._write_plan_merge(ctx.db, str(session.id), payload)
+                set_committed_value(session, "plan", plan)
+                await ctx.db.commit()
+            finally:
+                with contextlib.suppress(Exception):
+                    await ctx.db.refresh(session)
+        else:
+            self._touch_plan(session)
+            await ctx.db.commit()
+
     @staticmethod
     def _touch_plan(session: TutorSession) -> None:
         """触发 plan JSONB 列的变更检测（SQLAlchemy 不追踪 dict 原地修改，且浅拷贝
         与旧值 == 相等仍不算变化——必须 flag_modified 无条件标记 dirty；
-        policy 层对 plan/steps 的就地写入必须经此才会持久化）"""
+        policy 层对 plan/steps 的原地写入必须经此才会持久化）"""
         from sqlalchemy.orm.attributes import flag_modified
 
         flag_modified(session, "plan")
@@ -8761,17 +9416,64 @@ class SocraticSolverExecutor(SkillExecutor):
             if isinstance(d, dict)
         ]
 
+    def _knowledge_trace(self, session: TutorSession) -> list[dict]:
+        """完成卡知识追溯：每步 kp/状态/尝试/教材出处（来自 plan.step_citations）。"""
+        plan = session.plan or {}
+        steps = plan.get("steps") or []
+        cache = plan.get("step_citations") if isinstance(plan.get("step_citations"), dict) else {}
+        out: list[dict] = []
+        for i, step in enumerate(steps, start=1):
+            if not isinstance(step, dict):
+                continue
+            wrong = int(step.get("wrong_count") or 0)
+            correct = int(step.get("correct_count") or 0)
+            hints = int(step.get("help_count") or 0)
+            if step.get("was_revealed"):
+                status = "revealed"
+            elif wrong and correct:
+                status = "corrected"
+            elif hints:
+                status = "hinted"
+            elif correct:
+                status = "first_try"
+            else:
+                status = "pending"
+            out.append(
+                {
+                    "step_no": i,
+                    "kp_code": step.get("kp_code"),
+                    "kp_name": step.get("kp_name"),
+                    "status": status,
+                    "attempts": wrong + correct,
+                    "hints": hints,
+                    "citations": list(cache.get(str(i)) or [])[:1],
+                }
+            )
+        return out
+
     def _complete_card(self, session: TutorSession, *, outcome: str) -> dict:
         """完成卡：思考轨迹回放数据（步骤 + 每步作答/提示统计 + 用时 + 难度 + 验证标）"""
         plan = session.plan or {}
         duration_s = None
         if session.completed_at and session.created_at:
             duration_s = max(0, int((session.completed_at - session.created_at).total_seconds()))
+        steps = [dict(s) for s in (plan.get("steps") or []) if isinstance(s, dict)]
+        # 学生实际做过回溯时，完成卡以回溯目标为本次学习的知识点：
+        # 步骤 KC 可能被标成相邻曲线（真实案例：双曲线题标成椭圆），
+        # 完成卡不能把“本次掌握度变化”记到没学过的知识点上。
+        focus = (plan.get("last_backtrack") or {}).get("target") or {}
+        if focus.get("kp_code"):
+            for s in steps:
+                s["kp_name"] = focus.get("kp_name")
+                s["kp_code"] = focus.get("kp_code")
+        delta = plan.get("_mastery_delta_cache") or []
+        if focus.get("kp_code"):
+            delta = [d for d in delta if d.get("kp_code") == focus.get("kp_code")]
         return {
             "card_type": "socratic_complete",
             "session_id": str(session.id),
             "outcome": outcome,
-            "steps": plan.get("steps", []),
+            "steps": steps,
             "final_answer": plan.get("final_answer"),
             "hint_stats": self._hint_stats(session),
             "difficulty": plan.get("difficulty", "medium"),
@@ -8779,7 +9481,8 @@ class SocraticSolverExecutor(SkillExecutor):
             "duration_s": duration_s,
             "step_stats": plan.get("step_stats") or {},
             # V2 卡片族扩展（DESIGN §6.2）：掌握度增量（before 取 mastery_baseline）+ 补课摘要
-            "mastery_delta": plan.get("_mastery_delta_cache") or [],
+            "mastery_delta": delta,
+            "focus_kp": focus or None,
             "detour_summary": self._detour_summary(plan),
             "misconceptions": self._misconception_distribution(plan),
             # V3（W7 §2.1）：第五出口「出一道考考 AI」——opt-in transfer（四出口 KEEP；

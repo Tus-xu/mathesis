@@ -88,6 +88,107 @@ def prereq_chain(edges: list[tuple[str, str]], kp_code: str, max_depth: int = 4)
     return chain
 
 
+async def prereq_paths(
+    db: AsyncSession,
+    kp_code: str,
+    *,
+    max_depth: int = 3,
+    max_paths: int = 48,
+    branch: int = 4,
+) -> list[list[dict]]:
+    """从目标知识点出发的**连贯**前置路径（每条路径逐跳相连，不跨层拼接）。
+
+    `prereq_layers` 是 BFS 扁平分层：同一深度可能来自不同父节点，取“每层一个”
+    会拼出一条并不存在的链。回溯弹层要讲给学生听，必须是真实路径，因此这里
+    做有界 DFS（每跳最多 branch 条、总路径 max_paths 条），只保留有教材切片的
+    可教学节点。返回项：depth/kp_code/kp_name/confidence/evidence/via。
+    """
+    from app.models.chunk import Chunk
+    from app.models.knowledge_doc import KnowledgeDoc
+
+    edge_rows = (
+        await db.execute(
+            select(
+                KpPrerequisite.kp_code,
+                KpPrerequisite.prereq_code,
+                KpPrerequisite.confidence,
+                KpPrerequisite.evidence,
+            ).where(KpPrerequisite.status == "approved")
+        )
+    ).all()
+    adj: dict[str, list[dict]] = {}
+    all_codes: set[str] = set()
+    for code, pre, conf, evidence in edge_rows:
+        adj.setdefault(code, []).append(
+            {
+                "code": pre,
+                "confidence": float(conf or 0.5),
+                "evidence": evidence or "",
+            }
+        )
+        all_codes.add(code)
+        all_codes.add(pre)
+    if not adj:
+        return []
+
+    names = await kp_name_map(db, list(all_codes))
+    kp_rows = (
+        await db.execute(
+            select(KnowledgePoint.code, KnowledgePoint.id).where(
+                KnowledgePoint.code.in_(list(all_codes))
+            )
+        )
+    ).all()
+    code_by_id = {pid: code for code, pid in kp_rows}
+    material_ids: set = set()
+    chunk_rows = (
+        await db.execute(
+            select(Chunk.kp_ids)
+            .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
+            .where(
+                Chunk.deleted_at.is_(None),
+                KnowledgeDoc.deleted_at.is_(None),
+                KnowledgeDoc.source_type == "textbook",
+            )
+        )
+    ).all()
+    for (kp_ids,) in chunk_rows:
+        for pid in kp_ids or []:
+            material_ids.add(pid)
+    material_codes = {code_by_id[pid] for pid in material_ids if pid in code_by_id}
+
+    paths: list[list[dict]] = []
+
+    def dfs(node: str, path: list[dict], seen: set[str]) -> None:
+        if path:
+            paths.append(list(path))
+            if len(paths) >= max_paths * 4:
+                return
+        if len(path) >= max_depth:
+            return
+        cands = [
+            e
+            for e in adj.get(node, [])
+            if e["code"] not in seen and e["code"] != kp_code and e["code"] in material_codes
+        ]
+        cands.sort(key=lambda e: (-e["confidence"], e["code"]))
+        for edge in cands[:branch]:
+            item = {
+                "depth": len(path) + 1,
+                "kp_code": edge["code"],
+                "kp_name": names.get(edge["code"]) or edge["code"],
+                "confidence": edge["confidence"],
+                "evidence": edge["evidence"],
+                "via": node,
+                "has_material": True,
+            }
+            dfs(edge["code"], [*path, item], {*seen, edge["code"]})
+
+    dfs(kp_code, [], {kp_code})
+    paths.sort(key=lambda p: (len(p), sum(float(x["confidence"]) for x in p)), reverse=True)
+    return paths[:max_paths]
+
+
 async def kp_name_map(db: AsyncSession, codes: list[str | None]) -> dict[str, str]:
     """码 → 名称（与 growth 服务同职责的轻量版；None/空码跳过）。"""
     valid = [c for c in codes if c]
@@ -221,3 +322,100 @@ async def assert_code_alignment(db: AsyncSession) -> dict:
     missing = sorted(edge_codes - kp_codes)
     coverage = (len(edge_codes) - len(missing)) / len(edge_codes)
     return {"total": len(edge_codes), "missing": missing, "coverage": round(coverage, 4)}
+
+
+async def prereq_layers(
+    db: AsyncSession, kp_code: str, *, max_depth: int = 3
+) -> list[dict]:
+    """分层前置链（供知识回溯弹层）：返回每个上游节点的深度/边置信度/是否有教材切片。
+
+    与 `locate_gap` 共用 approved 边口径，但不做掌握度筛选——回溯是教学动作，
+    目标可以是“学生这次卡住的知识点”的直接前置，而不是只看 mastery<0.4。
+    `has_material` 由教材切片（knowledge_docs.source_type='textbook' + chunks.kp_ids）
+    决定；没有教材材料的节点不能作为补课层（避免“图谱红点无法教学”）。
+    """
+    from app.models.chunk import Chunk
+    from app.models.knowledge_doc import KnowledgeDoc
+
+    edge_rows = (
+        await db.execute(
+            select(
+                KpPrerequisite.kp_code,
+                KpPrerequisite.prereq_code,
+                KpPrerequisite.confidence,
+                KpPrerequisite.evidence,
+            ).where(KpPrerequisite.status == "approved")
+        )
+    ).all()
+    adj: dict[str, list[dict]] = {}
+    for code, pre, conf, evidence in edge_rows:
+        adj.setdefault(code, []).append(
+            {"code": pre, "confidence": float(conf or 0.5), "evidence": evidence or ""}
+        )
+    # 节点名
+    codes: set[str] = set()
+    frontier = [kp_code]
+    visited = {kp_code}
+    levels: list[dict] = []
+    for depth in range(1, max_depth + 1):
+        nxt: list[str] = []
+        for node in frontier:
+            for edge in sorted(adj.get(node, []), key=lambda e: (-e["confidence"], e["code"])):
+                pre = edge["code"]
+                if pre in visited:
+                    continue
+                visited.add(pre)
+                levels.append(
+                    {
+                        "depth": depth,
+                        "kp_code": pre,
+                        "confidence": edge["confidence"],
+                        "evidence": edge["evidence"],
+                        "via": node,
+                    }
+                )
+                codes.add(pre)
+                nxt.append(pre)
+        if not nxt:
+            break
+        frontier = nxt
+    if not levels:
+        return []
+
+    name_rows = (
+        await db.execute(
+            select(KnowledgePoint.code, KnowledgePoint.name).where(
+                KnowledgePoint.code.in_(codes)
+            )
+        )
+    ).all()
+    names = {c: n for c, n in name_rows}
+    kp_rows = (
+        await db.execute(
+            select(KnowledgePoint.code, KnowledgePoint.id).where(
+                KnowledgePoint.code.in_(codes)
+            )
+        )
+    ).all()
+    id_to_code = {pid: code for code, pid in kp_rows}
+    material_ids: set = set()
+    chunk_rows = (
+        await db.execute(
+            select(Chunk.kp_ids)
+            .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
+            .where(
+                Chunk.deleted_at.is_(None),
+                KnowledgeDoc.deleted_at.is_(None),
+                KnowledgeDoc.source_type == "textbook",
+            )
+        )
+    ).all()
+    for (kp_ids,) in chunk_rows:
+        for pid in kp_ids or []:
+            material_ids.add(pid)
+    for item in levels:
+        code = item["kp_code"]
+        pid = next((p for p, c in id_to_code.items() if c == code), None)
+        item["kp_name"] = names.get(code) or code
+        item["has_material"] = bool(pid and pid in material_ids)
+    return levels

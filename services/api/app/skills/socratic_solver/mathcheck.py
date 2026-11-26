@@ -14,7 +14,11 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.skills.socratic_solver.parsing import extract_math_expr, normalize_for_compare
+from app.skills.socratic_solver.parsing import (
+    extract_math_expr,
+    extract_unique_math_expr,
+    normalize_for_compare,
+)
 
 # 快速通道变量门槛的函数名白名单（原 main._JUDGE_FN_TOKENS，C-P2-13 同源）
 FN_TOKENS = frozenset(
@@ -86,8 +90,11 @@ async def judge_fastpath(
     返回 True=等价可判 correct；False=抽出了式但不等价（继续走 LLM 判答）；
     None=没有可比对式（快速通道不适用）。
     """
+    # T05 P0：多公式断言不能走「取最后一个片段」的 sympy 快速通道——
+    # 否则学生提交 `(1,+∞)` 这类片段也会被判 correct。断言必须恰好一个行内
+    # 公式；学生输入仍用通用抽取（支持无 $ 的直接输入），片段只在单一断言下比较。
     student_expr = extract_math_expr(message)
-    step_expr = extract_math_expr(assertion or "")
+    step_expr = extract_unique_math_expr(assertion or "")
     if not (student_expr and step_expr):
         return None
     if not variable_gate_ok(student_expr, step_expr):
@@ -100,7 +107,9 @@ async def judge_fastpath(
 
 # ========== 表达式结构比对（assemble 差异定位，确定性、零 IO） ==========
 
-_STRUCT_TOKEN_RE = re.compile(r"\d+\.?\d*|[A-Za-z]+|[+\-*/^=<>≤≥(){}]|\\frac|\\sqrt|\\pi")
+_STRUCT_TOKEN_RE = re.compile(
+    r"\d+\.?\d*|[A-Za-z]+|['′]+|[+\-*/^=<>≤≥(){}]|\\frac|\\sqrt|\\pi"
+)
 
 
 def tokenize_expr(text: str) -> list[str]:

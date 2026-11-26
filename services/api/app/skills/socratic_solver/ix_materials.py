@@ -22,7 +22,11 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.skills.socratic_solver import prompts
-from app.skills.socratic_solver.parsing import extract_math_expr, find_leak, normalize_for_compare
+from app.skills.socratic_solver.parsing import (
+    extract_unique_math_expr,
+    find_leak,
+    normalize_for_compare,
+)
 
 ChatFn = Callable[..., Awaitable[str | None]]
 
@@ -47,9 +51,16 @@ _GOAL_WORDS = (
 )
 _BINDER_WORDS = ("且", "并且", "则", "那么", "即", "其中")
 
-# 程序化分词：中文按 1-3 字词块 + 数学表达式整体（$...$ 与字母数字串）
+# 程序化分词：中文按 1-3 字词块 + 数学表达式整体（$...$、根式、字母数字串）。
+# 末尾的 `[^\s]` 是保真兜底：任何未命中的可见字符（√、π、±、∞、°…）都必须保留，
+# 否则 findall 会静默丢掉它们，把“√7 倍”显示成“7 倍”，题干语义被改写。
 _TOKEN_RE = re.compile(
-    r"\$[^$]+\$|[A-Za-z_][A-Za-z0-9_]{0,3}(?:\^\d+|\d+)?|\d+\.?\d*|[一-鿿]{1,2}|[=<>≤≥+\-*/^()（），,。;；:：]"
+    r"\$[^$]+\$"
+    r"|√\s*\d+(?:\.\d+)?"
+    r"|[A-Za-z][A-Za-z0-9]*(?:\^\d+)?"
+    r"|\d+(?:\.\d+)?"
+    r"|[一-鿿]{1,2}"
+    r"|[^\s]"
 )
 
 
@@ -58,13 +69,6 @@ def tokenize_question(question: str) -> list[str]:
     return _TOKEN_RE.findall((question or "").strip())
 
 
-def _lexicon_targets(tokens: list[str]) -> list[list[int]]:
-    """词表兜底 targets：命中已知/要求/限定词的 token 区间（单 token 粒度）"""
-    out: list[list[int]] = []
-    for i, tok in enumerate(tokens):
-        if any(w in tok for w in _KNOWN_WORDS) or any(w in tok for w in _GOAL_WORDS):
-            out.append([i, i + 1])
-    return out[:12] or ([[0, min(3, len(tokens))]] if tokens else [])
 
 
 def _leak_check(text: str, plan: dict, current_step: int) -> bool:
@@ -95,8 +99,12 @@ async def _chat_json(
     if not raw:
         return None
     try:
-        m = re.search(r"\{.*\}|\[.*\]", raw, re.DOTALL)
-        return json.loads(m.group(0)) if m else None
+        text = (raw or "").lstrip()
+        start = min([i for i in (text.find("{"), text.find("[")) if i >= 0], default=-1)
+        if start < 0:
+            return None
+        obj, _ = json.JSONDecoder().raw_decode(text[start:])
+        return obj
     except (json.JSONDecodeError, TypeError):
         return None
 
@@ -104,41 +112,103 @@ async def _chat_json(
 # ========== §5.1 annotate（tokens 模式；figure/lasso 模式的 hit_regions 由图形层派生） ==========
 
 
-async def build_annotate_tokens_spec(
-    chat_fn: ChatFn, question: str, *, plan: dict, current_step: int, mode: str = "tokens"
-) -> dict | None:
-    """第一幕 tokens 划选物料：程序化分词 + targets 轻标（LLM 5s → 词表兜底）"""
-    tokens = tokenize_question(question)
-    if len(tokens) < 4:
+def _compact_reading_text(text: str) -> str:
+    return "".join((text or "").split())
+
+
+def _quote_to_token_span(tokens: list[str], quote: str) -> list[int] | None:
+    """把 LLM 给的逐字 quote 映射为 token 半开区间 [start, end)。"""
+    target = _compact_reading_text(quote)
+    if not target:
         return None
-    data = await _chat_json(
-        chat_fn,
-        prompts.ANNOTATE_TARGET_SYSTEM,
-        "题干："
-        + (question or "")[:600]
-        + "\ntokens："
-        + json.dumps(tokens[:80], ensure_ascii=False),
-        timeout=_TARGET_TAG_TIMEOUT_S,
-    )
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    for tok in tokens:
+        c = _compact_reading_text(tok)
+        spans.append((pos, pos + len(c)))
+        pos += len(c)
+    full = "".join(_compact_reading_text(t) for t in tokens)
+    idx = full.find(target)
+    if idx < 0:
+        return None
+    end_ch = idx + len(target)
+    start_i = next((i for i, (s, e) in enumerate(spans) if s <= idx < e), None)
+    end_i = next((i for i, (s, e) in enumerate(spans) if s < end_ch <= e), None)
+    if start_i is None or end_i is None or end_i < start_i:
+        return None
+    return [start_i, end_i + 1]
+
+
+async def build_annotate_tokens_spec(
+    chat_fn: ChatFn,
+    question: str,
+    *,
+    plan: dict,
+    current_step: int,
+    mode: str = "tokens",
+    reading_plan: dict | None = None,
+) -> dict | None:
+    """第一幕 tokens 划选物料：**LLM 分词 + LLM 读题标注**，正则只做坐标校验。
+
+    tokens 必须按顺序拼回干净题干（忽略空白），targets 用逐字 quote 给出、
+    由后端映射成 token 区间。连续两次不合契约就返回 None（上层改走复述卡），
+    没有词表兜底，绝不把“已知/求”这类规则词当成对题目的理解。
+    """
+    if len(_compact_reading_text(question)) < 8:
+        return None
+    rp = reading_plan or {}
+    focus = [str(x)[:24] for x in (rp.get("reading_focus") or []) if str(x).strip()][:3]
+    lead = str(rp.get("reading_task") or rp.get("reading_lead") or "")[:120]
+    tokens: list[str] = []
     targets: list[list[int]] = []
-    if isinstance(data, dict) and isinstance(data.get("targets"), list):
-        for pair in data["targets"]:
-            try:
-                s, e = int(pair[0]), int(pair[1])
-                if 0 <= s < e <= len(tokens):
-                    targets.append([s, e])
-            except (TypeError, ValueError, IndexError):
+    labels: list[str] = []
+    for attempt in range(2):
+        data = await _chat_json(
+            chat_fn,
+            prompts.ANNOTATE_TARGET_SYSTEM,
+            "题干："
+            + (question or "")[:800]
+            + "\n本题读题重点："
+            + json.dumps(focus or ["已知条件", "要求的量"], ensure_ascii=False)
+            + ("\n上一次分词拼接与题干不一致或 quote 未命中，请重写。" if attempt else ""),
+            timeout=_TARGET_TAG_TIMEOUT_S,
+            max_tokens=700,
+        )
+        if not isinstance(data, dict):
+            continue
+        candidate_tokens = [
+            str(x) for x in (data.get("tokens") or []) if str(x).strip()
+        ]
+        if not candidate_tokens:
+            continue
+        if _compact_reading_text("".join(candidate_tokens)) != _compact_reading_text(question):
+            continue
+        candidate_targets: list[list[int]] = []
+        candidate_labels: list[str] = []
+        for item in data.get("targets") or []:
+            if not isinstance(item, dict):
                 continue
-    if not targets:
-        targets = _lexicon_targets(tokens)
-    if not targets:
+            span = _quote_to_token_span(candidate_tokens, str(item.get("quote") or ""))
+            if span is None:
+                continue
+            candidate_targets.append(span)
+            label = str(item.get("label") or item.get("kind") or "").strip()
+            if label:
+                candidate_labels.append(label[:20])
+        if candidate_targets:
+            tokens = candidate_tokens
+            targets = candidate_targets
+            labels = candidate_labels
+            break
+    if not tokens or not targets:
         return None
     return {
         "mode": mode,
         "canvas": {"type": "tokens", "text": question, "tokens": tokens},
-        "targets_hint": ["已知条件", "要求的量", "关键限定词"],
+        "targets_hint": labels or focus or ["已知条件", "要求的量"],
         "n_expected": len(targets),
         "_targets": targets,
+        "prompt_lead": lead,
     }
 
 
@@ -349,12 +419,26 @@ def _inject_restate_flaw(portrait: list[str], rng_seed: int) -> tuple[list[str],
 
 
 def _slice_card_text(assertion: str, reason: str) -> str:
-    """assertion+reason → 「做什么」短句（程序化：剥结论、截断）"""
-    text = re.sub(r"\$[^$]*\$", "□", assertion or "")
+    """assertion+reason → 「做什么」短句（程序化：剥公式、优先方法名、截断）。
+
+    T05 三轮复审：整步断言都是公式时，旧实现把每个 $...$ 换成 □，卡面只剩
+    “□”/“□ 的驻点为 □ 与 □”这类残句，学生无法知道卡片在说什么。断言含
+    多个公式或剥掉公式后几乎为空时，改用 reason 首分句（方法名/动作），
+    既保留“排步骤”的学习动作，又不展示本步答案式。
+    """
+    def _mask_formulas(s: str) -> str:
+        # 公式→“式”：保留“做什么”的语法，不展示系数/结论（planning 卡不泄题）
+        return re.sub(r"\s*\$[^$]*\$\s*", "式", s or "")
+
+    formulas = re.findall(r"\$[^$]*\$", assertion or "")
+    text = _mask_formulas(assertion)
     text = re.sub(r"[。；;]", "", text)
-    text = re.sub(r"^(所以|因此|则|即|于是|得到|故)", "", text.strip())
-    text = text[:26] or (reason or "推进这一步")[:20]
-    return text
+    text = re.sub(r"^(所以|因此|则|即|于是|得到|故)", "", text.strip()).strip()
+    reason_clean = re.split(r"最终答案|难度", reason or "")[0]
+    method = _mask_formulas(re.split(r"[，,。；;]", reason_clean.strip())[0]).strip()[:20]
+    if method and (len(text) < 8 or len(formulas) >= 2):
+        return method
+    return text[:26] or method or "推进这一步"
 
 
 async def build_sequence_spec(
@@ -461,6 +545,13 @@ async def build_route_commit_spec(
 
 # ========== §5.6 assemble 表达式拼装 ==========
 
+# 与前端 frontend/src/components/chat/interaction/ExprAssembler.vue 的
+# MAX_TOKENS=12 对齐：exprAssembler 用 countAtoms 统计已拼原子数，达到 12 时
+# 锁死符号面板（只能点选、无自由输入），而 submit 只提交拼装栈（不含 seed）。
+# 目标式 token 数 > 12 的拼装卡在真实 UI 里永远拼不完，必须返回 None 交
+# 调用方降级 free_text（T05 review P1-2）。
+_ASSEMBLE_MAX_TOKENS = 12
+
 
 def build_assemble_spec(
     step: dict,
@@ -470,28 +561,49 @@ def build_assemble_spec(
     plan: dict | None = None,
     current_step: int = 0,
 ) -> dict | None:
-    """从本步断言抽目标式作 _answers；seed=上一步式；面板=目标式 tokens + 干扰符号"""
-    answer = extract_math_expr(str(step.get("assertion") or ""))
+    """从本步断言抽目标式作 _answers；seed=上一步式；面板=目标式 tokens + 干扰符号。
+
+    T05 P0：多公式断言不能取最后一个片段当拼装目标；无法确定唯一目标时返回 None。
+    T05 P1-2：目标式 token 数超过前端 ExprAssembler 上限（12）时返回 None——
+    UI 拼不完整张卡，降级 free_text。
+    """
+    answer = extract_unique_math_expr(str(step.get("assertion") or ""))
     if not answer:
         return None
     seed = ""
     if prev_step is not None:
-        seed = extract_math_expr(str(prev_step.get("assertion") or "")) or ""
+        seed = extract_unique_math_expr(str(prev_step.get("assertion") or "")) or ""
     from app.skills.socratic_solver.mathcheck import tokenize_expr
 
-    toks = [t for t in tokenize_expr(answer) if t.strip()][:10]
-    distractors = ["\\frac", "^"]
+    # T05 P1：面板必须包含答案的**全部** token（含 f' 的撇号、负号、数字），
+    # 否则 ExprAssembler 只能点选、学生永远拼不出正确式；干扰符不得与答案
+    # token 重合（旧实现 ^ 既在答案里又算干扰，正确拼装也会被判 wrong）。
+    toks = [t for t in tokenize_expr(answer) if t.strip()]
+    # ExprAssembler 每个 palette token = 1 个原子（模板键除外，本 spec 不发模板键），
+    # 因此 token 数即可拼完所需的最少点选次数；超过 12 时面板先锁死，卡片不可完成。
+    if len(toks) > _ASSEMBLE_MAX_TOKENS:
+        return None
+    # T05 二轮复审：tokenizer 会丢弃逗号/方括号等字符（如 (1,-4)、区间并集），
+    # 面板按答案顺序只能拼出 (1-4)——结构化卡永远做不对。这里要求 token 序列
+    # 归一化后能还原答案，否则返回 None 交 T18（expr_input/free_text）。
+    if normalize_for_compare("".join(toks)) != normalize_for_compare(answer):
+        return None
+    answer_tokens = set(toks)
+    distractors = [d for d in ("\\frac", "^") if d not in answer_tokens]
     palette = [
         {"t": "num" if t[0].isdigit() else ("var" if t[0].isalpha() else "op"), "v": t}
         for t in dict.fromkeys(toks)
     ]
     for d in distractors:
         palette.append({"t": "op", "v": d})
+    # T05 P1：structure_hint 是学生可见的；reason 可能含公式答案
+    # （如「多项式求导法则，$(x^3)'=3x^2$…」），只取第一个分句的方法名。
+    hint = re.split(r"[，,。;；]", str(step.get("reason") or "").strip())[0].strip()[:40]
     return {
         "seed_latex": seed,
         "slots": [{"id": "s1", "kind": "expr"}],
-        "palette": palette[: max(4, palette_size)],
-        "structure_hint": str(step.get("reason") or "")[:40],
+        "palette": palette[:24],
+        "structure_hint": hint,
         "_answers": {"s1": answer},
         "_distractor_tokens": distractors,
     }
@@ -509,27 +621,36 @@ def build_cloze_spec(
     定理/公式名关键词）。"""
     assertion = str(step.get("assertion") or "")
     reason = str(step.get("reason") or "")
-    expr = extract_math_expr(assertion)
-    if not expr and not reason:
+    # T05 P1：solver 可能把“最终答案：… 难度：easy”拼进 reason 尾部；
+    # 依据空位不能把它当规则名展示给学生。
+    reason = re.split(r"最终答案[：:]?|难度[：:]?", reason)[0].strip()
+    # T05 P0：cloze 只考“本步唯一关系式”。多公式/无关系式的断言不再退化成
+    # 只考 reason（那会让学生只点依据名就推进整步，且 reason-only 的 □_2 与
+    # b1 不一致、前端无法提交）；直接返回 None 交 T18 free_text。
+    expr = extract_unique_math_expr(assertion)
+    if not expr or not ("=" in expr or "<" in expr or ">" in expr):
         return None
-    cloze_items: list[tuple[str, str, list[str]]] = []
-    if expr and ("=" in expr or "<" in expr or ">" in expr):
-        rel = "=" if "=" in expr else ("<" if "<" in expr else ">")
-        cloze_items.append(
-            (
-                f"这一步的关键关系是{expr.split(rel)[0].strip()} $□_1$ {expr.split(rel)[1].strip()}",
-                rel,
-                ["=", "<", ">", "≤", "≥"],
-            )
+    cloze_items: list[tuple[str, str, list[str], str]] = []
+    rel = "=" if "=" in expr else ("<" if "<" in expr else ">")
+    cloze_items.append(
+        (
+            f"这一步的关键关系是{expr.split(rel)[0].strip()} $□_1$ {expr.split(rel)[1].strip()}",
+            rel,
+            ["=", "<", ">", "≤", "≥"],
+            "relation",
         )
+    )
     if reason:
-        key = re.sub(r"[。；;，,]", "", reason).strip()[:12]
+        # T05 P1：按分句取依据名，不能先删标点再截 12 字——会把下一分句的
+        # “为”切进选项（实测「导数符号为正则函数递增为」）。
+        key = re.split(r"[。；;，,]", reason.strip())[0].strip()[:20]
         if key:
             cloze_items.append(
                 (
                     "这一步的依据是：$□_2$（定理/公式/规则名）",
                     key,
                     [key, "直接观察图像", "代入特殊值验证"],
+                    "word",
                 )
             )
     if not cloze_items:
@@ -538,9 +659,11 @@ def build_cloze_spec(
     body = "；".join(c[0] for c in cloze_items)
     if plan is not None and not _leak_check(body, plan, current_step):
         return None
+    # T05 P1：answer_kind 必须跟条目走。只有 reason 条目时 b1 是 word，
+    # 不能按位置硬判 relation（前端会错误渲染关系面板）。
     blank_defs = [
-        {"id": f"b{i + 1}", "answer_kind": "relation" if i == 0 else "word"}
-        for i in range(len(cloze_items))
+        {"id": f"b{i + 1}", "answer_kind": c[3]}
+        for i, c in enumerate(cloze_items)
     ]
     answers = {f"b{i + 1}": c[1] for i, c in enumerate(cloze_items)}
     # 面板：正确项 + 干扰项（去重）
@@ -677,6 +800,39 @@ def _parse_errorhunt(data: Any, plan: dict, current_step: int) -> dict | None:
 
 # ========== §5.9 selfex 选项 ==========
 
+_CONIC_TERMS = ("双曲线", "椭圆", "抛物线")
+
+
+def _conic_term_conflict(stem: str, text: str) -> bool:
+    """选项不得把题干曲线换成另一种曲线/轴名（双曲线题里出现“椭圆/长轴”）。
+
+    真实会话出现过：双曲线离心率题，正确项被生成成“椭圆离心率定义为
+    焦距与长轴长之比”——术语错了，学生选它等于学错。
+    """
+    for conic in _CONIC_TERMS:
+        if conic not in stem:
+            continue
+        if any(other != conic and other in text for other in _CONIC_TERMS):
+            return True
+        if conic == "双曲线" and ("长轴" in text or "短轴" in text):
+            return True
+        if conic == "椭圆" and ("实轴" in text or "虚轴" in text):
+            return True
+    return False
+
+
+def _selfex_valid(data: Any, grounding: str) -> bool:
+    if not isinstance(data, dict) or not data.get("stem"):
+        return False
+    options = [
+        o for o in (data.get("options") or []) if isinstance(o, dict) and str(o.get("text") or "")
+    ]
+    correct = [o for o in options if o.get("correct")]
+    if len(options) < 2 or len(correct) != 1:
+        return False
+    # 只校验正确项：干扰项本来就可能故意写错轴名/概念。
+    return not _conic_term_conflict(grounding, str(correct[0]["text"]))
+
 
 async def build_selfex_spec(
     chat_fn: ChatFn,
@@ -687,13 +843,26 @@ async def build_selfex_spec(
     current_step: int = 0,
     require_evidence: bool = False,
 ) -> dict | None:
-    data = await _chat_json(
-        chat_fn,
-        prompts.SELFEX_ASK.format(question_stem=(question_stem or "")[:200]),
-        "请生成选项。",
-        timeout=_TARGET_TAG_TIMEOUT_S,
-        max_tokens=260,
-    )
+    steps = (plan or {}).get("steps") or []
+    step_assertion = ""
+    if 1 <= current_step <= len(steps) and isinstance(steps[current_step - 1], dict):
+        step_assertion = str(steps[current_step - 1].get("assertion") or "")
+    grounding = f"{question_stem or ''} {step_assertion}"
+    data = None
+    for _ in range(2):
+        candidate = await _chat_json(
+            chat_fn,
+            prompts.SELFEX_ASK.format(
+                question_stem=(question_stem or "")[:200],
+                step_assertion=step_assertion[:300] or "（未提供）",
+            ),
+            "请生成选项。",
+            timeout=_TARGET_TAG_TIMEOUT_S,
+            max_tokens=260,
+        )
+        if _selfex_valid(candidate, grounding):
+            data = candidate
+            break
     if not isinstance(data, dict) or not data.get("stem"):
         return None
     options: list[dict] = []
@@ -1317,8 +1486,16 @@ def build_expr_input_spec(
     prompt: str | None = None,
 ) -> dict | None:
     """expr_input（last_resort 专用，非裸 LaTeX 文本框）：从本步断言提目标式作
-    _answers.expr；keypad 按题裁剪（目标式 tokens + 基础键）。抽不到式子 → None。"""
-    answer = extract_math_expr(str((step or {}).get("assertion") or ""))
+    _answers.expr；keypad 按题裁剪（目标式 tokens + 基础键）。
+
+    T05 P0：只接受「显式 answer/expr」或**恰好一个**行内公式的断言。多公式断言
+    （如 `f'(x)=0` 的根 + 三个区间）不能取最后一个片段当标准答案——真实结论会被
+    判 wrong；此时返回 None，由 T18 降级 free_text（LLM 按完整断言判答）。
+    """
+    step = step or {}
+    # T05 P1：不信任任何外部/未来的 step.answer 显式字段——当前没有生产者，
+    # 若被写入片段会绕过唯一性守卫。目标式只从断言唯一结论推导。
+    answer = extract_unique_math_expr(str(step.get("assertion") or ""))
     if not answer:
         return None
     from app.skills.socratic_solver.mathcheck import tokenize_expr
@@ -1352,6 +1529,13 @@ def build_step_substeps(
     cloze = build_cloze_spec(step, blanks=1, mode="imitate", plan=plan, current_step=current_step)
     if cloze is not None:
         substeps.append({"form": "cloze", "spec": cloze, "lead": "补上这一步的关键关系"})
+    if len(substeps) < 2:
+        # T05 review：无行内公式的符号型断言（如「当 x<-1 时 f'(x) 恒为负」）
+        # 无法走 cloze/assemble，但 binary + numline 都是程序化可建的合法子交互；
+        # 旧链只试到 assemble，导致这类步骤拆解失败退回 L2。
+        numline = build_numline_spec(step, mode="sign", plan=plan, current_step=current_step)
+        if numline is not None:
+            substeps.append({"form": "numline", "spec": numline, "lead": "把符号变化标在数轴上"})
     if len(substeps) < 2:
         assemble = build_assemble_spec(
             step, prev_step, plan=plan, current_step=current_step, palette_size=6
