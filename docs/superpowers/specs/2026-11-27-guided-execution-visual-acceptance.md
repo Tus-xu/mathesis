@@ -18,7 +18,7 @@
 | G0 工作面、契约和基线 | 只读清点目标文件、消费者、历史状态、现有视觉和教材资源。隔离测试 URL/DB/Redis、测试账号和文件；固定要测试的 API 与前端进程。登记原题资产，验证多模态权限与运行能力 | 基线清单、端口/版本/命令、旧版圈画和学生页面截图、既有能力映射、RAG/KG 数据版本/抽样、图片类型与大题资产状态。缺失的前提单独记 BLOCKED |
 | G1 内核、接口与数学 | 实现任务持久化和单回合动作、预算、上下段 checkpoint、插问优先、知识工具、圈画与图形。并行做结构单测、兼容测试与真实接口集成；浏览器逐态验证最小纵切 | 同一次工具输出以外的 DB 证据。首卡、等待可输入、问答暂停、恢复、段桥、完成可在当前构建操作。两名评审已拿到各自复现信息 |
 | G2 并行视觉、故障、数据和性能 | G1 主链闭合后按 §3 分 lane 运行。知识/路由 A/B 和故障测试可与浏览器运行并行，避免干扰延迟测量。按 §4 初判 | 每场景截图链、Playwright trace、验证结果、耗时与复核结论。修复已知失败及关联回归后冻结候选构建 |
-| G3 隔离 Time Trial + 用户大题 | **最终浏览器题最后跑**。使用冻结的同一候选构建、真人可操作速度、本次题目无专用条件和无预注入答案的真实账号，按 §6 操作原题 | 完整原题与图的指纹、两段链路和跨段消费证据、真实延迟、视觉/多模态/数学检查及会话隔离记录 |
+| G3 用户大题实测 | **最终浏览器题最后跑**。使用冻结的同一候选构建和已授权的测试账号。有界面操作，题目无专用代码和预注入答案，按 §6 操作原题 | 完整原题与图的指纹、两段链路和跨段消费证据、真实延迟、视觉/多模态/数学检查及会话隔离记录 |
 | G4 汇总与独立验收 | 功能、视觉、知识/数学分别签结论，主代理做决策。修复失败后重跑受影响 Gate；涉及渲染器或主链路改动，最后用新构建重跑 G3 | 最终矩阵、变更范围、测试/构建、实际运行命令、证据引用和已知限制。关键项 FAIL/BLOCKED 时整体仍待完成 |
 
 ## 3. G0/G2 的实际运行方法
@@ -32,19 +32,34 @@
 
 ### 3.2 命令和环境
 
-在目标工作区沿用仓库的 pnpm 和 uv。下面命令在隔离实例中使用，具体 DB 准备与启停沿用现场文档。测试名是范围，实施时以实际新增/扩展的文件替换占位项。确认 Playwright runtime 浏览器连接到了实际学生前端和真实 API (健康检查、API request ID、DB 写入证据三项交叉)。
+在目标工作区沿用仓库的 pnpm 和 uv。在 G0 探测本机 uv 路径、符合项目要求的 Python、浏览器运行环境和隔离端口。下面的变量由 G0 填写实际已登记的 live 前端 URL 与实施后存在的 spec，执行前确认路径和目标。通过健康检查、API request ID、DB 写入证据三项交叉确认实际运行环境。
 
 ```powershell
-# Student live frontend: set this to the isolated instance from G0.
+if ([string]::IsNullOrWhiteSpace($guidedAcceptanceFrontendUrl) -or
+    [string]::IsNullOrWhiteSpace($guidedLiveSpec)) {
+    throw 'Set the verified frontend URL and live spec from G0.'
+}
 $env:E2E_BASE_URL = $guidedAcceptanceFrontendUrl
-pnpm -C frontend e2e --trace=retain-on-failure <guided-live-spec>
+pnpm -C frontend e2e $guidedLiveSpec --trace=on
 pnpm -C frontend test
-pnpm -C frontend type-check
+pnpm -C frontend typecheck
 pnpm -C frontend build
-uv run --project services/api pytest services/api/tests/test_socratic_solver.py -q
 ```
 
-`frontend/package.json` 的 `e2e` 脚本选择 live 模式，默认 Playwright 配置会用 mock，且 `on-first-retry` 与零重试组合不保留失败 trace。开每个 lane 之前检查命令输出、配置以及实际端口，旧脚本吞掉错误时修测试，不能继续作为证据。必要时在独立命令加题例期限与浏览器 trace 配置，由前端 e2e 和后端 targeted suites 的拥有者登记 lint、typecheck、build 与 API 入口检查。禁止调整共用资源来制造一次通过。早期故障分支允许在隔离模型/网络/worker 边界制造可控超时、坏 JSON 或下线，保留真实 UI、API、存储与状态。实模与故障注入数据分开。
+`frontend/package.json` 的 `e2e` 脚本选择 live 模式，默认 Playwright 配置使用 mock。默认 `on-first-retry` 与零重试组合不保留失败 trace，`retain-on-failure` 会删除通过场景的 trace。关键通过场景和 G3 保留定向录制，只有排查失败的扩展套件用 `retain-on-failure`。开每个 lane 前核查实际端口、认证与后端。默认 E2E 地址不能作为实际环境校验。原始 trace 按隔离测试数据管理，只整理脱敏索引给评审。实模和故障注入数据分开，允许在隔离模型、网络或 worker 边界制造可控超时、坏 JSON 或下线。该类测试保留真实 UI、API、存储与状态。
+
+**后端测试的 PostgreSQL 独立于浏览器与 worker。** `services/api/tests/conftest.py` 源码会使用连接参数中的主机/端口，强制库名为 `test_math_arena`，并重建 `public` schema。G0 必须验证这是专用于测试的可丢弃实例，给每个并发 pytest 进程分配不同实例/端口或串行跑，禁止只改连接字符串里的数据库名。已核对实例后，把连接参数注入该测试进程的环境，使用现有锁文件及 dev 依赖。
+
+```powershell
+if ([string]::IsNullOrWhiteSpace($guidedDisposableTestDatabaseUrl)) {
+    throw 'Set DATABASE_URL for the verified disposable PostgreSQL instance.'
+}
+$env:DATABASE_URL = $guidedDisposableTestDatabaseUrl
+uv run --project services/api --locked --extra dev pytest -q services/api/tests/test_socratic_solver.py
+uv run --project services/api --locked --extra dev ruff check services/api/app/skills/socratic_solver
+```
+
+按改动范围补跑相关后端、图形与前端测试，记录 lint、typecheck、build，以及真实产品 API 入口检查。对长题和模型调用，固定已有的 per-case deadline 与日志，不延用 smoke 测试的短超时冒充模型失败。
 
 ### 3.3 并行 lane
 
@@ -65,12 +80,14 @@ uv run --project services/api pytest services/api/tests/test_socratic_solver.py 
 |---|---|---|---|---|---|---|---|
 | 文字简单与中档 | 输入无附件题，逐卡真实答题 | 同路由、目标和知识引擎。不同输入决定不同 move | 刷新保持历史/当前卡、难度预算达标 | 输入、读题、提交、完成截图 | 无空附件、公式与圈词清楚 | 阶段/动作收据与两种回应对照 | PENDING |
 | 原图圈画 | 上传原图，选择条件/空白，同样框数 | 请求包含实际归一化选区与正确来源，返回不同判定 | 重放后保留已提交的圈选与结果 | 拖/删/重选及正负两组截图 | 缩放、触摸、图片方向一致 | 脱敏 bbox 和输入 overlay | PENDING |
+| OCR 歧义与草稿 | 原图可用，公式/符号待确认或改正 | 锁版前不判分和计算依赖题意的结果，迟到旧版任务无法发布 | 刷新恢复同图坐标草稿，新资源需显式处理旧草稿 | 草稿、待核对、确认后正式提交 | 预览状态可辨认，确认不意外清屏 | 图资源、题干版本及阶段时间戳 | PENDING |
 | 慢解题与有界等待 | 快做读题，故意推迟当前目标证据 | 真实 worker 阶段，确认前不自动推进 | 记录读题结果、求解任务及待继续位置 | 读题同时求解、等待可输入、就绪按钮、重试 | 可发送，阶段真实，没有假百分比/长独白 | 截图、stage trace、定时数据 | PENDING |
 | 中途连续问题 | 等待/引导/桥接中提问，再问第二次，后台正好 ready | 问答优先，旧前台候选失效，ready 不自动推进 | checkpoint、原输入、最新一次性票保持，重复/过期票不能改状态 | 两次问题、回答、刷新、点恢复、原卡焦点 | 历史回溯不自弹，原目标仍可辨认 | SSE/快照与计数前后对照 | PENDING |
 | 错选回溯与按需回溯 | 分别选错结构化选项、主动问“离心率怎么求” | 错选必触发，学生问由同一工具适配概念 | 错因仅一次，问知识点不增加错误或步数 | 错选后卡、插问卡、关闭、正式恢复 | 概念链可读可展开，卡替换与键盘焦点正常 | 真实教材 quote、批准图关系、trace | PENDING |
 | 混合与低置信 | “我猜……为什么……”；歧义或可泄题的问句 | 先回答或澄清，答案候选待确认，泄题转分层提示 | 无误判答或推进 | 澄清项可选、问答后回原位 | 明确学生可继续做的事 | 标注意图与发布前后对照 | PENDING |
 | 上/下段桥接 | 完成第一问，双击继续或中间插问 | 验证第二问依赖与预算，跨段只消费一次 | 前段 claim/定义域/证据及图状态有追踪 | 上段末、桥接、下段首、两个小问完成状态 | 上下段清晰且无重复读题 | 第二段实际消费 ID，错误依赖负例 | PENDING |
-| 断网、刷新、worker 恢复 | 浏览器掉线/关闭，在运行中过期或重启执行器 | 任务与传输独立，同 task 短租约重新认领 | 可证明重复和旧租约迟到写不落库 | offline、恢复、真实继续 | 等待/恢复引导清晰 | 任务收据和有限重试 trace | PENDING |
+| 桥接依赖变更与预算耗尽 | 下段漏依赖、依赖改变或前段接近硬上限 | 阻断不可靠桥接或有界重评，保留待证目标 | 已成立结论和原证据保存 | 阻断或收束、保存/重试、回原目标 | 明确哪些小问未完，留操作出口 | 未证小问、预算账本、依赖版本 | PENDING |
+| 断网、刷新、worker 恢复 | 浏览器掉线/关闭，在运行中过期或重启执行器 | 任务与传输独立，同 task 短租约重新认领 | 提交前断线可同键重试，提交后发包前断线可重放原动作，迟到写不落库 | offline、恢复、原卡/取回结果，真实继续 | 等待/恢复引导清晰 | 任务收据、重复请求/前后计数和 trace | PENDING |
 | 取消、切题与并发 | 停当前回复、放弃题、发新题、跨用户/会话提交 | 语义明确；拒绝 B 操作 A，丢弃旧代际写 | 双击不会重复，历史仍可读，图/证据不串 | 两会话对照、停止与新题截图 | 无错位卡、错误数据或历史弹窗 | 审计计数、网络/落库权限证据 | PENDING |
 | 太长、超时与坏 JSON | 注入语法有效语义错误、空/截断输出、限流、无证据 | 有界修复，拒绝未验断言与半截公式 | 同题可重试，已核对历史保留 | 故障、等待上限、重试或降级截图 | UI 稳定，无原始 reasoning、JSON 或栈 | 原结束原因和界内时长统计 | PENDING |
 | 图形真值和降级 | 真拖动多个参数点、注入图形 QA 失败 | 通过结构与数学验证，备用资产状态真实 | 历史图状态按版本恢复 | 拖动前/后、极值、QA 失败重试 | 线/垂足/文字标识正确，无遮挡 | 入模图/浏览器图、独立真值、数值报告 | PENDING |
@@ -97,7 +114,7 @@ uv run --project services/api pytest services/api/tests/test_socratic_solver.py 
 
 | 测量 | 合同 |
 |---|---|
-| `T_first_action` | 客户端发送到首张能操作的读题卡。图题同时记录上传到可操作总时长和上传成功后耗时。首个状态、TTFT、可操作时间分别计量 |
+| `T_first_action` | 客户端发送到首张可正式提交且有后台判定的读题卡。图题另记上传、草稿可圈画、锁题和首卡正式确认各自耗时。首个状态、TTFT 与可正式提交时间分别计量 |
 | `T_belief_goal` / `T_belief_end` | 任务从入队到第一目标验证就绪、到全任务终态。拆排队、检索、provider 首 token、推理/输出、数学验证和前端绘制 |
 | `T_read_submit_to_next` | 读题提交到可用的下一活动。单列有真实阻塞以及立即反馈的比例。保存已写思路与学生确认耗时 |
 | `T_question_answer` | 从学生发问到首个有效且通过披露校验的回答，单列 knowledge-gap/tool、暂停/恢复正确率 |
@@ -120,7 +137,7 @@ uv run --project services/api pytest services/api/tests/test_socratic_solver.py 
 
 历史稿指向 2014 浙江理科数学第 21 题，已定位公开归档作为公式对照。当前工作面中的两份历史稿只有摘要，未找到可归属到用户的完整原图/原题 fixture。G0 登记上述来源与用户提供的大题的差别。若用户资产能在本轮授权材料中确定，冻结原题文本、图、题面动域、题面公开目标和 SHA-256；否则用户原题 G3 标记 BLOCKED。可用注明出处的公共同题做诊断，公共题与预检数据不能代替经确认的最终用例。
 
-1. 在其他关键场景通过、构建冻结后，新登录隔离测试用户。正常输入/上传用户原题，抓取首个可圈选、可输入的时间。图题优先使用未标注原图，服务端自然识别。创建任务后观察真实阶段。
+1. 在其他关键场景通过、构建冻结后，新登录隔离测试用户。使用题目级冷缓存或新的隔离 run namespace，避免复用前次的求解结果。正常输入/上传用户原题，抓取草稿可圈选、锁题与正式可提交首卡的时间。图题优先使用未标注原图，服务端自然识别。创建任务后观察真实阶段。
 2. 完成第一步读题；若后台未到目标证据就绪，保留真实等待、输入一段个人理解并插问。若模型过快，故障/慢分支由 G2 负责，在 G3 记录实际无阻塞时间。图形与数学的终验应始终使用实际模型，曾测试过的延迟注入不计入本题成绩。
 3. 用普通学生路径主动答错一次，验证必给回溯；在自然位置主动问一个概念，检查真实路径和来源，再点回原题并刷新。坚持单步对话，暂不完成本步时观察不同提示。单独取证当前披露粒度。
 4. 上段独立求第一问；桥接回顾学生已经确立的条件/公式并保留未证事项。点“继续第二段”，截下段首轮及上下文证据。第一问公式或经验证等价物、条件范围和语义依赖出现在下段实际决策之中。检查两段未超全题 15 步、段内 10 步，普通学生样本全链在 10–15 步。
