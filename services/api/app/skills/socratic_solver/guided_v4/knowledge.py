@@ -2,8 +2,9 @@
 
 - 复用 ``app.kernel.rag.RAGPipeline.retrieve``（唯一检索入口），不新建第二套 RAG；
 - 查询必须同时带题意、当前目标、学生这句话，避免“只按题干泛检”；
-- 可选课程概念层：高置信 topic 扩展多条教材查询并以 ``topic_codes`` 收窄召回，
-  过滤为空自动放宽重试，结果按 chunk id 做 RRF 融合；
+- 可选课程概念层：topic 概念扩展多条教材查询（含 low_confidence 的别名回退），
+  仅高置信（≥0.6）才以 ``topic_codes`` 收窄召回；过滤为空自动放宽重试，
+  结果按 chunk id 做 RRF 融合；
 - 最多 6 条教材切片 / 12 条 approved 图谱边；
 - 低覆盖 / 提供方故障如实写 ``degraded``，引用只来自真实返回切片，绝不补造；
 - 回溯复用 ``backtrack.build_backtrack_plan``，少于 3 个可教学节点时降级，
@@ -242,16 +243,15 @@ def _topic_filter_codes(topics: list[dict]) -> list[str] | None:
 
 
 def _build_queries(
-    base_query: str, topics: list[dict], tagger_queries: list[str], status: str
+    base_query: str, topics: list[dict], tagger_queries: list[str]
 ) -> list[str]:
     """base query + 每个 topic 的概念 query + 最多 2 条 tagger query。
 
-    只有 topics 非空且状态为 ``ok`` 才扩展：Task 4 在 low_confidence / 空 topic 时
-    也会回填 fallback queries，``queries`` 非空本身不构成扩展依据。
+    扩展与 tagger status 无关：low_confidence / 空 topic 时 Task 4 会把候选名
+    作为 alias fallback queries 回填，必须保留（“回退问题 + 别名查询”）。状态只
+    影响 ``topic_status`` 与 RAG 过滤——只有 ≥0.6 的高置信 topic 才收窄召回。
     """
     queries = [base_query]
-    if not topics or status != "ok":
-        return queries
     candidates = [
         f"{str(topic.get('name') or '').strip()} 定义 性质 教材"
         for topic in topics
@@ -275,14 +275,24 @@ async def _resolve_topics(
 ) -> tuple[list[dict], list[str], str]:
     """确定本次检索使用的 topic 列表与状态。
 
-    注入列表（缓存/后台标注结果）直接采用、整体视为 ``ok``；否则在 ``db`` 与
-    ``chat_fn`` 都存在时带 2s 预算调用 tagger。tagger 超时/异常只降级为
-    ``missing``，绝不阻塞引导，也不编造 topic。
+    注入列表（缓存/后台标注结果）直接采用；Task 4 缓存只存 topics/queries、
+    不存 status，因此按最高置信度推断：``max(confidence) >= 0.6`` → ``ok``，
+    否则 ``low_confidence``（缺失 confidence 视为低置信），空列表 → ``empty``。
+    否则在 ``db`` 与 ``chat_fn`` 都存在时带 2s 预算调用 tagger；tagger 超时/异常
+    只降级为 ``missing``，绝不阻塞引导，也不编造 topic。
+
+    注意：``chat_fn`` 路径会在 ``db`` 上写 tag 缓存且受 2s 超时取消。调用方必须
+    传入**专用于标注**的 session，绝不能复用请求共享的 ``AsyncSession``——
+    取消可能落在 savepoint/flush 中间并破坏该 session 的后续事务。
     """
     if topics is not None:
         items = [_topic_to_dict(topic) for topic in topics if topic]
         items = [item for item in items if item.get("code")]
-        return items, [], "ok" if items else "empty"
+        if not items:
+            return [], [], "empty"
+        best_confidence = max(_as_float(item.get("confidence")) for item in items)
+        status = "ok" if best_confidence >= TOPIC_CONFIDENCE_THRESHOLD else "low_confidence"
+        return items, [], status
 
     if db is None:
         return [], [], "missing"
@@ -370,12 +380,15 @@ async def retrieve(
     只用传入的 ``rag.retrieve``（``kernel.rag.RAGPipeline`` 的标准入口）；
     provider 级失败按 ``degraded`` 返回，不把故障伪装成“教材没写”。
 
-    topic 层：注入的 ``topics`` 优先（缓存/后台标注结果）；没有注入且 ``chat_fn``
-    存在时以 2s 预算调用 tagger。仅当 topics 非空且状态为 ``ok`` 时，用
-    「概念名 定义 性质 教材」与最多 2 条 tagger queries 扩展检索；高置信 topic
-    （≥0.6）才以 ``topic_codes`` 收窄召回。被过滤收窄的 query 若返回空，自动用
-    ``topic_codes=None`` 重试同一 query；只有最终融合结果仍为空且曾应用过滤时，
-    才标记 ``degraded="topic_filter_empty"``。
+    topic 层：注入的 ``topics`` 优先（缓存/后台标注结果，status 按最高置信度推断）；
+    没有注入且 ``chat_fn`` 存在时以 2s 预算调用 tagger。topics 非空时按「概念名
+    定义 性质 教材」扩展检索，tagger 有 queries 时再追加最多 2 条（low_confidence
+    的别名回退查询也保留）；只有高置信 topic（≥0.6）才以 ``topic_codes`` 收窄召回。
+    被过滤收窄的 query 若返回空，自动用 ``topic_codes=None`` 重试同一 query；只有
+    最终融合结果仍为空且曾应用过滤时，才标记 ``degraded="topic_filter_empty"``。
+
+    传入 ``chat_fn`` 的调用方必须给 ``db`` 一个专用于标注的 session；2s 超时可能
+    在 tagger 写 savepoint 的中途取消它，绝不能是请求共享的 ``AsyncSession``。
     """
     query = _compose_query(problem_text, goal_text, student_text)
     trace_id = uuid.uuid4().hex
@@ -383,7 +396,7 @@ async def retrieve(
     resolved_topics, tagger_queries, topic_status = await _resolve_topics(
         db, problem_text, topics, chat_fn, trace_id
     )
-    queries = _build_queries(query, resolved_topics, tagger_queries, topic_status)
+    queries = _build_queries(query, resolved_topics, tagger_queries)
     topic_codes = _topic_filter_codes(resolved_topics)
 
     retrieve_fn = getattr(rag, "retrieve", None)

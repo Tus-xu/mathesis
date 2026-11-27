@@ -2,7 +2,7 @@
 
 覆盖 kb-problem-linking Task 6：
 - 缓存/注入 topics：多 query 扩展、高置信 topic 过滤、低置信不过滤；
-- tagger 仅在全置信 `ok` 且 topics 非空时扩展（low_confidence 的 fallback queries 不扩展）；
+- tagger 的 low_confidence 别名回退 queries 仍参与检索（只是不带过滤）；
 - 过滤后为空 → 同一 query 无过滤重试；最终仍为空才标 ``topic_filter_empty``；
 - 无 topics 保持单次 base query；
 - tagger 超时/异常/db None 诚实降级为 ``missing``，chat_fn 缺失保持空状态；
@@ -98,16 +98,40 @@ async def test_cached_topics_add_queries_and_filter():
 
 
 @pytest.mark.asyncio
+async def test_injected_high_confidence_topics_mark_ok():
+    fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
+
+    ctx = await retrieve(None, fake, "题", "目标", "", topics=[TOPIC])
+
+    assert ctx.topic_status == "ok"
+    assert fake.calls[0]["topic_codes"] == ["cnm_h252"]
+
+
+@pytest.mark.asyncio
 async def test_injected_low_confidence_topics_skip_topic_filter():
     fake = FakeRag([{"chunk_id": "c1", "quote": "均值"}])
     weak = {**TOPIC, "confidence": 0.55}
 
     ctx = await retrieve(None, fake, "题", "目标", "", topics=[weak])
 
-    # 注入列表整体视为 ok（仍扩展查询），但置信度不足绝不带 topic_codes。
+    # 注入缓存的 status 由最高置信度推断；低置信仍用概念名扩展查询，但不过滤。
     assert len(fake.calls) >= 2
     assert all(call.get("topic_codes") is None for call in fake.calls)
-    assert ctx.topic_status == "ok"
+    assert ctx.topic_status == "low_confidence"
+    assert "离散型随机变量的均值 定义 性质 教材" in [c["query"] for c in fake.calls]
+
+
+@pytest.mark.asyncio
+async def test_injected_topic_without_confidence_is_low_confidence():
+    fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
+
+    ctx = await retrieve(
+        None, fake, "题", "目标", "", topics=[{"code": "cnm_x", "name": "概念X"}]
+    )
+
+    assert ctx.topic_status == "low_confidence"
+    assert all(call.get("topic_codes") is None for call in fake.calls)
+    assert "概念X 定义 性质 教材" in [c["query"] for c in fake.calls]
 
 
 @pytest.mark.asyncio
@@ -157,10 +181,10 @@ async def test_tagger_ok_adds_definition_and_tagger_queries(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_low_confidence_queries_do_not_expand(monkeypatch):
+async def test_low_confidence_uses_queries_without_topic_filter(monkeypatch):
     result = TopicTagResult(
         topics=[TopicTag("cnm_h252", "离散型随机变量的均值", 0.3, "E(X)")],
-        queries=["离散型随机变量的均值 定义 性质 教材", "另一个查询"],
+        queries=["离散型随机变量 期望 教材", "有放回抽样 期望 教材"],
         status="low_confidence",
         taxonomy_version="v",
     )
@@ -173,12 +197,16 @@ async def test_low_confidence_queries_do_not_expand(monkeypatch):
         object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}"
     )
 
-    # Task 4 即使没有有效 topic 也会回填 queries：queries 非空不构成扩展依据。
-    assert len(fake.calls) == 1
-    assert fake.calls[0]["topic_codes"] is None
-    assert all(call.get("topic_codes") is None for call in fake.calls[1:])
+    queries = [call["query"] for call in fake.calls]
+    # low_confidence 仍保留“问题 + 别名/fallback queries”回退，只是不带过滤。
+    assert queries[0].startswith("题意：")
+    assert "离散型随机变量的均值 定义 性质 教材" in queries
+    assert "离散型随机变量 期望 教材" in queries
+    assert "有放回抽样 期望 教材" in queries
+    assert len(fake.calls) == 4  # base + 1 概念 query + 2 tagger queries
+    assert all(call.get("topic_codes") is None for call in fake.calls)
     assert ctx.topic_status == "low_confidence"
-    assert ctx.topic_queries == []
+    assert len(ctx.topic_queries) == 3
     assert ctx.topics[0]["confidence"] == 0.3
 
 
