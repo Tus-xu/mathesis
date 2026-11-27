@@ -1,0 +1,9 @@
+{
+  "taxonomy_version": "cn-math-taxonomy-2026-11-27",
+  "n": 200,
+  "recall@1": 0.555,
+  "recall@3": 0.71,
+  "recall@5": 0.71,
+  "mrr": 0.6283,
+  "latency_ms": 2063.27
+}

@@ -151,3 +151,12 @@
 ## 7. 判定
 
 **PASS（模型自洽口径）— 可交付。** 视觉验收（读题、异步等待、选项卡、桥接、完成卡、圈画、动态图、长题插问、意图噪声）已通过；SymPy/交叉验证作为后续扩展点保留，不作为本轮门禁。模型准确率 caveat 与批量 hard 脚本上限见 §5。
+
+## 8. 课标知识链接 / 教材回溯（kb-problem-linking）
+
+- 独立验收报告：[KB-LINKING-ACCEPTANCE.md](./KB-LINKING-ACCEPTANCE.md)
+- 结论：**PARTIAL** — 概念层导入、chunk 链接、题目标注、topic 过滤检索、非首选项
+  确定性回溯（3 层 + 真实教材引用）、`socratic_resume` 历史渲染均真实通过；
+  但 `g4_problem.topics` 未含预期 `cnm_h252`（实际 h250/h255/h256），高中 topic
+  覆盖率 250/271 低于预期 261/271（教材切片缺 12 个章节）。详见该报告 §7。
+
