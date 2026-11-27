@@ -1,10 +1,11 @@
 <template>
   <!-- 知识回溯卡：由错因卡「回到…补一补」触发；计划由后端 RAG+图谱+LLM 生成。
        弹层内是真实教材层（每层带 citations），不是静态文案。 -->
-  <div class="soc-backtrack">
+  <div class="soc-backtrack" data-soc-backtrack="">
     <div v-if="!open" class="sb-reopen">
       <span class="sb-reopen-icon">↩</span>
       <span class="sb-reopen-text">知识回溯 · {{ plan.title || '前置知识' }}</span>
+      <span v-if="topicLabel" class="sb-topic" data-soc-backtrack-label="">{{ topicLabel }}</span>
       <button
         v-if="layers.length"
         type="button"
@@ -170,6 +171,17 @@ const layers = computed(() =>
   ),
 )
 const kgPath = computed(() => (Array.isArray(plan.value.kg_path) ? plan.value.kg_path : []))
+
+// 主题标签：后端 _fallback_plan 在名称解析失败时会把 target_code（cnm_*）直接填进
+// kp_name；卡面只展示人话标签（kp_name → title），原始编码/UUID 一律不上卡面。
+const RAW_CODE_RE = /cnm_[0-9a-z_-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+function humanLabel(v) {
+  const s = String(v || '').trim()
+  return s && !RAW_CODE_RE.test(s) ? s : ''
+}
+const topicLabel = computed(
+  () => humanLabel(plan.value?.target?.kp_name) || humanLabel(plan.value.title),
+)
 const ownerId = backtrackOwnerSeq++
 // open 默认 false：新消息/历史回看都不自动弹层；任意实例打开即接管唯一 owner。
 const open = computed({
@@ -703,6 +715,19 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sb-topic {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(238, 240, 255, 0.9);
+  color: #3f3fb0;
+  font-size: 11px;
+  font-weight: 700;
 }
 .sb-reopen-btn {
   margin-left: auto;

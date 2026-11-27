@@ -190,6 +190,27 @@ export function applySseEvent(msg, event, data, fx = {}) {
   }
 }
 
+/**
+ * 卡片分发键：后端真实下发的 card_type 优先于外壳 type。
+ * 历史数据曾把 card 块二次包装成 {type:'card', data:{card_type:...}}，若按 type 优先，
+ * socratic_resume 等新卡会整卡落 GenericCard 原始 JSON 兜底（现场问题）。
+ */
+export function cardType(c) {
+  return c?.card_type || c?.type || ''
+}
+
+/**
+ * 历史 card 块解包：只拆真正的 card 外壳（type/card_type === 'card' 且 data 为对象），
+ * 卡自身合法的 data 字段原样保留（不误拆）。
+ */
+function unwrapCardBlock(data) {
+  const d = data && typeof data === 'object' ? data : {}
+  if ((d.type === 'card' || d.card_type === 'card') && d.data && typeof d.data === 'object') {
+    return d.data
+  }
+  return d
+}
+
 /** 历史消息（GET /conversations/{id}/messages 返回项）→ 展示模型 */
 export function fromHistory(item) {
   const env = (item && item.envelope) || {}
@@ -240,7 +261,7 @@ export function fromHistory(item) {
       msg.text += (msg.text ? '\n\n' : '') + (b.content || '')
     } else if (b.type === 'card') {
       // socratic_hint 卡只进 msg.cards（渲染读卡内 level/scaffold_label），无消息级副作用
-      mergeCardInto(msg, b.data || {})
+      mergeCardInto(msg, unwrapCardBlock(b.data))
     } else if (b.type === 'graph') {
       msg.graph = b
     } else if (b.type === 'figure') {
