@@ -491,6 +491,7 @@ class _PersistDB:
         self.read_error = read_error
         self.selects = 0
         self.commits = 0
+        self.select_sql = ""
 
     def begin_nested(self):
         return _NoopSavepoint()
@@ -499,6 +500,7 @@ class _PersistDB:
         sql = str(statement)
         if "->>'revision'" in sql:
             self.selects += 1
+            self.select_sql = sql
             if self.read_error:
                 raise RuntimeError("select failed")
             return _PersistResult(_PersistRow(self.rev, self.topics, self.queries))
@@ -682,6 +684,17 @@ async def test_persist_preserves_same_revision_tags():
     # 写回走的是普通 JSONB 合并，commit 一次
     assert db.commits == 1
     assert session.plan["g4_problem"]["topics"][0]["code"] == "cnm_h252"
+
+
+@pytest.mark.asyncio
+async def test_persist_annotation_read_locks_row_for_whole_write():
+    """读→写之间不能留窗口：SELECT 必须 FOR UPDATE 锁到 commit。"""
+    db = _PersistDB(rev="1", topics=[{"code": "cnm_h252"}], queries=["均值 教材"])
+    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
+
+    await _run_persist(db, st)
+
+    assert "for update" in db.select_sql.lower()
 
 
 @pytest.mark.asyncio
