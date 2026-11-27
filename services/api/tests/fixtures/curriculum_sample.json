@@ -1,0 +1,50 @@
+{
+  "topics": [
+    {
+      "id": "cnm_h252",
+      "name": "离散型随机变量的均值",
+      "domain": "统计与概率",
+      "grade": 14,
+      "semester": "春",
+      "chapter": "选必三 第七章 随机变量及其分布 7.3",
+      "type": "procedural",
+      "description": "均值是取值与对应概率之和，也是以概率为权的加权平均。",
+      "mastery_criteria": [
+        "能按分布列求均值",
+        "能说明均值是加权平均"
+      ],
+      "diagnostic_question": {
+        "question": "X 取 1、2、3，概率分别为 1/2、1/3、1/6，求 X 的均值。",
+        "answer": "5/3"
+      },
+      "external": false,
+      "standards": [
+        {
+          "id": "cms-2017:H.PS.14",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "id": "cne_001",
+      "name": "Sample English topic (must not be imported)",
+      "domain": "english",
+      "grade": 10,
+      "semester": "秋",
+      "chapter": "Unit 1",
+      "type": "conceptual",
+      "description": "Non-math subject used to prove the cnm_ subject filter.",
+      "mastery_criteria": [],
+      "external": false,
+      "standards": []
+    }
+  ],
+  "dependencies": [
+    {
+      "topicId": "cnm_h252",
+      "prerequisiteId": "cnm_h250",
+      "strength": "hard",
+      "reason": "先掌握分布列，才能计算期望。"
+    }
+  ]
+}
