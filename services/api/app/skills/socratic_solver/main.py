@@ -632,6 +632,91 @@ class SocraticSolverExecutor(SkillExecutor):
 
         return async_session_factory
 
+    # F5：g4_problem 的同 revision 标注保留必须发生在**执行时**。`begin_nested()`
+    # 进入嵌套事务时会先 flush 本轮未提交的 plan（SQLAlchemy 2.1.6
+    # `SessionTransaction._take_snapshot`），任何「Python 预读 → 合并」读到的都是
+    # 自己 tag-less 的写。这条 UPDATE 让 PostgreSQL 在写入瞬间读当前行：
+    #   1. 先合并其它顶层键（rest，不含 g4_problem）；
+    #   2. 再 jsonb_set 合并 g4_problem。浅合并本身会保留 DB 独有键，所以 CASE
+    #      显式接管标注键：
+    #      - DB 同 revision 已有 topics 且本轮没有自带非空 topics → 追加 DB 标注；
+    #      - revision 变化（或缺失）而 DB 仍有 topics → 清空为**本轮**的
+    #        topics/topic_queries（绝不复用旧题标注）。
+    _MERGE_G4_PROBLEM_SQL = (
+        "UPDATE tutor_sessions "
+        "SET plan = jsonb_set("
+        "coalesce(plan, '{}'::jsonb) || CAST(:rest AS jsonb), "
+        "'{g4_problem}', "
+        "coalesce(plan->'g4_problem', '{}'::jsonb) "
+        "|| CAST(:problem AS jsonb) "
+        "|| CASE "
+        # ① 同 revision：保留后台标注
+        "WHEN jsonb_exists(coalesce(plan->'g4_problem', '{}'::jsonb), 'topics') "
+        "AND NOT ("
+        "jsonb_exists(CAST(:problem AS jsonb), 'topics') "
+        "AND jsonb_typeof(CAST(:problem AS jsonb)->'topics') = 'array' "
+        "AND jsonb_array_length(CAST(:problem AS jsonb)->'topics') > 0"
+        ") "
+        "AND CAST(:rev AS text) <> '' "
+        "AND coalesce(plan->'g4_problem'->>'revision', '') = CAST(:rev AS text) "
+        "THEN jsonb_build_object("
+        "'topics', coalesce(plan#>'{g4_problem,topics}', '[]'::jsonb), "
+        "'topic_queries', coalesce(plan#>'{g4_problem,topic_queries}', '[]'::jsonb)) "
+        # ② 换题 / revision 缺失：旧标注一律不复用
+        "WHEN jsonb_exists(coalesce(plan->'g4_problem', '{}'::jsonb), 'topics') "
+        "AND NOT ("
+        "jsonb_exists(CAST(:problem AS jsonb), 'topics') "
+        "AND jsonb_typeof(CAST(:problem AS jsonb)->'topics') = 'array' "
+        "AND jsonb_array_length(CAST(:problem AS jsonb)->'topics') > 0"
+        ") "
+        "THEN jsonb_build_object("
+        "'topics', coalesce(CAST(:problem AS jsonb)->'topics', '[]'::jsonb), "
+        "'topic_queries', coalesce(CAST(:problem AS jsonb)->'topic_queries', '[]'::jsonb)) "
+        "ELSE '{}'::jsonb "
+        "END"
+        ") "
+        "WHERE id = :sid"
+    )
+
+    @staticmethod
+    async def _merge_plan_json(db: Any, session_id: str, payload: dict) -> None:
+        """SQL 级 JSONB 原子合并（含 g4_problem 同 revision 标注保留）。
+
+        无 g4_problem：与旧的 ``plan = coalesce(plan,'{}') || payload`` 完全相同。
+        有 g4_problem：一条 UPDATE 完成「其它顶层键 + g4_problem」，标注保留由
+        ``_MERGE_G4_PROBLEM_SQL`` 在 PostgreSQL 侧判断——没有预读、savepoint 或
+        ``FOR UPDATE``，所以不会被本轮未提交的 ORM plan flush 干扰（F5）。
+        """
+        from sqlalchemy import text
+
+        payload = payload or {}
+        sid = uuid.UUID(str(session_id))
+        problem = payload.get("g4_problem")
+        if not isinstance(problem, dict):
+            await db.execute(
+                text(
+                    "UPDATE tutor_sessions "
+                    "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
+                    "WHERE id = :sid"
+                ),
+                {
+                    "payload": json.dumps(payload, ensure_ascii=False, default=str),
+                    "sid": sid,
+                },
+            )
+            return
+        rest = {key: value for key, value in payload.items() if key != "g4_problem"}
+        revision = problem.get("revision")
+        await db.execute(
+            text(SocraticSolverExecutor._MERGE_G4_PROBLEM_SQL),
+            {
+                "rest": json.dumps(rest, ensure_ascii=False, default=str),
+                "problem": json.dumps(problem, ensure_ascii=False, default=str),
+                "rev": "" if revision in (None, "") else str(revision),
+                "sid": sid,
+            },
+        )
+
     @staticmethod
     async def _write_plan_merge(db: Any, session_id: str, payload: dict) -> None:
         """SQL 级 JSONB 原子合并：plan = coalesce(plan,'{}') || payload。
@@ -640,20 +725,28 @@ class SocraticSolverExecutor(SkillExecutor):
         两侧键集不相交，PostgreSQL 行锁只串行化两条短 UPDATE——不会出现
         「读旧 plan → 整列提交」覆盖对方刚写入的状态，也不会形成
         「请求未提交 UPDATE ↔ 后台 commit」锁环。
-        """
-        from sqlalchemy import text
 
-        await db.execute(
-            text(
-                "UPDATE tutor_sessions "
-                "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
-                "WHERE id = :sid"
-            ),
-            {
-                "payload": json.dumps(payload, ensure_ascii=False, default=str),
-                "sid": uuid.UUID(str(session_id)),
-            },
-        )
+        F5：payload 带 g4_problem 时改由 ``_merge_plan_json`` 走标注保留 SQL，
+        所有调用方共用同一条合并路径。
+        """
+        await SocraticSolverExecutor._merge_plan_json(db, session_id, payload)
+
+    @staticmethod
+    def _set_plan_committed(session: Any, plan: dict) -> None:
+        """把内存 plan 标记为「已提交」，阻止 ORM 在 commit 时整列回写旧 plan。
+
+        F5：标注保留在 SQL 侧完成，内存 plan 仍是 tag-less 版本；若让它保持 dirty，
+        下一次 flush/commit 会把整列写回，把刚保留的标注再次擦掉。非 ORM 对象
+        （单测替身）没有 instrumented state，直接赋值即可。
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        if sa_inspect(session, raiseerr=False) is None:
+            session.plan = plan
+            return
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        set_committed_value(session, "plan", plan)
 
     async def _write_v4_belief(
         self,
@@ -8879,24 +8972,19 @@ class SocraticSolverExecutor(SkillExecutor):
                 with contextlib.suppress(Exception):
                     await ctx.db.refresh(session)
         else:
-            # 整列提交同样可能早于后台标注写回：先补同 revision 的 DB 标注，
-            # 否则本轮把请求开始时的 plan 整列写回会擦掉后台 tags（F5）。
-            # no_autoflush：读之前不能把尚未提交的内存 plan flush 出去。
-            from app.skills.socratic_solver.guided_v4.engine import (
-                preserve_topic_annotations,
-            )
-
+            # F5：本轮不再整列写 plan。所有顶层键走一条 JSONB 原子合并；g4_problem
+            # 的同 revision 后台标注由 SQL 在执行时保留（`_merge_plan_json`），
+            # 因此不会出现「Python 预读被 begin_nested 的 flush 干扰」的竞态。
+            # 合并后必须把 ORM plan 标记为已提交：否则 commit 会整列回写内存里
+            # tag-less 的 plan，把刚保留的标注再擦掉。
             plan = session.plan or {}
-            problem = plan.get("g4_problem")
-            if isinstance(problem, dict):
-                with ctx.db.no_autoflush:
-                    preserved = await preserve_topic_annotations(
-                        ctx.db, session.id, problem
-                    )
-                if preserved is not problem:
-                    session.plan = {**plan, "g4_problem": preserved}
-            self._touch_plan(session)
+            # no_autoflush：不能让本事务先把内存 plan flush 出去（那会覆盖标注）。
+            with ctx.db.no_autoflush:
+                await self._merge_plan_json(ctx.db, str(session.id), plan)
+            self._set_plan_committed(session, plan)
             await ctx.db.commit()
+            with contextlib.suppress(Exception):
+                await ctx.db.refresh(session)
 
     @staticmethod
     def _touch_plan(session: TutorSession) -> None:

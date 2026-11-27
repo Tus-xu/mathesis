@@ -9,20 +9,26 @@
 - 空 / error 标注结果保留旧 tags；
 - 非 guided_v4 会话不标注；
 - 引擎 `_plan_topics`：flag 关 → None（即使 plan 里有旧 topics）；flag 开 →
-  只返回带非空 `code` 的 dict，坏条目忽略。
+  只返回带非空 `code` 的 dict，坏条目忽略；
+- F5：plan 合并改由单条 SQL 完成（`_merge_plan_json`），同 revision 的后台
+  标注在执行时保留、换 revision 不复用；`_persist` / `_commit_plan_safely`
+  不再做 Python 预读，也不让 ORM 整列回写内存 plan。
 
 除 session/事务语义 fake 外不连数据库、不调用外部 API：FakeStore / FakeSessionFactory /
-fake tagger。
+fake tagger / 记录语句的假 DB。真实 PostgreSQL 上的标注保留证据见
+`tests/test_guided_v4_plan_merge_realdb.py`。
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 
 import pytest
 from sqlalchemy.exc import DBAPIError
 
+from app.models.tutor_session import TutorSession
 from app.services.curriculum_topic_linker import (
     TopicTag,
     TopicTagResult,
@@ -496,54 +502,20 @@ def test_plan_topic_queries_flag_off_returns_none():
 
 
 # --------------------------------------------------------------------------- #
-# (g) Task 12：后台标注与请求侧 plan persist 的竞态
+# (g) F5：plan 合并必须在**单条 SQL** 内保留同 revision 标注
 # --------------------------------------------------------------------------- #
+#
+# re-review 已证明：`begin_nested()` 会先 flush 本轮未提交的 plan，任何 Python
+# 预读都读到自己 tag-less 的写。这里用只记录语句的假 DB 锁定 SQL 契约；真正的
+# “不擦标注”由 tests/test_guided_v4_plan_merge_realdb.py 在真实 PostgreSQL 上证明。
 
 
-class _PersistRow:
-    def __init__(self, rev, topics, queries) -> None:
-        self.rev = rev
-        self.topics = topics
-        self.queries = queries
+class _RecordingDB:
+    """记录 UPDATE 语句与命名参数；JSONB 语义由真实 DB 测试负责。"""
 
-
-class _NoopSavepoint:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, exc_type, exc, tb) -> bool:
-        return False
-
-
-class _PersistResult:
-    def __init__(self, row: _PersistRow) -> None:
-        self._row = row
-
-    def first(self) -> _PersistRow:
-        return self._row
-
-
-class _PersistDB:
-    """`engine._persist` 的假 DB：只关心 `g4_problem` 标注读取。"""
-
-    def __init__(
-        self,
-        *,
-        rev=None,
-        topics=None,
-        queries=None,
-        read_error: bool = False,
-    ) -> None:
-        self.rev = rev
-        self.topics = topics
-        self.queries = queries
-        self.read_error = read_error
-        self.selects = 0
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, dict]] = []
         self.commits = 0
-        self.select_sql = ""
-
-    def begin_nested(self):
-        return _NoopSavepoint()
 
     @property
     def no_autoflush(self):
@@ -552,76 +524,22 @@ class _PersistDB:
         return contextlib.nullcontext()
 
     async def execute(self, statement, params=None):
-        sql = str(statement)
-        if "->>'revision'" in sql:
-            self.selects += 1
-            self.select_sql = sql
-            if self.read_error:
-                raise RuntimeError("select failed")
-            return _PersistResult(_PersistRow(self.rev, self.topics, self.queries))
+        self.statements.append((str(statement), dict(params or {})))
         return None
 
     async def commit(self) -> None:
         self.commits += 1
 
-
-class _RollbackSavepoint:
-    """真实 PostgreSQL SAVEPOINT 语义：只回滚 savepoint 内的改动与 aborted 标记。"""
-
-    def __init__(self, db: "_PoisoningPersistDB") -> None:
-        self.db = db
-
-    async def __aenter__(self):
-        self.db.savepoints += 1
-        self._pending = dict(self.db.pending)
-        self._aborted = self.db.aborted
-        return self
-
-    async def __aexit__(self, exc_type, exc, tb) -> bool:
-        if exc_type is not None:
-            self.db.pending = self._pending
-            self.db.aborted = self._aborted
-        return False
-
-
-class _PoisoningPersistDB:
-    """模拟 PostgreSQL：语句错误中止整条事务，savepoint 之外无法恢复。"""
-
-    def __init__(self) -> None:
-        self.pending: dict = {}
-        self.committed: dict = {}
-        self.aborted = False
-        self.savepoints = 0
-        self.commits = 0
-
-    def begin_nested(self):
-        return _RollbackSavepoint(self)
-
-    async def execute(self, statement, params=None):
-        sql = str(statement)
-        if "->>'revision'" in sql:
-            # 语句错误 → 事务被中止（即使 Python 捕获异常也救不回）。
-            self.aborted = True
-            raise DBAPIError(
-                "SELECT", {}, Exception("current transaction is aborted")
-            )
-        if "UPDATE tutor_sessions" in sql:
-            if self.aborted:
-                # aborted 事务上的后续语句一律失败。
-                raise DBAPIError(
-                    "UPDATE", {}, Exception("current transaction is aborted")
-                )
-            self.pending.update(json.loads((params or {}).get("payload") or "{}"))
-            return None
+    async def refresh(self, obj) -> None:
         return None
 
-    async def commit(self) -> None:
-        if self.aborted:
-            # PostgreSQL：COMMIT 在 aborted 事务上成功但静默回滚。
-            self.pending = {}
-            return
-        self.committed.update(self.pending)
-        self.commits += 1
+    @property
+    def updates(self) -> list[tuple[str, dict]]:
+        return [
+            (sql, params)
+            for sql, params in self.statements
+            if "UPDATE tutor_sessions" in sql
+        ]
 
 
 class _PersistCtx:
@@ -636,40 +554,19 @@ class _PersistSession:
         self.plan: dict = {"engine": "guided_v4"}
 
 
-class _RecordingExecutor:
-    def __init__(self) -> None:
-        self.payloads: list[dict] = []
-
-    async def _write_plan_merge(self, db, session_id, payload):
-        # 深拷贝：便于断言调用瞬间的 payload，不受后续原地修改影响。
-        self.payloads.append(json.loads(json.dumps(payload, default=str)))
+def _plan_param(params: dict) -> dict:
+    return json.loads(params["problem"])
 
 
-class _WritingExecutor(_RecordingExecutor):
-    """把 `_write_plan_merge` 落到假 DB 上，模拟真实的 UPDATE + commit。"""
-
-    async def _write_plan_merge(self, db, session_id, payload):
-        await super()._write_plan_merge(db, session_id, payload)
-        from sqlalchemy import text
-
-        await db.execute(
-            text(
-                "UPDATE tutor_sessions "
-                "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
-                "WHERE id = :sid"
-            ),
-            {
-                "payload": json.dumps(payload, ensure_ascii=False, default=str),
-                "sid": session_id,
-            },
-        )
+def _rest_param(params: dict) -> dict:
+    return json.loads(params["rest"])
 
 
-async def _run_persist(db: _PersistDB, st: dict, keys=("problem",)):
-    executor = _RecordingExecutor()
+async def _run_persist(db, st: dict, keys=("problem",)):
+    """走真实 `_persist` → `_write_plan_merge` → `_merge_plan_json`。"""
     session = _PersistSession()
-    await engine._persist(executor, session, _PersistCtx(db), st, keys)
-    return executor, session
+    await engine._persist(SocraticSolverExecutor(), session, _PersistCtx(db), st, keys)
+    return db, session
 
 
 async def _ok_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
@@ -710,12 +607,48 @@ async def test_bg_tag_phase2_merges_only_annotation_keys():
 
 
 @pytest.mark.asyncio
-async def test_persist_preserves_same_revision_tags():
-    db = _PersistDB(
-        rev="1",
-        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9, "evidence": "E(X)"}],
-        queries=["均值 教材"],
+async def test_merge_plan_json_without_problem_keeps_top_level_merge():
+    """无 g4_problem：与旧 `plan = plan || payload` 完全一致（单条 UPDATE）。"""
+    db = _RecordingDB()
+
+    await SocraticSolverExecutor._merge_plan_json(
+        db, SESSION_ID, {"g4_belief": {"status": "ready"}}
     )
+
+    sql, params = db.updates[0]
+    assert "|| CAST(:payload AS jsonb)" in sql
+    assert "jsonb_set" not in sql
+    assert json.loads(params["payload"]) == {"g4_belief": {"status": "ready"}}
+
+
+@pytest.mark.asyncio
+async def test_write_plan_merge_routes_g4_problem_through_sql_merge():
+    """所有调用方共用一个合并：payload 带 g4_problem 时走标注保留 SQL。"""
+    db = _RecordingDB()
+
+    await SocraticSolverExecutor._write_plan_merge(
+        db,
+        SESSION_ID,
+        {
+            "g4_problem": {"revision": 1, "text": "题面", "sub_questions": []},
+            "g4_dialogue": {"state": "guiding"},
+        },
+    )
+
+    sql, params = db.updates[0]
+    assert "jsonb_set" in sql
+    assert "jsonb_array_length" in sql
+    assert "for update" not in sql.lower()
+    assert params["rev"] == "1"
+    assert _plan_param(params)["text"] == "题面"
+    # rest 先合并其它顶层键，且绝不包含 g4_problem
+    assert _rest_param(params) == {"g4_dialogue": {"state": "guiding"}}
+
+
+@pytest.mark.asyncio
+async def test_persist_preserves_same_revision_tags_via_sql_merge():
+    """F5：`_persist` 不再预读——同 revision 任务交给 SQL，payload 保持本轮值。"""
+    db = _RecordingDB()
     st = {
         "problem": {
             "revision": 1,
@@ -725,214 +658,143 @@ async def test_persist_preserves_same_revision_tags():
         }
     }
 
-    executor, session = await _run_persist(db, st)
-
-    payload = executor.payloads[0]
-    problem = payload["g4_problem"]
-    # 本轮 st 的键优先
-    assert problem["text"] == "题面"
-    assert problem["focus"] == "本轮编辑"
-    assert problem["revision"] == 1
-    # 同 revision 的后台标注被补回
-    assert problem["topics"][0]["code"] == "cnm_h252"
-    assert problem["topic_queries"] == ["均值 教材"]
-    # 写回走的是普通 JSONB 合并，commit 一次
-    assert db.commits == 1
-    assert session.plan["g4_problem"]["topics"][0]["code"] == "cnm_h252"
-
-
-@pytest.mark.asyncio
-async def test_persist_annotation_read_locks_row_for_whole_write():
-    """读→写之间不能留窗口：SELECT 必须 FOR UPDATE 锁到 commit。"""
-    db = _PersistDB(rev="1", topics=[{"code": "cnm_h252"}], queries=["均值 教材"])
-    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
-
     await _run_persist(db, st)
 
-    assert "for update" in db.select_sql.lower()
-
-
-@pytest.mark.asyncio
-async def test_persist_does_not_preserve_across_revision():
-    db = _PersistDB(
-        rev="1",
-        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9, "evidence": "E(X)"}],
-        queries=["均值 教材"],
-    )
-    st = {"problem": {"revision": 2, "text": "换了一道题", "sub_questions": []}}
-
-    executor, _session = await _run_persist(db, st)
-
-    problem = executor.payloads[0]["g4_problem"]
-    assert problem["revision"] == 2
-    assert "topics" not in problem
-    assert "topic_queries" not in problem
-
-
-@pytest.mark.asyncio
-async def test_persist_read_failure_degrades_safely():
-    db = _PersistDB(read_error=True)
-    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
-
-    executor, _session = await _run_persist(db, st)
-
-    problem = executor.payloads[0]["g4_problem"]
-    assert problem == st["problem"]
-    assert "topics" not in problem
-    assert db.commits == 1  # persist 本身没有被读取失败拖垮
-
-
-@pytest.mark.asyncio
-async def test_persist_read_error_does_not_poison_request_transaction():
-    """SELECT 报错中止事务；savepoint 回滚后本轮回写仍要落库。"""
-    db = _PoisoningPersistDB()
-    executor = _WritingExecutor()
-    session = _PersistSession()
-    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
-
-    await engine._persist(executor, session, _PersistCtx(db), st, ("problem",))
-
-    # 读取被单独放进 savepoint，失败只回滚这一次读。
-    assert db.savepoints == 1
-    assert db.aborted is False
-    # 请求事务未被毒化：普通写入 + commit 仍然生效。
+    assert len(db.updates) == 1
+    sql, params = db.updates[0]
+    assert "jsonb_set" in sql
+    assert params["rev"] == "1"
+    assert _plan_param(params) == st["problem"]
+    assert _rest_param(params) == {"stage": "", "phase": "guiding"}
     assert db.commits == 1
-    assert db.committed["g4_problem"] == st["problem"]
-    assert "topics" not in db.committed["g4_problem"]
-    assert executor.payloads[0]["g4_problem"] == st["problem"]
-
-
-@pytest.mark.asyncio
-async def test_persist_flag_off_payload_unchanged():
-    """flag 关：DB 没有任何标注 → payload 与 st 完全一致。"""
-    db = _PersistDB(rev="1", topics=None, queries=None)
-    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
-
-    executor, _session = await _run_persist(db, st)
-
-    assert executor.payloads[0]["g4_problem"] == st["problem"]
-    assert executor.payloads[0]["stage"] == ""
-    assert executor.payloads[0]["phase"] == "guiding"
-
-
-@pytest.mark.asyncio
-async def test_persist_partial_keys_skips_annotation_read():
-    """不含 g4_problem 的部分 persist 不做额外读。"""
-    db = _PersistDB(rev="1", topics=[{"code": "cnm_h252"}], queries=["均值 教材"])
-    st = {"dialogue": {"state": "guiding"}}
-
-    executor, _session = await _run_persist(db, st, ("dialogue",))
-
-    assert db.selects == 0
-    assert "g4_problem" not in executor.payloads[0]
 
 
 @pytest.mark.asyncio
 async def test_persist_keeps_request_authored_topics():
-    """本轮 payload 已有非空 topics 时，不被 DB 旧标注覆盖。"""
-    db = _PersistDB(
-        rev="1",
-        topics=[{"code": "old", "name": "旧"}],
-        queries=["旧查询"],
-    )
+    """本轮 payload 自带非空 topics：原样写入，SQL 侧不会用 DB 旧标注覆盖。"""
+    db = _RecordingDB()
+    authored = [{"code": "new", "name": "新"}]
     st = {
         "problem": {
             "revision": 1,
             "text": "题面",
             "sub_questions": [],
-            "topics": [{"code": "new", "name": "新"}],
+            "topics": authored,
         }
     }
 
-    executor, _session = await _run_persist(db, st)
+    await _run_persist(db, st)
 
-    problem = executor.payloads[0]["g4_problem"]
-    assert problem["topics"] == [{"code": "new", "name": "新"}]
-    assert "topic_queries" not in problem
+    assert _plan_param(db.updates[0][1])["topics"] == authored
+
+
+@pytest.mark.asyncio
+async def test_persist_does_not_preserve_across_revision():
+    """换题：payload revision=2，rev 绑定交给 SQL（同 revision 才保留）。"""
+    db = _RecordingDB()
+    st = {"problem": {"revision": 2, "text": "换了一道题", "sub_questions": []}}
+
+    await _run_persist(db, st)
+
+    sql, params = db.updates[0]
+    assert "jsonb_set" in sql
+    assert params["rev"] == "2"
+    assert _plan_param(params)["revision"] == 2
+    assert "topics" not in _plan_param(params)
+
+
+@pytest.mark.asyncio
+async def test_persist_partial_keys_unchanged():
+    """不含 g4_problem 的部分 persist 仍是旧的顶层浅合并（无标注逻辑）。"""
+    db = _RecordingDB()
+    st = {"dialogue": {"state": "guiding"}}
+
+    await _run_persist(db, st, ("dialogue",))
+
+    sql, params = db.updates[0]
+    assert "jsonb_set" not in sql
+    assert json.loads(params["payload"]) == {
+        "g4_dialogue": {"state": "guiding"},
+        "stage": "",
+        "phase": "guiding",
+    }
+
+
+@pytest.mark.asyncio
+async def test_persist_marks_plan_committed_after_sql_merge():
+    """合并后内存 plan 必须已提交，避免下一次 commit 整列回写擦掉标注。"""
+    db = _RecordingDB()
+    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
+
+    _, session = await _run_persist(db, st)
+
+    assert len(db.updates) == 1
+    assert session.plan["g4_problem"] == st["problem"]
+    assert session.plan["stage"] == ""
 
 
 # --------------------------------------------------------------------------- #
-# (h) F5：`_commit_plan_safely` 的整列提交同样不得擦掉后台标注
+# (h) F5：`_commit_plan_safely` 不再整列写 plan
 # --------------------------------------------------------------------------- #
 
 
-class _CommitSession:
-    def __init__(self, plan: dict) -> None:
-        import uuid
-
-        self.id = uuid.UUID(SESSION_ID)
-        self.plan = plan
+def _orm_session(plan: dict):
+    """真实 ORM 实例（transient）：`set_committed_value` 需要 instrumented state。"""
+    return TutorSession(id=uuid.UUID(SESSION_ID), plan=plan)
 
 
-class _CommitCtx:
-    def __init__(self, db) -> None:
-        self.db = db
-        self.rag = None
-
-
-async def _run_commit_safely(db, plan: dict, monkeypatch) -> _CommitSession:
-    # 假 session 没有 SQLAlchemy instrumentation；本测试只关心标注保留。
-    monkeypatch.setattr(
-        SocraticSolverExecutor, "_touch_plan", staticmethod(lambda session: None)
-    )
-    session = _CommitSession(plan)
-    executor = SocraticSolverExecutor()
-    await executor._commit_plan_safely(session, _CommitCtx(db))
+async def _run_commit_safely(db, plan: dict):
+    session = _orm_session(plan)
+    await SocraticSolverExecutor()._commit_plan_safely(session, _PersistCtx(db))
     return session
 
 
 @pytest.mark.asyncio
-async def test_commit_plan_safely_preserves_same_revision_tags(monkeypatch):
-    db = _PersistDB(
-        rev="1",
-        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9}],
-        queries=["均值 教材"],
-    )
+async def test_commit_plan_safely_merges_plan_in_one_sql_statement():
+    db = _RecordingDB()
     plan = {
         "engine": "guided_v4",
         "g4_problem": {"revision": 1, "text": "题面", "sub_questions": []},
         "g4_dialogue": {"state": "guiding"},
     }
 
-    session = await _run_commit_safely(db, plan, monkeypatch)
+    session = await _run_commit_safely(db, plan)
 
-    problem = session.plan["g4_problem"]
-    assert problem["text"] == "题面"
-    assert problem["topics"][0]["code"] == "cnm_h252"
-    assert problem["topic_queries"] == ["均值 教材"]
-    assert db.selects == 1
-    assert "for update" in db.select_sql.lower()
+    assert len(db.updates) == 1
+    sql, params = db.updates[0]
+    assert "jsonb_set" in sql
+    assert params["rev"] == "1"
+    assert _plan_param(params)["text"] == "题面"
+    assert _rest_param(params) == {
+        "engine": "guided_v4",
+        "g4_dialogue": {"state": "guiding"},
+    }
     assert db.commits == 1
+    # 内存 plan 不被改写（标注由 SQL 侧保留，commit 后 refresh 回填）
+    assert session.plan == plan
 
 
 @pytest.mark.asyncio
-async def test_commit_plan_safely_does_not_preserve_across_revision(monkeypatch):
-    db = _PersistDB(
-        rev="1",
-        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9}],
-        queries=["均值 教材"],
+async def test_commit_plan_safely_marks_orm_plan_committed():
+    from sqlalchemy import inspect as sa_inspect
+
+    db = _RecordingDB()
+    session = await _run_commit_safely(
+        db, {"g4_problem": {"revision": 1, "text": "题面"}}
     )
-    plan = {
-        "engine": "guided_v4",
-        "g4_problem": {"revision": 2, "text": "换了一道题", "sub_questions": []},
-    }
 
-    session = await _run_commit_safely(db, plan, monkeypatch)
-
-    assert "topics" not in session.plan["g4_problem"]
-    assert "topic_queries" not in session.plan["g4_problem"]
-    assert db.commits == 1
+    history = sa_inspect(session).attrs.plan.history
+    assert history.added == () and history.deleted == ()
 
 
 @pytest.mark.asyncio
-async def test_commit_plan_safely_read_failure_keeps_in_memory_plan(monkeypatch):
-    db = _PersistDB(read_error=True)
-    plan = {
-        "engine": "guided_v4",
-        "g4_problem": {"revision": 1, "text": "题面", "sub_questions": []},
-    }
+async def test_commit_plan_safely_does_not_preserve_across_revision():
+    db = _RecordingDB()
+    plan = {"g4_problem": {"revision": 2, "text": "换了一道题", "sub_questions": []}}
 
-    session = await _run_commit_safely(db, plan, monkeypatch)
+    await _run_commit_safely(db, plan)
 
-    assert session.plan["g4_problem"] == plan["g4_problem"]
-    assert db.commits == 1
+    _sql, params = db.updates[0]
+    assert params["rev"] == "2"
+    assert _plan_param(params)["revision"] == 2
+    assert "topics" not in _plan_param(params)

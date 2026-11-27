@@ -23,6 +23,12 @@ class FakeDB:
     def begin_nested(self):
         return _NoopSavepoint()
 
+    @property
+    def no_autoflush(self):
+        import contextlib
+
+        return contextlib.nullcontext()
+
     async def commit(self):
         return None
 
@@ -106,6 +112,11 @@ class FakeExecutor:
 
     async def _write_plan_merge(self, db, session_id, payload):
         return None
+
+    @staticmethod
+    def _set_plan_committed(session, plan):
+        # 非 ORM 替身：与 SocraticSolverExecutor._set_plan_committed 的回退一致
+        session.plan = plan
 
 
 def make_plan(solve_pending=False, with_steps=True):
@@ -410,3 +421,70 @@ async def test_complete_card_lists_pending_goals_and_marks_partial():
     assert card["completed"] is False
     assert card["pending_goals"]
     assert session.status == "active"
+
+
+# --------------------------------------------------------------------------- #
+# F4（控制器裁决）：检索拿全部缓存 topics；回溯只拿 ≥0.6 的强候选
+# --------------------------------------------------------------------------- #
+
+_WEAK_TOPIC = {"code": "cnm_weak", "name": "弱概念", "confidence": 0.2}
+_STRONG_TOPIC = {"code": "cnm_strong", "name": "强概念", "confidence": 0.9}
+
+
+def _plan_with_topics() -> dict:
+    plan = make_plan()
+    plan["g4_problem"]["topics"] = [dict(_WEAK_TOPIC), dict(_STRONG_TOPIC)]
+    plan["g4_problem"]["topic_queries"] = ["强概念 教材"]
+    return plan
+
+
+@pytest.mark.asyncio
+async def test_engine_retrieval_receives_all_cached_topics(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.config import settings
+
+    plan = _plan_with_topics()
+    session = FakeSession(plan)
+    st = engine.load_state(plan)
+    monkeypatch.setattr(settings, "curriculum_topic_linking", True)
+    seen: dict = {}
+
+    async def fake_retrieve(
+        db, rag, problem_text, goal_text, student_text,
+        kp_codes=None, *, topics=None, topic_queries=None,
+    ):
+        seen["topics"] = topics
+        seen["topic_queries"] = topic_queries
+        return SimpleNamespace(
+            trace_id="trace", query=problem_text, coverage=0.0, degraded=None, chunks=[]
+        )
+
+    monkeypatch.setattr(engine, "retrieve", fake_retrieve)
+
+    move = await engine._decide_move(FakeExecutor(), session, FakeCtx(), st)
+
+    assert move["kind"] == "elicit"
+    assert [t["code"] for t in seen["topics"]] == ["cnm_weak", "cnm_strong"]
+    assert seen["topic_queries"] == ["强概念 教材"]
+
+
+@pytest.mark.asyncio
+async def test_backtrack_receives_only_confident_topics(monkeypatch):
+    from app.config import settings
+
+    plan = _plan_with_topics()
+    st = engine.load_state(plan)
+    monkeypatch.setattr(settings, "curriculum_topic_linking", True)
+    seen: dict = {}
+
+    async def fake_backtrack(db, problem_text, goal_text, query, **kwargs):
+        seen["topic_codes"] = kwargs.get("topic_codes")
+        return {"layers": []}
+
+    monkeypatch.setattr(engine, "build_backtrack", fake_backtrack)
+
+    card = await engine._build_backtrack_card(FakeExecutor(), FakeCtx(), st, "怎么算")
+
+    assert card == {"layers": []}
+    assert seen["topic_codes"] == ["cnm_strong"]

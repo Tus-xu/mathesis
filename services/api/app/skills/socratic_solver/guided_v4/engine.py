@@ -94,6 +94,9 @@ def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
 
     flag 关 → 恒 None（旧检索/回溯行为逐字节不变，即使旧 plan 残留 topics）；
     flag 开 → 只保留 dict 且带非空 `code` 的条目；无有效条目 → None。
+    F4（控制器裁决）：检索入口传**全部**缓存 topics——低置信 topic 仍可扩展
+    name/alias query；只有 ≥0.6 的 topic 会在 ``knowledge.retrieve`` 内以
+    ``topic_codes`` 收窄召回。回溯强候选改用 ``_plan_confident_topics``。
     引擎绝不在此调用 tagger：只复用后台标注写回的缓存，避免请求共享 session 上
     的 2s 取消风险。
     """
@@ -112,8 +115,10 @@ def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
 
 
 def _plan_confident_topics(st: dict, enabled: bool) -> list[dict] | None:
-    """只保留高置信（≥0.6）plan topics；低置信 tag 仍留在缓存，但绝不进入
-    检索收窄或回溯强候选（F4）。没有高置信 topic → None（而不是 ``[]``）。"""
+    """只保留高置信（≥0.6）plan topics：仅用于 backtrack 强候选（F4）。
+
+    低置信 tag 仍留在 plan 缓存（检索扩展可用），但绝不进入回溯的
+    ``topic_codes``。没有高置信 topic → None（而不是 ``[]``）。"""
     from .knowledge import TOPIC_CONFIDENCE_THRESHOLD
 
     topics = _plan_topics(st, enabled)
@@ -156,93 +161,6 @@ def _plan_topic_queries(st: dict, enabled: bool, limit: int = 2) -> list[str] | 
     return queries or None
 
 
-def _json_field(value: Any) -> Any:
-    """JSONB 列在部分驱动/测试替身里以字符串返回；统一还原。"""
-    if isinstance(value, str):
-        try:
-            return json.loads(value)
-        except (TypeError, ValueError):
-            return None
-    return value
-
-
-async def _read_same_revision_annotations(
-    db: Any, session_id: Any, revision: Any
-) -> tuple[list, list] | None:
-    """读取 DB 中同 revision 的 topics/topic_queries；不同 revision / 读失败 → None。
-
-    读放进 SAVEPOINT：PostgreSQL 中任何语句错误都会中止整条事务，Python catch
-    只能吞掉异常、救不回事务——后面的整体写入/commit 会失败或静默回滚整轮写入。
-    savepoint 回滚后请求事务仍可继续提交。
-    FOR UPDATE 锁住该行直到本轮 commit：否则读与随后的整体写入之间仍有一个窗口，
-    后台标注 phase 2 可在其中提交，请求侧再写回 pre-tag 的题面就会把 tags 擦掉。
-    """
-    try:
-        from sqlalchemy import text
-
-        async with db.begin_nested():
-            row = await db.execute(
-                text(
-                    "SELECT plan->'g4_problem'->>'revision' AS rev, "
-                    "plan#>'{g4_problem,topics}' AS topics, "
-                    "plan#>'{g4_problem,topic_queries}' AS queries "
-                    "FROM tutor_sessions WHERE id = :sid FOR UPDATE"
-                ),
-                {"sid": uuid.UUID(str(session_id))},
-            )
-            rec = row.first() if row is not None else None
-    except Exception as exc:  # noqa: BLE001 - 读失败不得让 persist 失败
-        logger.warning("guided_v4.topic_preserve_read_failed", error=str(exc)[:160])
-        return None
-    if rec is None:
-        return None
-    db_revision = getattr(rec, "rev", None)
-    if db_revision in (None, ""):
-        return None
-    if str(db_revision) != str(revision):
-        return None
-    topics = _json_field(getattr(rec, "topics", None))
-    if not isinstance(topics, list) or not topics:
-        return None
-    queries = _json_field(getattr(rec, "queries", None))
-    return topics, queries if isinstance(queries, list) else []
-
-
-async def preserve_topic_annotations(
-    db: Any, session_id: Any, problem: Any
-) -> Any:
-    """同 revision 且本轮没有 topics 时，把 DB 的后台标注补进问题 dict。
-
-    返回原 dict（无可保留内容/读取失败）或一份补了 ``topics``/``topic_queries``
-    的新 dict。换题（revision 变化）绝不复用旧标注。供 ``_persist``（payload
-    写入）与 ``_commit_plan_safely``（整列提交）共用，避免两处各写一套竞态保护。
-    """
-    if not isinstance(problem, dict):
-        return problem
-    revision = problem.get("revision")
-    if revision in (None, ""):
-        return problem
-    existing = problem.get("topics")
-    if isinstance(existing, list) and existing:
-        return problem
-    preserved = await _read_same_revision_annotations(db, session_id, revision)
-    if preserved is None:
-        return problem
-    topics, queries = preserved
-    merged = dict(problem)
-    merged["topics"] = topics
-    merged["topic_queries"] = queries
-    return merged
-
-
-async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -> None:
-    """把后台标注的同 revision topics 补入本轮 `g4_problem` payload。"""
-    problem = payload.get("g4_problem")
-    if not isinstance(problem, dict):
-        return
-    payload["g4_problem"] = await preserve_topic_annotations(db, session_id, problem)
-
-
 async def _persist(
     executor: Any,
     session: Any,
@@ -254,12 +172,15 @@ async def _persist(
     # v4 接管后离开 reading stage，避免后续回合再次落回旧读题链路
     payload["stage"] = ""
     payload["phase"] = "guiding"
-    # 只在整个 g4_problem 一起写入时才多读一次；部分 persist 不做额外查询。
-    if "g4_problem" in payload:
-        await _preserve_topic_annotations(ctx.db, session.id, payload)
-    await executor._write_plan_merge(ctx.db, session.id, payload)
+    # F5：标注保留由 `_write_plan_merge` → SQL 在执行时完成（payload 带
+    # g4_problem 时走单条 jsonb_set 合并），这里不再做 Python 预读。
+    # no_autoflush：读当前行前绝不能让本事务先把内存 plan flush 出去。
+    with ctx.db.no_autoflush:
+        await executor._write_plan_merge(ctx.db, session.id, payload)
+    # 合并后把 plan 标记为已提交：内存里仍是 payload 版本（不含 SQL 侧保留的
+    # 后台标注），若保持 dirty，下一次 flush/commit 会整列回写把它擦掉。
+    executor._set_plan_committed(session, {**(session.plan or {}), **payload})
     await ctx.db.commit()
-    session.plan = {**(session.plan or {}), **payload}
 
 
 def initial_plan_payload(question: str, image_sha: str | None = None) -> dict:
@@ -892,7 +813,9 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", student_text, kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
-            topics=_plan_confident_topics(st, _settings.curriculum_topic_linking),
+            # F4：检索用**全部**缓存 topics（低置信仍扩展 name/alias query）；
+            # 只有 ≥0.6 的 topics 会在 knowledge 内以 topic_codes 收窄召回。
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
             topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
@@ -1303,7 +1226,8 @@ async def _handle_question(
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", message,
-            topics=_plan_confident_topics(st, _settings.curriculum_topic_linking),
+            # F4：同 _decide_move——检索拿全部缓存 topics，低置信只扩展 query。
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
             topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
