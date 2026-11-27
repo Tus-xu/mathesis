@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # 引导式解题 v4（在线 move 引擎）总开关：只影响新会话；旧会话保持旧引擎。
     # 默认关，灰度时通过 GUIDED_ENGINE_V4=1 显式开启。
     guided_engine_v4: bool = False
+    # 题目 → 课标概念标注（kb-problem-linking）：后台标注 + v4 检索/回溯消费 tags。
+    # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
+    curriculum_topic_linking: bool = False
 
     # -------------------- 火山方舟通道（豆包；独立供应商 = 真冗余 + 出题提速） --------------------
     # 强场景（socratic_*/smart_quiz*/qa_rag）首选；实测 doubao-seed-2.0-mini 关思考

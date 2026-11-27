@@ -89,6 +89,28 @@ def load_state(plan: dict | None) -> dict:
     return st
 
 
+def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
+    """从 plan 缓存解析课标 topics（纯函数，便于单测）。
+
+    flag 关 → 恒 None（旧检索/回溯行为逐字节不变，即使旧 plan 残留 topics）；
+    flag 开 → 只保留 dict 且带非空 `code` 的条目；无有效条目 → None。
+    引擎绝不在此调用 tagger：只复用后台标注写回的缓存，避免请求共享 session 上
+    的 2s 取消风险。
+    """
+    if not enabled:
+        return None
+    problem = (st or {}).get("problem") or {}
+    raw = problem.get("topics") if isinstance(problem, dict) else None
+    if not isinstance(raw, list):
+        return None
+    topics = [
+        dict(topic)
+        for topic in raw
+        if isinstance(topic, dict) and str(topic.get("code") or "").strip()
+    ]
+    return topics or None
+
+
 async def _persist(
     executor: Any,
     session: Any,
@@ -484,7 +506,9 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
     goal = _current_goal(st) or {}
     chat_fn = getattr(executor, "_material_chat", None)
     try:
-        topics = st["problem"].get("topics") or []
+        from app.config import settings as _settings
+
+        topics = _plan_topics(st, _settings.curriculum_topic_linking) or []
         topic_codes = [
             str(topic["code"])
             for topic in topics
@@ -728,9 +752,12 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
         return {"move": "close", "reason_code": reason or "budget"}
     citations: list[dict] = []
     try:
+        from app.config import settings as _settings
+
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", student_text, kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,
@@ -1135,9 +1162,12 @@ async def _handle_question(
     g4dialogue.pause_for_question(st, intent, checkpoint)
     kctx = None
     try:
+        from app.config import settings as _settings
+
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", message,
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,

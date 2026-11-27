@@ -357,8 +357,10 @@ async def test_build_backtrack_passes_topic_codes_to_builder():
 
 @pytest.mark.asyncio
 async def test_engine_backtrack_card_passes_problem_topic_codes(monkeypatch):
+    from app.config import settings as _settings
     from app.skills.socratic_solver.guided_v4 import engine
 
+    monkeypatch.setattr(_settings, "curriculum_topic_linking", True)
     seen: dict = {}
 
     async def fake_build(*args, **kwargs):
@@ -377,6 +379,33 @@ async def test_engine_backtrack_card_passes_problem_topic_codes(monkeypatch):
     )
 
     assert seen["topic_codes"] == ["cnm_a"]
+
+
+@pytest.mark.asyncio
+async def test_engine_backtrack_card_ignores_topics_when_flag_off(monkeypatch):
+    """Task 8：flag 关时旧 plan 残留 topics 也不得改变回溯行为。"""
+    from app.config import settings as _settings
+    from app.skills.socratic_solver.guided_v4 import engine
+
+    monkeypatch.setattr(_settings, "curriculum_topic_linking", False)
+    seen: dict = {}
+
+    async def fake_build(*args, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    monkeypatch.setattr(engine, "build_backtrack", fake_build)
+    st = {
+        "problem": {"text": "求 E(X)", "topics": [{"code": "cnm_a"}]},
+        "agenda": {"current_goal_id": None, "goals": []},
+        "solution_belief": {"goals": []},
+    }
+
+    await engine._build_backtrack_card(
+        SimpleNamespace(_material_chat=None), SimpleNamespace(db=object(), rag=None), st, "怎么做"
+    )
+
+    assert seen["topic_codes"] is None
 
 
 @pytest.mark.asyncio

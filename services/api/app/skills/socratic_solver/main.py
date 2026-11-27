@@ -380,6 +380,8 @@ class SocraticSolverExecutor(SkillExecutor):
     # 后台求解看门狗：provider 挂起时不能让学生永远停在“已等 299 秒”。
     # 到点由外层异常兜底写 solve_failed + g4_job failed，等待卡可见失败并可重试。
     _BG_SOLVE_TIMEOUT_S = 240.0
+    # 课标标注（后台增强）独立预算：绝不能延长/拖垮求解写回。
+    _TOPIC_TAG_TIMEOUT_S = 8.0
 
     async def _problem_gate(
         self, question: str, image_file_ids: list[str] | None, ctx: SkillContext
@@ -751,6 +753,74 @@ class SocraticSolverExecutor(SkillExecutor):
         except Exception as exc:  # noqa: BLE001
             logger.warning("socratic.v4_belief_write_failed", error=str(exc)[:160])
 
+    @staticmethod
+    async def _tag_and_merge_plan(
+        db: Any,
+        session_id: str,
+        problem_text: str,
+        *,
+        chat_fn: Any,
+        tag_fn: Any = None,
+        taxonomy_version: str | None = None,
+    ) -> None:
+        """后台题目 → 课标概念标注，只把 tags 合并进 `g4_problem`。
+
+        标注是增强能力：非 guided_v4 会话 / 空题面直接跳过；空 / error 结果保留上一轮
+        tags；provider 失败或 8s 超时只记日志（`socratic.topic_tag_failed`），绝不外抛
+        ——后台求解写回不能因标注失败而失败或回滚。
+        """
+        from sqlalchemy import text
+
+        try:
+            if not problem_text:
+                return
+            if tag_fn is None or taxonomy_version is None:
+                from app.services.curriculum_topic_linker import (
+                    DEFAULT_TAXONOMY_VERSION,
+                    tag_problem,
+                )
+
+                tag_fn = tag_fn or tag_problem
+                taxonomy_version = taxonomy_version or DEFAULT_TAXONOMY_VERSION
+
+            row = await db.execute(
+                text(
+                    "SELECT plan->>'engine' AS engine, plan->'g4_problem' AS problem "
+                    "FROM tutor_sessions WHERE id=:sid"
+                ),
+                {"sid": uuid.UUID(str(session_id))},
+            )
+            rec = row.first()
+            if not rec or str(rec.engine or "") != "guided_v4":
+                return
+            problem = rec.problem or {}
+            if isinstance(problem, str):
+                with contextlib.suppress(Exception):
+                    problem = json.loads(problem)
+            if not isinstance(problem, dict):
+                return
+
+            result = await asyncio.wait_for(
+                tag_fn(db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
+                timeout=SocraticSolverExecutor._TOPIC_TAG_TIMEOUT_S,
+            )
+            # 只合并有 topic 的结果；empty / error 保持旧 tags 不动。
+            if result is None or not getattr(result, "topics", None):
+                return
+
+            from app.services.curriculum_topic_linker import merge_topic_tags
+
+            merged = merge_topic_tags({"g4_problem": problem}, result)
+            await SocraticSolverExecutor._write_plan_merge(
+                db, session_id, {"g4_problem": merged["g4_problem"]}
+            )
+        except Exception as exc:  # noqa: BLE001 - 标注失败不得影响求解写回
+            logger.warning(
+                "socratic.topic_tag_failed",
+                session_id=session_id,
+                error=str(exc)[:160],
+            )
+
     async def _bg_solve_and_writeback(
         self,
         session_id: str,
@@ -884,6 +954,17 @@ class SocraticSolverExecutor(SkillExecutor):
                 )
                 await self._write_plan_merge(bg_db, session_id, solve_payload)
                 await self._write_v4_belief(bg_db, session_id, merged, status="ready")
+                # 课标标注：flag 开 + 非空题面才尝试；helper 内部再确认 guided_v4。
+                # 独立 8s 预算 + 内部吞异常，绝不拖垮或回滚上面的写回。
+                from app.config import settings as _settings
+
+                if _settings.curriculum_topic_linking and question:
+                    await self._tag_and_merge_plan(
+                        bg_db,
+                        session_id,
+                        question,
+                        chat_fn=self._material_chat(bg_ctx),
+                    )
                 await bg_db.commit()
                 logger.info(
                     "socratic.bg_solve_done",
