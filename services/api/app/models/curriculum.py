@@ -45,7 +45,7 @@ class CurriculumTopic(Base, TimestampMixin):
     # conceptual/procedural/reasoning/application/modeling
     topic_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    mastery_criteria: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    mastery_criteria: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="{}")
     aliases: Mapped[list] = mapped_column(ARRAY(Text), nullable=False, server_default="{}")
     source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_version: Mapped[str | None] = mapped_column(String(32), nullable=True)

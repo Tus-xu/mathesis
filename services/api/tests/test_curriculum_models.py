@@ -4,6 +4,8 @@
 knowledge_points / chunks / mastery_records / error_records 表。
 """
 
+from typing import get_args, get_type_hints
+
 from app.models.curriculum import (
     ChunkTopicLink,
     CurriculumPrerequisite,
@@ -68,3 +70,11 @@ def test_curriculum_topic_meta_maps_to_db_column():
     assert "meta" in CurriculumTopic.__table__.c
     assert "meta_" not in CurriculumTopic.__table__.c
     assert CurriculumTopic.meta_.property.columns[0].name == "meta"
+
+
+def test_curriculum_topic_mastery_criteria_is_json_array():
+    # 上游 cn-math-taxonomy 的 mastery_criteria 是字符串数组；JSONB 存 list，
+    # 模型注解必须与导入值一致（Task 3+ 读取时不再需要猜 dict/list）。
+    hint = get_type_hints(CurriculumTopic)["mastery_criteria"]
+    assert get_args(hint) == (list,)
+    assert CurriculumTopic.mastery_criteria.property.columns[0].type.__class__.__name__ == "JSONB"

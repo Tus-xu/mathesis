@@ -5,8 +5,11 @@
 英语 / 物理等其它学科（``cne_`` / ``cnp_`` ...）全部跳过。先修边只在两侧端点都
 已导入（本次新增或库中已存在）时写入。
 
-幂等：按 ``code`` / ``(topic_code, prereq_code)`` 判断，已存在的对象不再 ``add``；
-重复执行不会产生重复行，也不会重复调用 embedding。
+幂等：按 ``code`` / ``(topic_code, prereq_code)`` 判断，已存在的对象更新可变字段
+而不重复 ``add``；embedding 只在缺失（NULL）或显式 ``--force`` 时重建，因此同一
+数据第二次普通导入不会重复调用 embedder。
+
+先修图校验同时包含文件内边和库中已有边，避免增量导入写出环。
 
 用法：
     cd services/api
@@ -157,12 +160,21 @@ def _prepare(
     raw_dependencies: list[dict],
     *,
     known_ids: Iterable[str] = (),
+    known_edges: Iterable[tuple[str, str]] = (),
 ) -> tuple[list[dict], int, list[dict]]:
     math_topics, skipped = _select_math_topics(raw_topics)
     _reject_duplicate_codes(math_topics)
     imported_ids = set(known_ids) | {topic["id"] for topic in math_topics}
     edges = _select_edges(raw_dependencies, imported_ids)
-    _assert_dag(imported_ids, edges)
+
+    existing_pairs = list(known_edges)
+    validation_edges = list(edges) + [
+        {"topicId": topic_id, "prerequisiteId": prereq_id}
+        for topic_id, prereq_id in existing_pairs
+    ]
+    validation_nodes = imported_ids | {topic_id for topic_id, _ in existing_pairs}
+    validation_nodes |= {prereq_id for _, prereq_id in existing_pairs}
+    _assert_dag(validation_nodes, validation_edges)
     return math_topics, skipped, edges
 
 
@@ -238,25 +250,37 @@ async def _embed_topic_texts(
     return vectors
 
 
-def _to_topic(raw: dict, version: str, embedding: list[float] | None) -> CurriculumTopic:
+def _set_if_changed(topic: CurriculumTopic, field: str, value: Any) -> None:
+    """只在值变化时赋值，保证相同数据的重复导入不产生无意义 UPDATE。"""
+    if getattr(topic, field) != value:
+        setattr(topic, field, value)
+
+
+def _apply_topic_fields(topic: CurriculumTopic, raw: dict, version: str) -> None:
+    """刷新上游可变字段。aliases 不覆盖（可能有人工补充的同义词）。"""
     code = raw["id"]
-    return CurriculumTopic(
-        code=code,
-        name=_optional_text(raw.get("name")) or code,
-        domain=_optional_text(raw.get("domain")),
-        grade=_optional_text(raw.get("grade")),
-        semester=_optional_text(raw.get("semester")),
-        chapter=_optional_text(raw.get("chapter")),
-        topic_type=_optional_text(raw.get("type")),
-        description=_optional_text(raw.get("description")),
-        mastery_criteria=raw.get("mastery_criteria") or [],
+    _set_if_changed(topic, "name", _optional_text(raw.get("name")) or code)
+    _set_if_changed(topic, "domain", _optional_text(raw.get("domain")))
+    _set_if_changed(topic, "grade", _optional_text(raw.get("grade")))
+    _set_if_changed(topic, "semester", _optional_text(raw.get("semester")))
+    _set_if_changed(topic, "chapter", _optional_text(raw.get("chapter")))
+    _set_if_changed(topic, "topic_type", _optional_text(raw.get("type")))
+    _set_if_changed(topic, "description", _optional_text(raw.get("description")))
+    _set_if_changed(topic, "mastery_criteria", raw.get("mastery_criteria") or [])
+    _set_if_changed(topic, "source", SOURCE)
+    _set_if_changed(topic, "source_version", version)
+    _set_if_changed(topic, "license", LICENSE)
+    _set_if_changed(topic, "meta_", _meta(raw))
+
+
+def _to_topic(raw: dict, version: str, embedding: list[float] | None) -> CurriculumTopic:
+    topic = CurriculumTopic(
+        code=raw["id"],
         aliases=_aliases(raw),
-        source=SOURCE,
-        source_version=version,
-        license=LICENSE,
         embedding=embedding,
-        meta_=_meta(raw),
     )
+    _apply_topic_fields(topic, raw, version)
+    return topic
 
 
 def _to_prerequisite(raw: dict) -> CurriculumPrerequisite:
@@ -275,10 +299,12 @@ def _to_prerequisite(raw: dict) -> CurriculumPrerequisite:
 # --------------------------------------------------------------------------- #
 
 
-async def _existing_topic_codes(db) -> set[str]:
-    rows = await db.execute(select(CurriculumTopic.code))
+async def _existing_topics(db) -> dict[str, CurriculumTopic]:
+    rows = await db.execute(select(CurriculumTopic))
     return {
-        code for code in rows.scalars().all() if code and code.startswith(MATH_PREFIX)
+        topic.code: topic
+        for topic in rows.scalars().all()
+        if topic.code and topic.code.startswith(MATH_PREFIX)
     }
 
 
@@ -296,22 +322,48 @@ async def import_taxonomy(
     deps_path: str,
     version: str,
     embed_fn: EmbedFn | None = None,
+    force: bool = False,
 ) -> ImportReport:
-    """幂等导入 cn-math-taxonomy；调用方负责 commit。"""
+    """幂等导入 cn-math-taxonomy；调用方负责 commit。
+
+    已存在的 topic 更新上游可变字段；embedding 仅在缺失或 ``force=True`` 时重建。
+    """
     raw_topics = _load_array(topics_path, "topics")
     raw_dependencies = _load_array(deps_path, "dependencies")
 
-    existing_codes = await _existing_topic_codes(db)
+    existing_topics = await _existing_topics(db)
+    existing_edges = await _existing_edge_pairs(db)
     math_topics, skipped, edges = _prepare(
-        raw_topics, raw_dependencies, known_ids=existing_codes
+        raw_topics,
+        raw_dependencies,
+        known_ids=existing_topics,
+        known_edges=existing_edges,
     )
 
-    new_topics = [topic for topic in math_topics if topic["id"] not in existing_codes]
-    vectors = await _embed_topic_texts(new_topics, embed_fn)
-    for topic, vector in zip(new_topics, vectors):
-        db.add(_to_topic(topic, version, vector))
+    new_topics = [topic for topic in math_topics if topic["id"] not in existing_topics]
+    stale_topics = [
+        topic
+        for topic in math_topics
+        if topic["id"] in existing_topics
+        and (force or existing_topics[topic["id"]].embedding is None)
+    ]
+    embed_targets = new_topics + stale_topics
+    vectors = await _embed_topic_texts(embed_targets, embed_fn)
+    vector_by_code = {
+        topic["id"]: vector for topic, vector in zip(embed_targets, vectors)
+    }
 
-    existing_edges = await _existing_edge_pairs(db)
+    for topic in math_topics:
+        code = topic["id"]
+        vector = vector_by_code.get(code)
+        if code in existing_topics:
+            existing_topic = existing_topics[code]
+            _apply_topic_fields(existing_topic, topic, version)
+            if vector is not None:
+                existing_topic.embedding = vector
+        else:
+            db.add(_to_topic(topic, version, vector))
+
     new_edges = [
         edge
         for edge in edges
@@ -339,7 +391,11 @@ async def _no_embed(texts: list[str]) -> list[None]:
 
 
 async def _run_import(
-    topics_path: str, deps_path: str, version: str, embed_fn: EmbedFn | None
+    topics_path: str,
+    deps_path: str,
+    version: str,
+    embed_fn: EmbedFn | None,
+    force: bool,
 ) -> ImportReport:
     from app.models.database import async_session_factory, init_db
 
@@ -351,6 +407,7 @@ async def _run_import(
             deps_path=deps_path,
             version=version,
             embed_fn=embed_fn,
+            force=force,
         )
         await db.commit()
     return report
@@ -384,6 +441,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-embed", action="store_true", help="skip embedding; store NULL vectors"
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="re-embed existing topics even when their embedding is present",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -392,7 +454,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             embed_fn = _no_embed if args.no_embed else None
             report = asyncio.run(
-                _run_import(args.topics, args.dependencies, args.version, embed_fn)
+                _run_import(
+                    args.topics,
+                    args.dependencies,
+                    args.version,
+                    embed_fn,
+                    args.force,
+                )
             )
     except (OSError, ValueError) as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
