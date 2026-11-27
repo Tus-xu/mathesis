@@ -458,6 +458,14 @@ class _PersistRow:
         self.queries = queries
 
 
+class _NoopSavepoint:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        return False
+
+
 class _PersistResult:
     def __init__(self, row: _PersistRow) -> None:
         self._row = row
@@ -484,6 +492,9 @@ class _PersistDB:
         self.selects = 0
         self.commits = 0
 
+    def begin_nested(self):
+        return _NoopSavepoint()
+
     async def execute(self, statement, params=None):
         sql = str(statement)
         if "->>'revision'" in sql:
@@ -497,8 +508,67 @@ class _PersistDB:
         self.commits += 1
 
 
+class _RollbackSavepoint:
+    """真实 PostgreSQL SAVEPOINT 语义：只回滚 savepoint 内的改动与 aborted 标记。"""
+
+    def __init__(self, db: "_PoisoningPersistDB") -> None:
+        self.db = db
+
+    async def __aenter__(self):
+        self.db.savepoints += 1
+        self._pending = dict(self.db.pending)
+        self._aborted = self.db.aborted
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        if exc_type is not None:
+            self.db.pending = self._pending
+            self.db.aborted = self._aborted
+        return False
+
+
+class _PoisoningPersistDB:
+    """模拟 PostgreSQL：语句错误中止整条事务，savepoint 之外无法恢复。"""
+
+    def __init__(self) -> None:
+        self.pending: dict = {}
+        self.committed: dict = {}
+        self.aborted = False
+        self.savepoints = 0
+        self.commits = 0
+
+    def begin_nested(self):
+        return _RollbackSavepoint(self)
+
+    async def execute(self, statement, params=None):
+        sql = str(statement)
+        if "->>'revision'" in sql:
+            # 语句错误 → 事务被中止（即使 Python 捕获异常也救不回）。
+            self.aborted = True
+            raise DBAPIError(
+                "SELECT", {}, Exception("current transaction is aborted")
+            )
+        if "UPDATE tutor_sessions" in sql:
+            if self.aborted:
+                # aborted 事务上的后续语句一律失败。
+                raise DBAPIError(
+                    "UPDATE", {}, Exception("current transaction is aborted")
+                )
+            self.pending.update(json.loads((params or {}).get("payload") or "{}"))
+            return None
+        return None
+
+    async def commit(self) -> None:
+        if self.aborted:
+            # PostgreSQL：COMMIT 在 aborted 事务上成功但静默回滚。
+            self.pending = {}
+            return
+        self.committed.update(self.pending)
+        self.commits += 1
+
+
 class _PersistCtx:
-    def __init__(self, db: _PersistDB) -> None:
+    def __init__(self, db) -> None:
         self.db = db
         self.rag = None
 
@@ -516,6 +586,26 @@ class _RecordingExecutor:
     async def _write_plan_merge(self, db, session_id, payload):
         # 深拷贝：便于断言调用瞬间的 payload，不受后续原地修改影响。
         self.payloads.append(json.loads(json.dumps(payload, default=str)))
+
+
+class _WritingExecutor(_RecordingExecutor):
+    """把 `_write_plan_merge` 落到假 DB 上，模拟真实的 UPDATE + commit。"""
+
+    async def _write_plan_merge(self, db, session_id, payload):
+        await super()._write_plan_merge(db, session_id, payload)
+        from sqlalchemy import text
+
+        await db.execute(
+            text(
+                "UPDATE tutor_sessions "
+                "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
+                "WHERE id = :sid"
+            ),
+            {
+                "payload": json.dumps(payload, ensure_ascii=False, default=str),
+                "sid": session_id,
+            },
+        )
 
 
 async def _run_persist(db: _PersistDB, st: dict, keys=("problem",)):
@@ -622,6 +712,26 @@ async def test_persist_read_failure_degrades_safely():
     assert problem == st["problem"]
     assert "topics" not in problem
     assert db.commits == 1  # persist 本身没有被读取失败拖垮
+
+
+@pytest.mark.asyncio
+async def test_persist_read_error_does_not_poison_request_transaction():
+    """SELECT 报错中止事务；savepoint 回滚后本轮回写仍要落库。"""
+    db = _PoisoningPersistDB()
+    executor = _WritingExecutor()
+    session = _PersistSession()
+    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
+
+    await engine._persist(executor, session, _PersistCtx(db), st, ("problem",))
+
+    # 读取被单独放进 savepoint，失败只回滚这一次读。
+    assert db.savepoints == 1
+    assert db.aborted is False
+    # 请求事务未被毒化：普通写入 + commit 仍然生效。
+    assert db.commits == 1
+    assert db.committed["g4_problem"] == st["problem"]
+    assert "topics" not in db.committed["g4_problem"]
+    assert executor.payloads[0]["g4_problem"] == st["problem"]
 
 
 @pytest.mark.asyncio

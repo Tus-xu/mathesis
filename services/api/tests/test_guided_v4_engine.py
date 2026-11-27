@@ -9,7 +9,20 @@ import pytest
 from app.skills.socratic_solver.guided_v4 import engine
 
 
+class _NoopSavepoint:
+    """AsyncSession.begin_nested() 的最小替身（真实 DB 上是 SAVEPOINT）。"""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
 class FakeDB:
+    def begin_nested(self):
+        return _NoopSavepoint()
+
     async def commit(self):
         return None
 

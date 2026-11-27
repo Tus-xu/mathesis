@@ -142,16 +142,20 @@ async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -
     try:
         from sqlalchemy import text
 
-        row = await db.execute(
-            text(
-                "SELECT plan->'g4_problem'->>'revision' AS rev, "
-                "plan#>'{g4_problem,topics}' AS topics, "
-                "plan#>'{g4_problem,topic_queries}' AS queries "
-                "FROM tutor_sessions WHERE id = :sid"
-            ),
-            {"sid": uuid.UUID(str(session_id))},
-        )
-        rec = row.first() if row is not None else None
+        # 读放进 SAVEPOINT：PostgreSQL 中任何语句错误都会中止整条事务，Python
+        # catch 只能吞掉异常、救不回事务——后面的 `_write_plan_merge`/commit 会
+        # 失败或静默回滚整轮写入。savepoint 回滚后请求事务仍可继续提交。
+        async with db.begin_nested():
+            row = await db.execute(
+                text(
+                    "SELECT plan->'g4_problem'->>'revision' AS rev, "
+                    "plan#>'{g4_problem,topics}' AS topics, "
+                    "plan#>'{g4_problem,topic_queries}' AS queries "
+                    "FROM tutor_sessions WHERE id = :sid"
+                ),
+                {"sid": uuid.UUID(str(session_id))},
+            )
+            rec = row.first() if row is not None else None
     except Exception as exc:  # noqa: BLE001 - 读失败不得让 persist 失败
         logger.warning("guided_v4.topic_preserve_read_failed", error=str(exc)[:160])
         return
