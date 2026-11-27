@@ -165,8 +165,7 @@ describe('SocraticBacktrackCard 主题标签（人话，不暴露原始编码）
     expect(w.text()).not.toContain('cnm_abc123')
   })
 
-  it('kp_name 缺失时回退 plan.title；编码形态的名称不当标签展示', () => {
-    // 后端在名称解析失败时会把 target_code 直接填进 kp_name：这种值不可上卡面
+  it('kp_name 不可读时 chip 回退到 plan.title 的人话文案', () => {
     const w = track(mount(SocraticBacktrackCard, {
       props: {
         card: backtrackCard({
@@ -179,6 +178,44 @@ describe('SocraticBacktrackCard 主题标签（人话，不暴露原始编码）
     expect(label.exists()).toBe(true)
     expect(label.text()).toContain('椭圆的定义')
     expect(w.text()).not.toContain('cnm_abc123')
+  })
+
+  it('后端名称解析失败的真实载荷：收起态与展开态都不出现 cnm_ 原始编码', async () => {
+    // backtrack._fallback_plan：title = f"回到「{target_name or target_code}」补一补"，
+    // target.kp_name = target_name or target_code，层名/正文同样退化为原始 code。
+    const card = backtrackCard({
+      title: '回到「cnm_abc123」补一补',
+      subtitle: '先把 cnm_abc123 的定义接上',
+      target: { kp_code: 'cnm_abc123', kp_name: 'cnm_abc123' },
+      layers: [
+        {
+          kp_code: 'cnm_abc123',
+          kp_name: 'cnm_abc123',
+          title: 'cnm_abc123',
+          body_md: '回顾「cnm_abc123」的定义与关键关系。',
+          citations: [{ doc_title: '人教A版', quote: '定义原文' }],
+        },
+      ],
+      return_hint: '看完 cnm_abc123 就回原题。',
+    })
+    const w = track(mount(SocraticBacktrackCard, { props: { card } }))
+
+    // 收起条：标题回退通用文案，无可读名称时 chip 不渲染，整卡无原始编码
+    expect(w.find('.sb-reopen-text').text()).toContain('前置知识')
+    expect(w.find('[data-soc-backtrack-label]').exists()).toBe(false)
+    expect(w.text()).not.toContain('cnm_abc123')
+
+    // 展开弹层（Teleport 到 body）：页签/链节点/主讲标题/正文/副标题/回题提示同样无编码
+    await w.find('.sb-reopen-btn').trigger('click')
+    const panel = document.body.querySelector('.sb-overlay') as HTMLElement | null
+    expect(panel).toBeTruthy()
+    expect(panel!.getAttribute('aria-label')).not.toContain('cnm_abc123')
+    expect(document.body.textContent).not.toContain('cnm_abc123')
+    expect(panel!.querySelector('.sb-title')!.textContent).toContain('把卡住的那一步接上')
+    expect(panel!.querySelector('.sb-tab-label')!.textContent).toContain('第 1 层')
+    expect(panel!.querySelector('.sb-node-name')!.textContent).toContain('第 1 层')
+    expect(panel!.querySelector('.sb-layer-title')!.textContent).toContain('第 1 层')
+    expect(panel!.querySelector('.sb-layer-body')!.textContent).toContain('该知识点')
   })
 
   it('最小 plan（仅 title）也能挂载并给出标签', () => {
