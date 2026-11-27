@@ -1,0 +1,226 @@
+{
+  "summary": {
+    "runAt": "2026-11-27T04:18:23.346Z",
+    "base": "http://127.0.0.1:5176",
+    "phone": "13800001006",
+    "db": "math_arena_t03",
+    "total": 1,
+    "pass": 1,
+    "partial": 0,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "n10-interrupt-blank-image",
+      "kind": "interrupt_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "blank-page.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你新上传的图片/文件，但里面没有可识别的完整数学题。我先不换题，继续原来的题；如果要换题，请发一张清晰的题目图或把题干贴出来。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_resume",
+                "session_id": "611fcc69-72f1-42dd-b344-50b047de9631",
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": null
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "9c958d74-3ba5-4922-a7aa-83f71fcbe5c7",
+              "session_id": null,
+              "confidence": 0.99
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": "611fcc69-72f1-42dd-b344-50b047de9631",
+              "engine": "guided_v4",
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "9c958d74-3ba5-4922-a7aa-83f71fcbe5c7"
+          }
+        }
+      ],
+      "activation": {
+        "problem": "解方程 x^2-5x+6=0。",
+        "forms": [
+          "annotate",
+          "restate_check"
+        ],
+        "actions": [
+          {
+            "form": "annotate",
+            "cards": [
+              "socratic_interaction"
+            ]
+          },
+          {
+            "form": "restate_check",
+            "cards": [
+              "socratic_wait"
+            ]
+          },
+          {
+            "action": "wait_continue",
+            "cards": [
+              "socratic_step_choice"
+            ]
+          }
+        ],
+        "waitReady": true,
+        "sessionId": "611fcc69-72f1-42dd-b344-50b047de9631",
+        "ok": true,
+        "stage": "guiding",
+        "errors": [],
+        "firstCards": [
+          "socratic_start",
+          "socratic_interaction"
+        ],
+        "snapshot": {
+          "bodyTail": "解方程 x^2-5x+6=0。 12:18π 正在读题… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…reading正在读题…观察二次项系数与常数项，判断能否因式分解。 🧭 引导式解题 · 先读题理解读题理解圈出二次项系数、一次项系数和常数项圈点标注圈出：一元二次方程 / 二次项系数1 / 求方程的解解方程x^2-5x+6=0。 已圈 0 处 · 建议至少 3 处圈好了，交给你看改用打字我读完了，直接开始AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案我读完了，直接开始 12:18π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0。 ❓要求：解这个方程。 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先动二次项系数1。 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 12:18π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。老师还在后台算这道题。你可以先等一等，也可以把此刻的想法写下来，或者问我一个概念。 ✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题 AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案继续 12:18π我们可以尝试用因式分解的方法来解这个一元二次方程，你能试着把 x2−5x+6x^2 -5x +6x2−5x+6 分解成两个一次式的乘积吗？ 选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式的乘积看看 B直接用求根公式把系数代进去算 C先配方把 x2−5xx^2-5xx2−5x 凑成完全平方 AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案",
+          "bodyLen": 984,
+          "needProblem": 0,
+          "startTags": [
+            "🧭 引导式解题 · 先读题理解"
+          ],
+          "waits": [
+            "✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题"
+          ],
+          "waitReady": [
+            "1"
+          ],
+          "choices": [
+            "选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式的乘积看看 B直接用求根公式把系数代进去算 C先配方把 x2−5xx^2-5xx2−5x 凑成完全平方"
+          ],
+          "interactions": [
+            "annotate"
+          ],
+          "qa": [],
+          "resume": [],
+          "bridge": [],
+          "complete": [],
+          "backtrack": [],
+          "actionBtns": [],
+          "quizCards": 0,
+          "statusBars": [
+            "查题库正在检索题库，看有没有匹配的标准解析…",
+            "reading正在读题…"
+          ],
+          "thinkingBadges": [],
+          "errorBars": [],
+          "emptyState": 0
+        }
+      },
+      "db": {
+        "count": 1,
+        "sessions": [
+          {
+            "id": "611fcc69-72f1-42dd-b344-50b047de9631",
+            "status": "active",
+            "engine": "guided_v4",
+            "question": "解方程 x^2-5x+6=0。",
+            "created_at": "2026-11-27T04:18:02.368003+00:00",
+            "dialogue_state": "resume_offer",
+            "g4_problem": "解方程 x^2-5x+6=0。",
+            "g4_sub_questions": 1
+          }
+        ]
+      },
+      "dom": {
+        "bodyTail": "解方程 x^2-5x+6=0。 12:18π 正在读题… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…reading正在读题…观察二次项系数与常数项，判断能否因式分解。 🧭 引导式解题 · 先读题理解读题理解圈出二次项系数、一次项系数和常数项圈点标注圈出：一元二次方程 / 二次项系数1 / 求方程的解解方程x^2-5x+6=0。 已圈 0 处 · 建议至少 3 处圈好了，交给你看改用打字我读完了，直接开始AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案我读完了，直接开始 12:18π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0。 ❓要求：解这个方程。 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先动二次项系数1。 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 12:18π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。老师还在后台算这道题。你可以先等一等，也可以把此刻的想法写下来，或者问我一个概念。 ✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题 AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案继续 12:18π我们可以尝试用因式分解的方法来解这个一元二次方程，你能试着把 x2−5x+6x^2 -5x +6x2−5x+6 分解成两个一次式的乘积吗？ 选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式的乘积看看 B直接用求根公式把系数代进去算 C先配方把 x2−5xx^2-5xx2−5x 凑成完全平方 AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案这道题怎么做 12:18π 文件《blank-page.png》解析完成 1 条过程文件解析文件《blank-page.png》解析完成我看到了你新上传的图片/文件，但里面没有可识别的完整数学题。我先不换题，继续原来的题；如果要换题，请发一张清晰的题目图或把题干贴出来。 ↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。AI 生成· 仅供参考，请核实12:18 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 1204,
+        "needProblem": 0,
+        "startTags": [
+          "🧭 引导式解题 · 先读题理解"
+        ],
+        "waits": [
+          "✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题"
+        ],
+        "waitReady": [
+          "1"
+        ],
+        "choices": [
+          "选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式的乘积看看 B直接用求根公式把系数代进去算 C先配方把 x2−5xx^2-5xx2−5x 凑成完全平方"
+        ],
+        "interactions": [
+          "annotate"
+        ],
+        "qa": [],
+        "resume": [
+          "↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。"
+        ],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "查题库正在检索题库，看有没有匹配的标准解析…",
+          "reading正在读题…",
+          "文件解析文件《blank-page.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-n10c\\01-n10-interrupt-blank-image.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "9c958d74-3ba5-4922-a7aa-83f71fcbe5c7",
+        "cardTypes": [
+          "socratic_resume"
+        ],
+        "solveCards": [],
+        "sessionId": "611fcc69-72f1-42dd-b344-50b047de9631",
+        "dbTutorCount": 1,
+        "needProblemCard": false,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": true,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 68
+      },
+      "elapsedMs": 23276,
+      "guidedActual": true,
+      "imageBeforeInterrupt": 163361,
+      "conversationId": "9c958d74-3ba5-4922-a7aa-83f71fcbe5c7",
+      "url": "http://127.0.0.1:5176/dialog/9c958d74-3ba5-4922-a7aa-83f71fcbe5c7",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    }
+  ]
+}

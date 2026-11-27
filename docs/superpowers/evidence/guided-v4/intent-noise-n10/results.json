@@ -1,0 +1,242 @@
+{
+  "summary": {
+    "runAt": "2026-11-27T04:06:50.844Z",
+    "base": "http://127.0.0.1:5176",
+    "phone": "13800001006",
+    "db": "math_arena_t03",
+    "total": 1,
+    "pass": 0,
+    "partial": 1,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "n10-interrupt-blank-image",
+      "kind": "interrupt_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "blank-page.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我们回到刚才的目标：本题。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_qa",
+                "session_id": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": null
+              },
+              {
+                "card_type": "socratic_resume",
+                "session_id": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": null
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "0b453392-6acb-499c-8436-829218f4ab2d",
+              "session_id": null,
+              "confidence": 0.99
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+              "engine": "guided_v4",
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": "question",
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "0b453392-6acb-499c-8436-829218f4ab2d"
+          }
+        }
+      ],
+      "activation": {
+        "problem": "解方程 x^2-5x+6=0。",
+        "forms": [
+          "annotate",
+          "restate_check"
+        ],
+        "actions": [
+          {
+            "form": "annotate",
+            "cards": [
+              "socratic_interaction"
+            ]
+          },
+          {
+            "form": "restate_check",
+            "cards": [
+              "socratic_wait"
+            ]
+          },
+          {
+            "action": "wait_continue",
+            "cards": [
+              "socratic_step_choice"
+            ]
+          }
+        ],
+        "waitReady": true,
+        "sessionId": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+        "ok": true,
+        "stage": "guiding",
+        "errors": [],
+        "firstCards": [
+          "socratic_start",
+          "socratic_interaction"
+        ],
+        "snapshot": {
+          "bodyTail": "解方程 x^2-5x+6=0。 12:05π 正在读题… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…reading正在读题…先看二次项系数与常数项，想因式分解还是用求根公式。 🧭 引导式解题 · 先读题理解读题理解圈出二次项系数、一次项系数和常数项圈点标注圈出：二次方程 / 求方程的解解方程x^2-5x+6=0。 已圈 0 处 · 建议至少 2 处圈好了，交给你看改用打字我读完了，直接开始AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案我读完了，直接开始 12:05π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0。 ❓要求：解这个方程。 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先动 x^2-5x+6 的因式分解。 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 12:05π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。老师还在后台算这道题。你可以先等一等，也可以把此刻的想法写下来，或者问我一个概念。 ✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题 AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案继续 12:05π我们可以尝试用因式分解的方法来解这个一元二次方程，你能试着把 x2−5x+6x^2 -5x +6x2−5x+6 分解成两个一次式的乘积吗？ 选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式相乘的形式 B直接用求根公式把系数代进去算 C先配方，把左边凑成一个完全平方式 AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案",
+          "bodyLen": 974,
+          "needProblem": 0,
+          "startTags": [
+            "🧭 引导式解题 · 先读题理解"
+          ],
+          "waits": [
+            "✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题"
+          ],
+          "waitReady": [
+            "1"
+          ],
+          "choices": [
+            "选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式相乘的形式 B直接用求根公式把系数代进去算 C先配方，把左边凑成一个完全平方式"
+          ],
+          "interactions": [
+            "annotate"
+          ],
+          "qa": [],
+          "resume": [],
+          "bridge": [],
+          "complete": [],
+          "backtrack": [],
+          "actionBtns": [],
+          "quizCards": 0,
+          "statusBars": [
+            "查题库正在检索题库，看有没有匹配的标准解析…",
+            "reading正在读题…"
+          ],
+          "thinkingBadges": [],
+          "errorBars": [],
+          "emptyState": 0
+        }
+      },
+      "db": {
+        "count": 1,
+        "sessions": [
+          {
+            "id": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+            "status": "active",
+            "engine": "guided_v4",
+            "question": "解方程 x^2-5x+6=0。",
+            "created_at": "2026-11-27T04:05:32.599264+00:00",
+            "dialogue_state": "resume_offer",
+            "g4_problem": "解方程 x^2-5x+6=0。",
+            "g4_sub_questions": 1
+          }
+        ]
+      },
+      "dom": {
+        "bodyTail": " 引导式解题我没思路来点提示直接看答案我读完了，直接开始 12:05π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0。 ❓要求：解这个方程。 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先动 x^2-5x+6 的因式分解。 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 12:05π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。老师还在后台算这道题。你可以先等一等，也可以把此刻的想法写下来，或者问我一个概念。 ✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题 AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案继续 12:05π我们可以尝试用因式分解的方法来解这个一元二次方程，你能试着把 x2−5x+6x^2 -5x +6x2−5x+6 分解成两个一次式的乘积吗？ 选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式相乘的形式 B直接用求根公式把系数代进去算 C先配方，把左边凑成一个完全平方式 AI 生成· 仅供参考，请核实12:05 · 引导式解题我没思路来点提示直接看答案这道题怎么做 12:06π 文件《blank-page.png》解析完成 1 条过程文件解析文件《blank-page.png》解析完成我们回到刚才的目标：本题。 💬 你的问题这道题怎么做 π先回答你的问题我们可以尝试用二次函数的零点相关思路来分析这道题，先回忆一下二次函数与一元二次方程的联系，这能帮你找到解题方向。 📖 来源 《人教A版2019·必修第一册·思考》de06d45c-5c9d-4013-b6e3-48863c051bc1 《人教A版2019·选择性必修第一册·思考》2f39241a-c646-4a1f-9d25-f04baa8273ba 《人教A版2019·选择性必修第一册·探究》5700936c-9632-4ff3-9a46-094f5eb8fdf7“思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0$ 与二次函数 $y = x^{2} - 12x + 20$ 之间的关系. 如图2.3-1，在平面直角坐标系中画出二次函数 $y = x^{2} - 12x +”“思考 将例 5 与椭圆一节中的例 6 比较，你有什么发现？ ###例6 如图3.2-12，过双曲线 $\\frac{x^2}{3} -\\frac{y^2}{6} = 1$ 的右焦点 $F_{2}$ 倾斜角为 $30^{\\circ}$ 的直线交双曲线于 $A$ ， $B$ 两点，求 $|AB|$ 解：由双曲线的标准方程可知，双曲线的焦点分别为 $F_{1}(-3,0)$ ， $F_{2}(3,0)$”“探究 在方程 $Ax + By + C = 0$ 中，A, B, C 为何值时，方程表示的直线： ①平行于 x 轴？ ②平行于 y 轴？ ③与 x 轴重合？ ④与 y 轴重合？ 例 5 已知直线经过点 A(6, -4)，斜率为 $-\\frac{4}{3}$ ，求直线的点斜式和一般式方程. 解：经过点 $A(6, -4)$ ，斜率为 $-\\frac{4}{3}$ 的直线的点斜式方程是 $$ y +”回到这道题插问不会自动推进主线；想继续时再点按钮。↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。AI 生成· 仅供参考，请核实12:06 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 2027,
+        "needProblem": 0,
+        "startTags": [
+          "🧭 引导式解题 · 先读题理解"
+        ],
+        "waits": [
+          "✓证据已就绪，可以继续了已等 2 秒下一步已经准备好 后台结果已经核对完成。点「继续引导」，我们接着往下走。 继续引导 先说说我的思路 问个问题"
+        ],
+        "waitReady": [
+          "1"
+        ],
+        "choices": [
+          "选一个方向，或直接打字说你的想法 👇A先试试把 x2−5x+6x^2-5x+6x2−5x+6 拆成两个一次式相乘的形式 B直接用求根公式把系数代进去算 C先配方，把左边凑成一个完全平方式"
+        ],
+        "interactions": [
+          "annotate"
+        ],
+        "qa": [
+          "💬 你的问题这道题怎么做 π先回答你的问题我们可以尝试用二次函数的零点相关思路来分析这道题，先回忆一下二次函数与一元二次方程的联系，这能帮你找到解题方向。 📖 来源 《人教A版2019·必修第一册·思考》de06d45c-5c9d-4013-b6e3-48863c051bc1 《人教A版2019·选择性必修第一册·思考》2f39241a-c646-4a1f-9d25-f04baa8273ba 《人教A版2019·选择性必修第一册·探究》5700936c-9632-4ff3-9a46-094f5eb8fdf7“思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0$ 与二次函数 $y = x^{2} - 12x + 20$ 之间的关系. 如图2.3-1，在平面直角坐标系中画出二次函数 $y = x^{2} - 12x +”“思考 将例 5 与椭圆一节中的例 6 比较，你有什么发现？ ###例6 如图3.2-12，过双曲线 $\\frac{x^2}{3} -\\frac{y^2}{6} = 1$ 的右焦点 $F_{2}$ 倾斜角为 $30^{\\circ}$ 的直线交双曲线于 $A$ ， $B$ 两点，求 $|AB|$ 解：由双曲线的标准方程可知，双曲线的焦点分别为 $F_{1}(-3,0)$ ， $F_{2}(3,0)$”“探究 在方程 $Ax + By + C = 0$ 中，A, B, C 为何值时，方程表示的直线： ①平行于 x 轴？ ②平行于 y 轴？ ③与 x 轴重合？ ④与 y 轴重合？ 例 5 已知直线经过点 A(6, -4)，斜率为 $-\\frac{4}{3}$ ，求直线的点斜式和一般式方程. 解：经过点 $A(6, -4)$ ，斜率为 $-\\frac{4}{3}$ 的直线的点斜式方程是 $$ y +”回到这道题插问不会自动推进主线；想继续时再点按钮。"
+        ],
+        "resume": [
+          "↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。"
+        ],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "查题库正在检索题库，看有没有匹配的标准解析…",
+          "reading正在读题…",
+          "文件解析文件《blank-page.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-n10\\01-n10-interrupt-blank-image.png",
+      "verdict": "PARTIAL",
+      "reasons": [
+        "state_preserved_but_no_image_specific_clarification"
+      ],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "0b453392-6acb-499c-8436-829218f4ab2d",
+        "cardTypes": [
+          "socratic_qa",
+          "socratic_resume"
+        ],
+        "solveCards": [],
+        "sessionId": "de5010ff-bd5c-4cf8-b33a-e0614776be0a",
+        "dbTutorCount": 1,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": true,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 14
+      },
+      "elapsedMs": 80203,
+      "guidedActual": true,
+      "imageBeforeInterrupt": 157980,
+      "conversationId": "0b453392-6acb-499c-8436-829218f4ab2d",
+      "url": "http://127.0.0.1:5176/dialog/0b453392-6acb-499c-8436-829218f4ab2d",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    }
+  ]
+}

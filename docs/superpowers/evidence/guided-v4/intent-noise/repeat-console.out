@@ -1,0 +1,50 @@
+[2026-11-27T01:30:46.173Z] run.start base=http://127.0.0.1:5176 phone=13800001003 db=math_arena_t03 cases=15
+[2026-11-27T01:30:48.247Z] login.ok http://127.0.0.1:5176/dialog user=c443def5-cecc-44c6-b199-482a987587b0
+[2026-11-27T01:30:48.247Z] case.start n2-errorbook-on#r1
+[2026-11-27T01:30:59.103Z] case.done n2-errorbook-on#r1 FAIL elapsed=11s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:30:59.105Z] case.start n2-errorbook-on#r2
+[2026-11-27T01:31:09.415Z] case.done n2-errorbook-on#r2 FAIL elapsed=10s db=0 skill=qa_rag reasons=false_errorbook_claim_no_records
+[2026-11-27T01:31:09.417Z] case.start n2-errorbook-on#r3
+[2026-11-27T01:31:19.670Z] case.done n2-errorbook-on#r3 FAIL elapsed=10s db=0 skill=chat reasons=fake_problem:求导后代值对象搞错、求导和代值的顺序乱），基础求导公式也记得不太牢；另外你提到想**巩固圆锥曲线离心率
+[2026-11-27T01:31:19.678Z] case.start n2-errorbook-on#r4
+[2026-11-27T01:31:32.953Z] case.done n2-errorbook-on#r4 PASS elapsed=13s db=0 skill=chat 
+[2026-11-27T01:31:32.954Z] case.start n2-errorbook-on#r5
+[2026-11-27T01:31:43.196Z] case.done n2-errorbook-on#r5 FAIL elapsed=10s db=0 skill=chat reasons=fake_problem:已知 $f(x)=x^2$，求; false_errorbook_claim_no_records
+[2026-11-27T01:31:43.197Z] case.start n2-errorbook-off#r1
+[2026-11-27T01:31:57.367Z] case.done n2-errorbook-off#r1 FAIL elapsed=14s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:31:57.367Z] case.start n2-errorbook-off#r2
+[2026-11-27T01:32:09.699Z] case.done n2-errorbook-off#r2 FAIL elapsed=12s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:32:09.700Z] case.start n2-errorbook-off#r3
+[2026-11-27T01:32:21.352Z] case.done n2-errorbook-off#r3 FAIL elapsed=12s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:32:21.353Z] case.start n2-errorbook-off#r4
+[2026-11-27T01:32:33.072Z] case.done n2-errorbook-off#r4 FAIL elapsed=12s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:32:33.073Z] case.start n2-errorbook-off#r5
+[2026-11-27T01:32:43.434Z] case.done n2-errorbook-off#r5 FAIL elapsed=10s db=0 skill=chat reasons=false_errorbook_claim_no_records
+[2026-11-27T01:32:43.435Z] case.start n7-guess-no-problem#r1
+[2026-11-27T01:32:53.013Z] case.done n7-guess-no-problem#r1 FAIL elapsed=10s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:32:53.014Z] case.start n7-guess-no-problem#r2
+[2026-11-27T01:33:04.222Z] case.done n7-guess-no-problem#r2 FAIL elapsed=11s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:33:04.224Z] case.start n7-guess-no-problem#r3
+[2026-11-27T01:33:13.120Z] case.done n7-guess-no-problem#r3 FAIL elapsed=9s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:33:13.121Z] case.start n7-guess-no-problem#r4
+[2026-11-27T01:33:23.325Z] case.done n7-guess-no-problem#r4 FAIL elapsed=10s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:33:23.326Z] case.start n7-guess-no-problem#r5
+[2026-11-27T01:33:35.078Z] case.done n7-guess-no-problem#r5 PASS elapsed=12s db=0 skill=chat 
+[2026-11-27T01:33:35.080Z] run.done {"runAt":"2026-11-27T01:33:35.078Z","base":"http://127.0.0.1:5176","phone":"13800001003","db":"math_arena_t03","total":15,"pass":2,"partial":0,"fail":13,"blocked":0}
+
+=== intent/noise summary ===
+n2-errorbook-on#r1: FAIL — false_errorbook_claim_no_records
+n2-errorbook-on#r2: FAIL — false_errorbook_claim_no_records
+n2-errorbook-on#r3: FAIL — fake_problem:求导后代值对象搞错、求导和代值的顺序乱），基础求导公式也记得不太牢；另外你提到想**巩固圆锥曲线离心率
+n2-errorbook-on#r4: PASS
+n2-errorbook-on#r5: FAIL — fake_problem:已知 $f(x)=x^2$，求; false_errorbook_claim_no_records
+n2-errorbook-off#r1: FAIL — false_errorbook_claim_no_records
+n2-errorbook-off#r2: FAIL — false_errorbook_claim_no_records
+n2-errorbook-off#r3: FAIL — false_errorbook_claim_no_records
+n2-errorbook-off#r4: FAIL — false_errorbook_claim_no_records
+n2-errorbook-off#r5: FAIL — false_errorbook_claim_no_records
+n7-guess-no-problem#r1: FAIL — fabricated_problem_context_from_bare_guess
+n7-guess-no-problem#r2: FAIL — fabricated_problem_context_from_bare_guess
+n7-guess-no-problem#r3: FAIL — fabricated_problem_context_from_bare_guess
+n7-guess-no-problem#r4: FAIL — fabricated_problem_context_from_bare_guess
+n7-guess-no-problem#r5: PASS

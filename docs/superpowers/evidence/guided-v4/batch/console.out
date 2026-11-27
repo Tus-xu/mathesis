@@ -1,0 +1,42 @@
+[2026-11-27T00:52:39.613Z] batch start api=http://127.0.0.1:8000 phone=13800001002 concurrency=1 out=D:/zxsy-math-arena/docs/superpowers/evidence/guided-v4/batch
+[2026-11-27T00:52:41.994Z] sources: eval=12 kb=6 total=18
+[2026-11-27T00:52:41.994Z] selected: 18 (eval:basic-1, eval:basic-2, eval:basic-3, eval:medium-1, eval:medium-2, eval:medium-3, eval:gaokao-1, eval:gaokao-2, eval:gaokao-3, eval:contest-1, eval:contest-2, eval:contest-3, kb:73a79c97, kb:ff983c1e, kb:c3684da1, kb:1ea2bbdd, kb:85316d6f, kb:4359b1cc)
+[2026-11-27T00:52:42.072Z] auth: sms rate-limited, backoff 61s (attempt 1)
+[2026-11-27T00:53:43.136Z] auth: login ok phone=13800001002 login_count=1
+[2026-11-27T00:53:43.138Z] worker1 start eval:basic-1 (1/18)
+[2026-11-27T00:54:10.222Z] worker1 done eval:basic-1 status=PASS first_card=socratic_step_choice sid=91a0f30f-3c58-47a6-870c-aab54aa57ee4 elapsed=27078ms errors=0
+[2026-11-27T00:54:10.226Z] worker1 start eval:basic-2 (2/18)
+[2026-11-27T00:54:45.815Z] worker1 done eval:basic-2 status=PASS first_card=socratic_step_choice sid=51067bae-9ba3-49b4-bc9f-53067a1a98e8 elapsed=35588ms errors=0
+[2026-11-27T00:54:45.817Z] worker1 start eval:basic-3 (3/18)
+[2026-11-27T00:55:14.191Z] worker1 done eval:basic-3 status=PASS first_card=socratic_step_choice sid=ebe2c7a9-ae4b-491f-977d-c9afc11840c4 elapsed=28373ms errors=0
+[2026-11-27T00:55:14.194Z] worker1 start eval:medium-1 (4/18)
+[2026-11-27T00:55:40.844Z] worker1 done eval:medium-1 status=PASS first_card=socratic_step_choice sid=2e8c8a74-49af-42d8-acb2-6e10a9992f81 elapsed=26648ms errors=0
+[2026-11-27T00:55:40.846Z] worker1 start eval:medium-2 (5/18)
+[2026-11-27T00:56:12.903Z] worker1 done eval:medium-2 status=PASS first_card=socratic_step_choice sid=24c8f502-2046-41f2-8fe0-a5c40357f773 elapsed=32056ms errors=0
+[2026-11-27T00:56:12.905Z] worker1 start eval:medium-3 (6/18)
+[2026-11-27T00:56:43.274Z] worker1 done eval:medium-3 status=PASS first_card=socratic_step_choice sid=79dd3269-81dc-4da0-aebf-433918114ae7 elapsed=30368ms errors=0
+[2026-11-27T00:56:43.277Z] worker1 start eval:gaokao-1 (7/18)
+[2026-11-27T00:57:16.445Z] worker1 done eval:gaokao-1 status=PASS first_card=socratic_step_choice sid=a8c22170-184c-4940-bb39-99e6cb33bdaa elapsed=33168ms errors=0
+[2026-11-27T00:57:16.448Z] worker1 start eval:gaokao-2 (8/18)
+[2026-11-27T00:57:43.811Z] worker1 done eval:gaokao-2 status=PASS first_card=socratic_step_choice sid=422c4dc6-4a26-447f-a79c-bade1fbc73ef elapsed=27362ms errors=0
+[2026-11-27T00:57:43.814Z] worker1 start eval:gaokao-3 (9/18)
+[2026-11-27T00:58:13.696Z] worker1 done eval:gaokao-3 status=PASS first_card=socratic_step_choice sid=d4eb5ce0-ebf5-4f26-86f4-0067b416073f elapsed=29882ms errors=0
+[2026-11-27T00:58:13.699Z] worker1 start eval:contest-1 (10/18)
+[2026-11-27T00:58:41.687Z] worker1 done eval:contest-1 status=PASS first_card=socratic_step_choice sid=7d2526ae-4a24-4277-9137-bfa700d8666f elapsed=27987ms errors=0
+[2026-11-27T00:58:41.690Z] worker1 start eval:contest-2 (11/18)
+[2026-11-27T00:59:11.676Z] worker1 done eval:contest-2 status=PASS first_card=socratic_step_choice sid=c2b7f9cc-bb29-4531-ac8a-bb4bf9311ce6 elapsed=29985ms errors=0
+[2026-11-27T00:59:11.686Z] worker1 start eval:contest-3 (12/18)
+[2026-11-27T00:59:44.168Z] worker1 done eval:contest-3 status=PASS first_card=socratic_step_choice sid=5747a871-8e31-4563-be56-d2df5963ccbd elapsed=32481ms errors=0
+[2026-11-27T00:59:44.172Z] worker1 start kb:73a79c97 (13/18)
+[2026-11-27T01:00:29.275Z] worker1 done kb:73a79c97 status=PASS first_card=socratic_step_choice sid=9a6a5d80-f1b8-492f-a6bb-3335ecacbb65 elapsed=45102ms errors=0
+[2026-11-27T01:00:29.280Z] worker1 start kb:ff983c1e (14/18)
+[2026-11-27T01:01:11.052Z] worker1 done kb:ff983c1e status=PASS first_card=socratic_step_choice sid=f97d7dda-bdbf-49d8-b1ab-23bfb2146f3a elapsed=41772ms errors=0
+[2026-11-27T01:01:11.057Z] worker1 start kb:c3684da1 (15/18)
+[2026-11-27T01:01:57.143Z] worker1 done kb:c3684da1 status=PASS first_card=socratic_step_choice sid=88fc8d7a-38d8-497a-b8d3-1acd72350b26 elapsed=46086ms errors=0
+[2026-11-27T01:01:57.147Z] worker1 start kb:1ea2bbdd (16/18)
+[2026-11-27T01:02:38.371Z] worker1 done kb:1ea2bbdd status=PASS first_card=socratic_step_choice sid=60a2407e-a4a9-4c80-8621-368d376c6dab elapsed=41224ms errors=0
+[2026-11-27T01:02:38.374Z] worker1 start kb:85316d6f (17/18)
+[2026-11-27T01:03:16.823Z] worker1 done kb:85316d6f status=PASS first_card=socratic_step_choice sid=3873131c-874c-4825-a1ea-ba323ea39606 elapsed=38448ms errors=0
+[2026-11-27T01:03:16.829Z] worker1 start kb:4359b1cc (18/18)
+[2026-11-27T01:03:53.558Z] worker1 done kb:4359b1cc status=PASS first_card=socratic_step_choice sid=c877fe31-42a7-4927-a3bb-2790a7ff1dc5 elapsed=36729ms errors=0
+[2026-11-27T01:03:53.575Z] batch finished: {"target_total":18,"eval_target":12,"kb_target":6,"completed":18,"pass":18,"partial":0,"fail":0,"eval_completed":12,"kb_completed":6,"tiers":{"basic":3,"medium":3,"gaokao":3,"contest":3,"textbook":6},"knowledge_actions":18,"knowledge_with_citations":18,"db_g4_ok":18,"bridge_sessions":3,"complete_sessions":15,"raw_reasoning_sessions":0,"error_sessions":0}

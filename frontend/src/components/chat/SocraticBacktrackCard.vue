@@ -4,8 +4,20 @@
   <div class="soc-backtrack">
     <div v-if="!open" class="sb-reopen">
       <span class="sb-reopen-icon">↩</span>
-      <span class="sb-reopen-text">已查看知识回溯 · {{ plan.title || '前置知识' }}</span>
-      <button type="button" class="sb-reopen-btn" @click="open = true">再看一次</button>
+      <span class="sb-reopen-text">知识回溯 · {{ plan.title || '前置知识' }}</span>
+      <button
+        v-if="layers.length"
+        type="button"
+        class="sb-reopen-btn"
+        @click="open = true"
+      >{{ everOpened ? '再看一次' : '展开看看' }}</button>
+      <button
+        type="button"
+        class="sb-reopen-resume"
+        data-sb-action="resume"
+        :disabled="resumeSent"
+        @click="onResume"
+      >{{ resumeSent ? '已回到这道题' : '回到这道题' }}</button>
     </div>
 
     <Teleport to="body">
@@ -116,6 +128,13 @@
             <div class="sb-foot-right">
               <span class="sb-foot-note">最多回溯 {{ plan.max_layers || layers.length }} 层，不把知识点越堆越多。</span>
               <button type="button" class="sb-back" @click="close">先回原题</button>
+              <button
+                type="button"
+                class="sb-resume"
+                data-sb-action="resume"
+                :disabled="resumeSent"
+                @click="onResume"
+              >{{ resumeSent ? '已回到这道题' : '回到这道题' }}</button>
             </div>
           </footer>
         </div>
@@ -124,6 +143,15 @@
   </div>
 </template>
 
+<script>
+import { shallowRef } from 'vue'
+
+// 模块级单例 owner：同一时刻只允许一个回溯卡渲染 Teleport 弹层。
+// 历史消息可能一次挂载多条回溯卡，不能各自维护 open=true 叠出多个全屏层。
+let backtrackOwnerSeq = 1
+const backtrackOwner = shallowRef(null)
+</script>
+
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownView from '@/components/MarkdownView.vue'
@@ -131,6 +159,9 @@ import MarkdownView from '@/components/MarkdownView.vue'
 const props = defineProps({
   card: { type: Object, required: true },
 })
+// resume：“回到这道题” → MessageBubble 接 resume_goal，携带一次性票。
+// 关闭弹层只影响界面，不提交恢复。
+const emit = defineEmits(['resume'])
 
 const plan = computed(() => (props.card?.plan && typeof props.card.plan === 'object' ? props.card.plan : {}))
 const layers = computed(() =>
@@ -139,7 +170,17 @@ const layers = computed(() =>
   ),
 )
 const kgPath = computed(() => (Array.isArray(plan.value.kg_path) ? plan.value.kg_path : []))
-const open = ref(false)
+const ownerId = backtrackOwnerSeq++
+// open 默认 false：新消息/历史回看都不自动弹层；任意实例打开即接管唯一 owner。
+const open = computed({
+  get: () => backtrackOwner.value === ownerId,
+  set: (v) => {
+    if (v) backtrackOwner.value = ownerId
+    else if (backtrackOwner.value === ownerId) backtrackOwner.value = null
+  },
+})
+const everOpened = ref(false)
+const resumeSent = ref(false)
 const active = ref(0)
 const playing = ref(false)
 let timer = null
@@ -198,12 +239,33 @@ function close() {
   open.value = false
 }
 
+/* ===== v4 §4.3：关闭只影响界面；点“回到这道题”才提交一次性恢复 ===== */
+const sessionId = computed(() => String(props.card?.session_id || props.card?.sessionId || '').trim())
+const resumeTicket = computed(() => props.card?.resume_ticket || props.card?.backtrack_ticket || props.card?.ticket || null)
+function ticketId() {
+  const t = resumeTicket.value
+  if (!t) return ''
+  if (typeof t === 'string') return t
+  return String(t.id || t.ticket || '')
+}
+function onResume() {
+  if (resumeSent.value) return
+  resumeSent.value = true
+  emit('resume', {
+    ticket: ticketId(),
+    resume_ticket: resumeTicket.value,
+    session_id: sessionId.value,
+  })
+  close()
+}
+
 function onKey(e) {
   if (e.key === 'Escape' && open.value) close()
 }
 
 watch(open, (v) => {
   if (v) {
+    everOpened.value = true
     active.value = 0
     const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     playing.value = !reduce && layers.value.length > 1
@@ -218,10 +280,9 @@ watch(open, (v) => {
 onBeforeUnmount(() => {
   clearTimer()
   if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey)
+  // 卸载中的弹层负责释放单例锁，避免后续回溯卡无法再打开
+  if (backtrackOwner.value === ownerId) backtrackOwner.value = null
 })
-
-// 后端下发即打开（学生点了“开始回顾”，不需要再点一次）
-open.value = layers.value.length > 0
 </script>
 
 <style scoped>
@@ -651,6 +712,44 @@ open.value = layers.value.length > 0
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  flex: 0 0 auto;
+}
+.sb-reopen-resume {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(13, 148, 136, 0.35);
+  background: #fff;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sb-reopen-resume:hover:not(:disabled) {
+  background: #f0fdfa;
+  border-color: #0d9488;
+}
+.sb-reopen-resume:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sb-resume {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #5b5bd6;
+  background: #5b5bd6;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sb-resume:hover:not(:disabled) {
+  background: #4f4fc4;
+}
+.sb-resume:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 @media (max-width: 860px) {
   .sb-body {

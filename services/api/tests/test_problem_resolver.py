@@ -58,6 +58,30 @@ def test_grounding_accepts_ocr_typos_but_rejects_instruction() -> None:
     assert not _grounded("帮我求解这个题目", [garbled])
 
 
+def test_grounding_normalizes_latex_units() -> None:
+    source = (
+        "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，"
+        "每次落下后反弹的高度都是原来高度的 0.61 倍。"
+    )
+    cleaned = (
+        "一个乒乓球从 1m 高的高度自由落下，"
+        "每次落下后反弹的高度都是原来高度的 0.61 倍。"
+    )
+    assert _grounded(cleaned, [source])
+
+
+def test_guess_without_problem_is_not_a_problem() -> None:
+    # N7：没有题目时，“我猜是 3，为什么不对？”不能被当成题干。
+    assert not _looks_like_problem("我猜是 3，为什么不对？")
+    assert not _looks_like_problem("答案是 B，为什么错")
+    # 真实题干仍然必须通过
+    assert _looks_like_problem("已知 f(x)=x^2-4x+3，求 f(x) 的最小值。")
+    assert _looks_like_problem("计算 3+5 的值。")
+    # LaTeX/数学定界符不能因为“没有中文数学名词”被误杀
+    assert _looks_like_problem("求 $\\sin 30^\\circ$ 的值")
+    assert _looks_like_problem("一个乒乓球从 $1\\mathrm{m}$ 高落下，每次反弹高度是原来的 0.61。")
+
+
 def test_bare_request_without_problem_is_provide_problem() -> None:
     async def main():
         chat = _chat_returning(

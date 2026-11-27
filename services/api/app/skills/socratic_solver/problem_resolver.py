@@ -86,21 +86,24 @@ _INSTRUCTION_RE = re.compile(
 )
 
 
+_MATH_HINT_RE = re.compile(
+    r"[=√$]|\\[a-zA-Z]+|函数|方程|不等式|证明|已知|如图|"
+    r"平面|直线|曲线|向量|概率|期望|数列|三角|几何|选项|"
+    r"平方根|根号|坐标|面积|体积|距离|角度|求值|解集|定义域|值域|"
+    r"\d+\s*[+\-*/^×÷]\s*\d+"
+)
+
+
 def _looks_like_problem(text: str) -> bool:
     """安全校验：去掉“帮我/求解/这道题”等指令后，仍要有真实数学内容。
 
-    不能只看到“求”就放行——那样“帮我求解这个题目”会被当成题干。
+    不能只看到“求”或一个数字就放行——否则“我猜是 3，为什么不对？”
+    会被当成一道题。必须命中数学结构/数学名词，而不是裸数字。
     """
     core = _INSTRUCTION_RE.sub("", _clean_text(text, 4000)).strip()
     if len(core) < 8:
         return False
-    return bool(
-        re.search(
-            r"\d|=|√|\\frac|\\sqrt|函数|方程|不等式|证明|已知|如图|"
-            r"平面|直线|曲线|向量|概率|期望|数列|三角|几何|选项",
-            core,
-        )
-    )
+    return bool(_MATH_HINT_RE.search(core))
 
 
 _SUBSCRIPT = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
@@ -108,7 +111,14 @@ _SUBSCRIPT = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 
 def _norm_ground(text: str) -> str:
     s = _clean_text(text, 6000).lower().translate(_SUBSCRIPT)
+    # OCR/教材切片常用 LaTeX 包裹单位与文字；先把命令内容还原成普通文本，
+    # 否则“$1\\mathrm{m}$”与模型清洗后的“1m”无法对齐，合法题会被误判为未落地。
     s = s.replace("\\sqrt", "√").replace("\\frac", "/").replace("\\cdot", "*")
+    s = re.sub(r"\\mathrm\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\([a-zA-Z]+)", r"\1", s)  # \sin -> sin，保留数学词
+    s = re.sub(r"\\[,;! ]", "", s)
+    s = s.replace("{", "").replace("}", "")
     return re.sub(r"[^0-9a-z√π一-鿿]+", "", s)
 
 

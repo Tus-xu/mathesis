@@ -1,0 +1,375 @@
+{
+  "verified_at": "2026-11-27T01:11:11.566Z",
+  "results_file": "D:/zxsy-math-arena/docs/superpowers/evidence/guided-v4/batch/results.json",
+  "sources_file": "D:/zxsy-math-arena/docs/superpowers/evidence/guided-v4/batch/sources.json",
+  "status": "PASS",
+  "failures": [],
+  "checks": [
+    {
+      "name": "sources.eval count=12",
+      "ok": true,
+      "detail": "got 12"
+    },
+    {
+      "name": "sources.kb count=6",
+      "ok": true,
+      "detail": "got 6"
+    },
+    {
+      "name": "eval sources exact-match problems_20.json",
+      "ok": true,
+      "detail": "12/12"
+    },
+    {
+      "name": "eval 3 per tier",
+      "ok": true,
+      "detail": "{\"basic\":3,\"medium\":3,\"gaokao\":3,\"contest\":3}"
+    },
+    {
+      "name": "kb ground_truth all null",
+      "ok": true,
+      "detail": "6/6"
+    },
+    {
+      "name": "kb chunks exist with 练习/例题",
+      "ok": true,
+      "detail": "6/6"
+    },
+    {
+      "name": "no 2014 Zhejiang ellipse problem",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "all 18 sources attempted",
+      "ok": true,
+      "detail": "dropped=none"
+    },
+    {
+      "name": "unique source ids",
+      "ok": true,
+      "detail": "18/18"
+    },
+    {
+      "name": "unique conversation ids",
+      "ok": true,
+      "detail": "conversation ids must be distinct"
+    },
+    {
+      "name": "unique session ids",
+      "ok": true,
+      "detail": "session ids must be distinct"
+    },
+    {
+      "name": "all results PASS",
+      "ok": true,
+      "detail": "18/18 pass, partial=0, fail=0"
+    },
+    {
+      "name": "eval completed = 12",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "kb completed = 6",
+      "ok": true,
+      "detail": "6"
+    },
+    {
+      "name": "no session errors",
+      "ok": true,
+      "detail": "0 sessions with errors"
+    },
+    {
+      "name": "no raw reasoning exposed",
+      "ok": true,
+      "detail": "0 sessions"
+    },
+    {
+      "name": "every session has first_card",
+      "ok": true,
+      "detail": "{\"socratic_step_choice\":18}"
+    },
+    {
+      "name": "every session has choice >=2",
+      "ok": true,
+      "detail": "counts=[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]"
+    },
+    {
+      "name": "wait_ready all true",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "knowledge actions all have citations",
+      "ok": true,
+      "detail": "18/18"
+    },
+    {
+      "name": "DB engine=g4 + g4_problem/budget/evidence all",
+      "ok": true,
+      "detail": "18/18"
+    },
+    {
+      "name": "DB retrieval_trace len > 0 all",
+      "ok": true,
+      "detail": "18/18"
+    },
+    {
+      "name": "DB moves_used within moves_limit",
+      "ok": true,
+      "detail": "18/18"
+    },
+    {
+      "name": "DB problem text matches input",
+      "ok": true,
+      "detail": "18/18"
+    }
+  ],
+  "stats": {
+    "pass": 18,
+    "partial": 0,
+    "fail": 0,
+    "eval_completed": 12,
+    "kb_completed": 6,
+    "tiers": {
+      "basic": 3,
+      "medium": 3,
+      "gaokao": 3,
+      "contest": 3,
+      "textbook": 6
+    },
+    "first_card": {
+      "socratic_step_choice": 18
+    },
+    "reading_forms": {
+      "annotate": 15,
+      "restate_check": 18,
+      "triage": 3
+    },
+    "knowledge_with_citations": 18,
+    "bridge": 3,
+    "complete": 15,
+    "degraded": 0,
+    "raw_reasoning": 0,
+    "errors": 0,
+    "dropped": [],
+    "wait_ready_ms": {
+      "min": 2065,
+      "median": 4135,
+      "max": 16405,
+      "samples": 18
+    },
+    "choice_option_counts": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "budget": {
+      "sessions": 18,
+      "max_moves_used": 4,
+      "min_moves_limit": 10,
+      "difficulties": {
+        "medium": 15,
+        "hard": 3
+      },
+      "detail": [
+        {
+          "source_id": "eval:basic-1",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "解方程 x^2-5x+6=0",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:basic-2",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 3,
+          "problem_text": "求函数 $f(x)=x^3$ 在 $x=2$ 处的导数",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:basic-3",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "求 \\(\\sin 30°\\) 的值",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:medium-1",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "解不等式 $x^2-3x-4<0$",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:medium-2",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 3,
+          "problem_text": "计算定积分 \\int_0^1 x^2\\,dx",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:medium-3",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "已知 $f(x)=x^2-2ax+1$ 在 $[1,+\\infty)$ 上单调递增，求 $a$ 的取值范围",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:gaokao-1",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "已知 $f(x)=\\ln x - ax$，若 $f(x)\\leq 0$ 对一切 $x>0$ 恒成立，求 $a$ 的最小值",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:gaokao-2",
+          "engine": "guided_v4",
+          "moves_used": 2,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 2,
+          "problem_text": "求极限 \\lim_{x\\to 0}\\frac{\\sin x - x}{x^3}",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:gaokao-3",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "数列 {a_n} 满足 a_1=1，a_{n+1}=2a_n+1，求通项公式",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:contest-1",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "求 \\frac{1}{1\\times 2}+\\frac{1}{2\\times 3}+\\cdots+\\frac{1}{99\\times 100} 的值",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:contest-2",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 3,
+          "problem_text": "计算 $1^2+2^2+3^2+\\cdots+100^2$",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "eval:contest-3",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 3,
+          "problem_text": "求 $x+\\frac{1}{x}$（$x>0$）的最小值",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "kb:73a79c97",
+          "engine": "guided_v4",
+          "moves_used": 4,
+          "moves_limit": 15,
+          "difficulty": "hard",
+          "trace_len": 3,
+          "problem_text": "一个乒乓球从 1 m 高的高度自由落下，每次落下后反弹的高度都是原来高度的 0.61 倍。(1) 当它第 6 次着地时，经过的总路程是多少（精确到 1 cm）？(2) 至少在第几次着地后，它经过的总路程能达到 400 cm？",
+          "dialogue_state": "bridge_pending"
+        },
+        {
+          "source_id": "kb:ff983c1e",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "一箱24罐的饮料中4罐有奖券，每张奖券奖励饮料一罐，从中任意抽取2罐，求这2罐中有奖券的概率。",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "kb:c3684da1",
+          "engine": "guided_v4",
+          "moves_used": 4,
+          "moves_limit": 15,
+          "difficulty": "hard",
+          "trace_len": 3,
+          "problem_text": "判断下列函数的单调性，并求出单调区间： (1) $f(x) = 3x - x^3$ ; (2) $f(x) = x^3 - x^2 - x$ .",
+          "dialogue_state": "bridge_pending"
+        },
+        {
+          "source_id": "kb:1ea2bbdd",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 3,
+          "problem_text": "设 A ⊆ B，且 P(A)=0.3，P(B)=0.6。根据事件包含关系的意义及条件概率的意义，直接写出 P(B|A) 和 P(A|B) 的值，再由条件概率公式进行验证。",
+          "dialogue_state": "terminal"
+        },
+        {
+          "source_id": "kb:85316d6f",
+          "engine": "guided_v4",
+          "moves_used": 4,
+          "moves_limit": 15,
+          "difficulty": "hard",
+          "trace_len": 4,
+          "problem_text": "完成下列解三角形问题（角度精确到 1°，边长精确到 1 cm）：(1) 在 △ABC 中，已知 A=60°，B=45°，c=20 cm；(2) 在 △ABC 中，已知 a=20 cm，b=11 cm，B=30°。",
+          "dialogue_state": "bridge_pending"
+        },
+        {
+          "source_id": "kb:4359b1cc",
+          "engine": "guided_v4",
+          "moves_used": 3,
+          "moves_limit": 10,
+          "difficulty": "medium",
+          "trace_len": 4,
+          "problem_text": "已知圆锥的表面积为 $a \\mathrm{~m}^2$，且它的侧面展开图是一个半圆，求这个圆锥的底面直径。",
+          "dialogue_state": "terminal"
+        }
+      ]
+    }
+  }
+}

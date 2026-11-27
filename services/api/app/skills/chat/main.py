@@ -341,6 +341,35 @@ class ChatSkill(SkillExecutor):
                         butler_text = await self._butler_lookup(question, ctx)
                         if butler_text:
                             messages.append({"role": "system", "content": butler_text})
+                            if butler_text.startswith("【管家查询：错题本为空】"):
+                                # 数据事实确定（0 条）时不交给模型自由发挥，
+                                # 直接给确定性诚实回复，杜绝“错题本虚构”。
+                                text = (
+                                    "我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。"
+                                    "你可以先拍照/粘贴一道错题，或把题目加入错题本，"
+                                    "我再来帮你按知识点归类和讲解。"
+                                )
+                                yield {"type": "token", "data": {"text": text}}
+                                yield {
+                                    "type": "action",
+                                    "data": {
+                                        "kind": "open_page",
+                                        "to": "/student/error-book",
+                                        "label": "去错题本",
+                                        "params": "",
+                                    },
+                                }
+                                yield {
+                                    "type": "_result_meta",
+                                    "data": {
+                                        "full_text": text,
+                                        "provider": "local",
+                                        "latency_ms": 0,
+                                        "usage": {},
+                                        "error_book_empty": True,
+                                    },
+                                }
+                                return
                     except Exception:
                         pass
 
@@ -746,7 +775,14 @@ class ChatSkill(SkillExecutor):
                     .all()
                 )
                 if not rows:
-                    return ""
+                    # 错题本为空时必须显式告诉模型“0 条真实记录”。返回空串会让
+                    # 模型用工作记忆/画像里的旧题补位，变成“我看到你的错题记录…”的
+                    # 幻觉。调用方见到这个标记会走确定性诚实回复。
+                    return (
+                        "【管家查询：错题本为空】该学生当前错题本 0 条记录，没有任何真实错题。"
+                        "禁止声称看到错题记录，禁止编造错题、知识点或题目；"
+                        "应如实说明错题本为空，并邀请他上传错题或把题目加入错题本后再分析。"
+                    )
                 # 批量取 kp 名称
                 codes = {r.kp_code for r in rows if r.kp_code}
                 name_map: dict[str, str] = {}

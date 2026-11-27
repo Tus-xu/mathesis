@@ -265,6 +265,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     tutor_step_no=tutor_step_no,
                     client_msg_id=client_msg_id,
                     tutor_interaction=params.get("tutor_interaction") or None,
+                    attachment_text=str(params.get("attachment_context") or ""),
+                    image_file_ids=list(params.get("image_file_ids") or []),
                 ):
                     yield event
         elif tutor_action:
@@ -330,11 +332,19 @@ class SocraticSolverExecutor(SkillExecutor):
                 yield {"type": "_result_meta", "data": meta}
                 return
             if intent != "solve":
-                text = (
-                    prompts.PROVIDE_PROBLEM_TEXT
-                    if intent == "provide_problem"
-                    else prompts.NEED_PROBLEM_TEXT
-                )
+                if intent == "provide_problem":
+                    if _image_file_ids or attachment_text.strip():
+                        # 附件已解析出文字但里面没有题 → 针对图片/文件澄清；
+                        # 仍无文字时才说“还在解析”。绝不复用同一句造成自相矛盾。
+                        text = (
+                            prompts.IMAGE_NO_PROBLEM_TEXT
+                            if attachment_text.strip()
+                            else prompts.PROVIDE_PROBLEM_TEXT
+                        )
+                    else:
+                        text = prompts.NEED_PROBLEM_TEXT
+                else:
+                    text = prompts.NEED_PROBLEM_TEXT
                 yield {"type": "token", "data": {"text": text}}
                 yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
                 meta["confidence"] = 0.3
@@ -367,6 +377,9 @@ class SocraticSolverExecutor(SkillExecutor):
     # ========== V3（CHAIN-DESIGN §9.1）：题目门禁——无题不引导 ==========
 
     _GATE_LLM_TIMEOUT_S = 10.0
+    # 后台求解看门狗：provider 挂起时不能让学生永远停在“已等 299 秒”。
+    # 到点由外层异常兜底写 solve_failed + g4_job failed，等待卡可见失败并可重试。
+    _BG_SOLVE_TIMEOUT_S = 240.0
 
     async def _problem_gate(
         self, question: str, image_file_ids: list[str] | None, ctx: SkillContext
@@ -497,8 +510,21 @@ class SocraticSolverExecutor(SkillExecutor):
             "step_stats": {},
             "figures_planned": 0,
         }
+        # v4：只初始化题面/空 agenda/预算，不生成任何教学步骤；旧会话无此键
+        try:
+            from app.config import settings as _settings
+
+            if getattr(_settings, "guided_engine_v4", False):
+                from app.skills.socratic_solver.guided_v4.engine import initial_plan_payload
+
+                plan.update(initial_plan_payload(question, image_sha))
+        except Exception as _v4_exc:  # noqa: BLE001
+            logger.warning("socratic.v4_init_failed", error=str(_v4_exc)[:160])
         if image_sha:
             plan["problem_source_sha256"] = image_sha
+        if image_file_ids:
+            # 失败重试时仍需原图上下文（v4 retry_belief 会重新后台求解）
+            plan["image_file_ids"] = list(image_file_ids)
         policy.ensure_state(plan)
         policy.set_phase(plan, policy.PHASE_OPENING)
         policy.set_stage(plan, policy.STAGE_READING)
@@ -627,6 +653,104 @@ class SocraticSolverExecutor(SkillExecutor):
             },
         )
 
+    async def _write_v4_belief(
+        self,
+        bg_db: Any,
+        session_id: str,
+        merged: dict | None,
+        *,
+        status: str,
+        error: str | None = None,
+    ) -> None:
+        """后台求解完成时把 claim 证据/job 状态写给 v4 会话（只写 g4_belief/g4_job）。
+
+        查询 plan engine 后再写，旧会话零影响；belief 构建失败时只写 job 状态，
+        v4 前台仍可从 steps 兜底构建，不伪造 claim。
+        """
+        from sqlalchemy import text
+
+        try:
+            row = await bg_db.execute(
+                text(
+                    "SELECT plan->>'engine' AS engine, plan->'g4_job' AS job, "
+                    "plan->'g4_problem'->'sub_questions' AS subqs, "
+                    "plan->'g4_agenda'->'goals' AS agenda_goals "
+                    "FROM tutor_sessions WHERE id=:sid"
+                ),
+                {"sid": uuid.UUID(str(session_id))},
+            )
+            rec = row.first()
+            if not rec or str(rec.engine or "") != "guided_v4":
+                return
+            job = rec.job or {}
+            if isinstance(job, str):
+                with contextlib.suppress(Exception):
+                    job = json.loads(job)
+            job = dict(job) if isinstance(job, dict) else {}
+            truncated = bool(
+                merged
+                and any("截断" in str(s)[:80] or "续写" in str(s)[:80]
+                        for s in (merged.get("solve_status_log") or []))
+            )
+            job.update(
+                {
+                    "status": status,
+                    "status_seq": int(job.get("status_seq") or 0) + 1,
+                    "stage_text": (
+                        "题目已经解完，正在组织下一步引导"
+                        if status == "ready"
+                        else "求解没有完成，已保留核对过的部分"
+                    ),
+                    "error_code": error,
+                    "truncated": truncated,
+                }
+            )
+            payload: dict[str, Any] = {"g4_job": job}
+            if status == "ready" and merged is not None:
+                try:
+                    from app.skills.socratic_solver.guided_v4.belief import build_belief
+
+                    subqs = rec.subqs or []
+                    if isinstance(subqs, str):
+                        subqs = json.loads(subqs)
+                    belief = build_belief(merged, subqs if isinstance(subqs, list) else [])
+                    # 引擎可能已经把 hard 目标拆成 4/6 个；后台写回不能把它
+                    # 覆盖回“每个小问一个”的原始 goals。保留 agenda.goals，
+                    # 只并入 claims 的 required_claim_ids 归属。
+                    agenda_goals = rec.agenda_goals or []
+                    if isinstance(agenda_goals, str):
+                        with contextlib.suppress(Exception):
+                            agenda_goals = json.loads(agenda_goals)
+                    if isinstance(agenda_goals, list) and agenda_goals:
+                        by_id = {g.get("id"): g for g in belief.get("goals") or []}
+                        merged_goals: list[dict] = []
+                        for raw_goal in agenda_goals:
+                            if not isinstance(raw_goal, dict):
+                                continue
+                            goal = dict(raw_goal)
+                            src = by_id.get(goal.get("id")) or {}
+                            if not goal.get("required_claim_ids"):
+                                goal["required_claim_ids"] = src.get("required_claim_ids") or []
+                            goal.setdefault("status", "pending")
+                            goal.setdefault("moves_used", 0)
+                            goal.setdefault("max_moves", 4)
+                            merged_goals.append(goal)
+                        if merged_goals:
+                            belief["goals"] = merged_goals
+                    belief["status"] = (
+                        "ready"
+                        if all(c.get("verified") for c in belief.get("claims", []))
+                        else "partial"
+                    )
+                    belief["version"] = int(belief.get("version") or 0) + 1
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("socratic.v4_belief_failed", error=str(exc)[:160])
+                    belief = {"status": "ready", "version": 1, "claims": [], "goals": []}
+                payload["g4_belief"] = belief
+            await self._write_plan_merge(bg_db, session_id, payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("socratic.v4_belief_write_failed", error=str(exc)[:160])
+
     async def _bg_solve_and_writeback(
         self,
         session_id: str,
@@ -658,17 +782,18 @@ class SocraticSolverExecutor(SkillExecutor):
                     llm=ctx.llm,
                     rag=ctx.rag,
                 )
-                async for ev in self._solve_verified(
-                    question, draft, bg_ctx, thinking=thinking, image_file_ids=image_file_ids
-                ):
-                    if ev["type"] == "_solve_done":
-                        sol_plan = ev["data"]["plan"]
-                        calls = ev["data"]["calls"]
-                        reason = ev["data"]["reason"] or "llm_unavailable"
-                    elif ev["type"] == "status":
-                        # V3：后台求解的 status 事件不再外发（SSE 已结束）——收集为
-                        # plan.solve_status_log 观测（续写/闩锁/TIR 阶段可回放，测试同源）
-                        status_log.append(str((ev.get("data") or {}).get("text") or "")[:60])
+                async with asyncio.timeout(self._BG_SOLVE_TIMEOUT_S):
+                    async for ev in self._solve_verified(
+                        question, draft, bg_ctx, thinking=thinking, image_file_ids=image_file_ids
+                    ):
+                        if ev["type"] == "_solve_done":
+                            sol_plan = ev["data"]["plan"]
+                            calls = ev["data"]["calls"]
+                            reason = ev["data"]["reason"] or "llm_unavailable"
+                        elif ev["type"] == "status":
+                            # V3：后台求解的 status 事件不再外发（SSE 已结束）——收集为
+                            # plan.solve_status_log 观测（续写/闩锁/TIR 阶段可回放，测试同源）
+                            status_log.append(str((ev.get("data") or {}).get("text") or "")[:60])
                 if sol_plan is None:
                     # 失败写回也只合并求解键，运行键（reading/interactions）不动。
                     await self._write_plan_merge(
@@ -681,6 +806,9 @@ class SocraticSolverExecutor(SkillExecutor):
                             "solve_attempts": calls,
                             "solve_status_log": status_log[-12:],
                         },
+                    )
+                    await self._write_v4_belief(
+                        bg_db, session_id, None, status="failed", error=reason
                     )
                     from sqlalchemy import text
 
@@ -755,6 +883,7 @@ class SocraticSolverExecutor(SkillExecutor):
                     }
                 )
                 await self._write_plan_merge(bg_db, session_id, solve_payload)
+                await self._write_v4_belief(bg_db, session_id, merged, status="ready")
                 await bg_db.commit()
                 logger.info(
                     "socratic.bg_solve_done",
@@ -764,7 +893,14 @@ class SocraticSolverExecutor(SkillExecutor):
                     kc_ok=bool(kc),
                 )
         except Exception as e:  # noqa: BLE001 后台任务异常兜底为诚实降级
-            logger.warning("socratic.bg_solve_failed", session_id=session_id, error=str(e)[:200])
+            is_timeout = isinstance(e, TimeoutError)
+            degrade_reason = "timeout" if is_timeout else "llm_unavailable"
+            logger.warning(
+                "socratic.bg_solve_failed",
+                session_id=session_id,
+                reason=degrade_reason,
+                error=str(e)[:200],
+            )
             try:
                 factory2 = self._bg_session_factory(bind)
                 async with factory2() as db2:
@@ -774,8 +910,11 @@ class SocraticSolverExecutor(SkillExecutor):
                         {
                             "solve_pending": False,
                             "solve_failed": True,
-                            "degrade_reason": "llm_unavailable",
+                            "degrade_reason": degrade_reason,
                         },
+                    )
+                    await self._write_v4_belief(
+                        db2, session_id, None, status="failed", error=degrade_reason
                     )
                     from sqlalchemy import text
 
@@ -1310,6 +1449,13 @@ class SocraticSolverExecutor(SkillExecutor):
         按 tier 发 planning 形式（T0 worked example→cloze / T1-T2 sequence /
         T3 route_commit 或免排直接进 guiding）。"""
         plan = session.plan
+        # v4：在线 move 引擎接管，不再等整题求解后按 steps 索引发 planning 卡
+        from app.skills.socratic_solver.guided_v4.engine import enter_guiding, is_v4_session
+
+        if is_v4_session(session):
+            async for ev in enter_guiding(self, session, ctx, meta):
+                yield ev
+            return
         # ① 等待求解（有界；未完成先给诚实 status，超时走 degraded）
         if plan.get("solve_pending"):
             # T05 三轮复审：先提交本轮运行键并释放行锁，再等待后台写回。否则
@@ -1887,10 +2033,30 @@ class SocraticSolverExecutor(SkillExecutor):
         tutor_step_no: int | None = None,
         client_msg_id: str | None = None,
         tutor_interaction: dict | None = None,
+        attachment_text: str = "",
+        image_file_ids: list[str] | None = None,
     ) -> AsyncGenerator[dict, None]:
         plan = session.plan or {}
         # V2：幂等初始化策略状态（旧会话无 phase → 缺省 guiding，零迁移；DESIGN §6.5.6）
         policy.ensure_state(plan)
+        # v4：reading 阶段仍由旧读题链路处理；读完进入 v4 后所有后续回合由新引擎接管
+        from app.skills.socratic_solver.guided_v4.engine import handle_followup, is_v4_session
+
+        if is_v4_session(session) and policy.get_stage(plan) != policy.STAGE_READING:
+            async for ev in handle_followup(
+                self,
+                session,
+                message,
+                tutor_action,
+                ctx,
+                meta,
+                tutor_interaction=tutor_interaction,
+                client_msg_id=client_msg_id,
+                attachment_text=attachment_text,
+                image_file_ids=image_file_ids or [],
+            ):
+                yield ev
+            return
         # T05 三轮复审：不在入口等待求解（生产求解按 95~108s 设计，等待只会
         # 超时后继续用旧 plan）。求解未完成时，本轮提交走 `_commit_plan_safely`
         # 的 JSONB 运行键原子合并——不会覆盖后台已写回的 steps；后台写回也只
@@ -2576,10 +2742,46 @@ class SocraticSolverExecutor(SkillExecutor):
             if not data_uri:
                 return None
             n_expected = int(spec.get("n_expected") or 3)
+            # v4 §9.1：必须把真实 bbox 画到原图上再判，不能只告诉模型“圈了几处”
+            import base64
+            import io
+
+            from PIL import Image, ImageDraw
+
+            header, _, b64 = data_uri.partition(",")
+            raw = base64.b64decode(b64 or data_uri)
+            image = Image.open(io.BytesIO(raw)).convert("RGB")
+            width, height = image.size
+            draw = ImageDraw.Draw(image)
+            norm_boxes: list[list[float]] = []
+            for item in boxes:
+                bbox = (item.get("bbox") or item.get("bbox_norm") or []) if isinstance(item, dict) else []
+                if len(bbox) != 4:
+                    continue
+                try:
+                    x, y, bw, bh = (float(v) for v in bbox)
+                except (TypeError, ValueError):
+                    continue
+                x2, y2 = min(1.0, x + bw), min(1.0, y + bh)
+                if x2 <= x or y2 <= y:
+                    continue
+                draw.rectangle(
+                    [x * width, y * height, x2 * width, y2 * height],
+                    outline=(220, 30, 40),
+                    width=max(2, int(min(width, height) * 0.012)),
+                )
+                norm_boxes.append([round(x, 3), round(y, 3), round(x2 - x, 3), round(y2 - y, 3)])
+            if not norm_boxes:
+                return None
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            overlay_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
             prompt = (
-                f"学生在题目图片上圈了 {len(boxes)} 处区域（自上而下）。题目要求圈出关键条件。"
-                f"请判断圈选是否基本覆盖了题目给出的关键条件（预期约 {n_expected} 处）。"
-                '只输出 JSON：{"verdict": "correct | partial | wrong", "note": "一句话"}'
+                f"这是学生圈画后的题目图片，红框是学生实际圈出的区域，归一化坐标 {norm_boxes}（原图 {width}x{height}）。"
+                f"题目要求圈出关键条件（预期约 {n_expected} 处）。请只看红框内实际内容判断："
+                "如果红框覆盖了题目条件/关键文字，判 correct 或 partial；"
+                "如果红框落在空白、图形装饰或无关区域，即使数量对也判 wrong。"
+                '只输出 JSON：{"verdict": "correct | partial | wrong", "note": "一句话说明红框里是什么"}'
             )
             payload_req = {
                 "model": model,
@@ -2588,12 +2790,12 @@ class SocraticSolverExecutor(SkillExecutor):
                         "role": "user",
                         "content": [
                             {"type": "text", "text": prompt},
-                            {"type": "image_url", "image_url": {"url": data_uri}},
+                            {"type": "image_url", "image_url": {"url": overlay_uri}},
                         ],
                     }
                 ],
                 "temperature": 0.1,
-                "max_tokens": 200,
+                "max_tokens": 400,
                 **({} if _settings.llm_omit_thinking_field else {"thinking": {"type": "disabled"}}),
             }
             async with httpx.AsyncClient(timeout=15.0) as client:

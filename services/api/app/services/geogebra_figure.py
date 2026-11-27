@@ -439,9 +439,6 @@ def file_bytes_to_data_uri(
 async def resolve_image_data_uri(db, file_id, user_id) -> str | None:
     """按 file_id 读取属主图片文件并压缩为 data URI（供视觉读图）；失败返回 None。"""
     try:
-        import tempfile
-        from pathlib import Path
-
         from sqlalchemy import select
 
         from app.models.file import File
@@ -457,13 +454,11 @@ async def resolve_image_data_uri(db, file_id, user_id) -> str | None:
         if row is None or row.file_type != "image":
             return None
         if (row.storage_uri or "").startswith("local:"):
-            path = (
-                Path(tempfile.gettempdir())
-                / "math-arena-file-uploads"
-                / str(row.user_id)
-                / f"{row.id}.bin"
-            )
-            data = path.read_bytes()
+            # 本地上传真实落盘在 LOCAL_UPLOAD_ROOT（项目 data/file-uploads），
+            # 不是系统 %TEMP%；统一走文件域同一个路径解析，避免视觉读图永远读不到图。
+            from app.domains.files.router import _local_file_path
+
+            data = _local_file_path(row).read_bytes()
         else:
             from app.providers.storage import get_storage
 

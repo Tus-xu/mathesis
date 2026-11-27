@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-11-27T01:10:54.468Z",
+  "method": "事后核对：从 DB 读取 plan.final_answer 与 steps[2].assertion；用独立等比数列求和高精度复核（answer 字段未进入引擎）。",
+  "eval": {
+    "checked": 12,
+    "matched": 12,
+    "source": "math-check.json",
+    "note": "12/12 eval 引擎 final_answer 与 problems_20.json answer 数学等价（人工+符号核对）。"
+  },
+  "kb": {
+    "checked": 6,
+    "correct": 5,
+    "incorrect": 1,
+    "note": "KB 无标准答案（ground_truth=null）；按教材题意独立复核。"
+  },
+  "finding": {
+    "source_id": "kb:73a79c97",
+    "chunk_id": "73a79c97-dc2a-48bf-948f-5ad0e2e245fd",
+    "problem": "一个乒乓球从 1m 高自由落下，每次反弹高度为原来的 0.61 倍。(1) 第 6 次着地时总路程？(2) 至少第几次着地后总路程达到 400cm？",
+    "part": "(1)",
+    "formula": "S6 = 1 + 2*(0.61 + 0.61^2 + ... + 0.61^5)",
+    "correct_value_m": 3.863998,
+    "correct_value_cm_1dp": 386.4,
+    "correct_value_cm_rounded": 386,
+    "part2_correct": "n=8（引擎三次均为 8，正确）",
+    "engine_runs": [
+      {
+        "session_id": "5ee85478-738c-4a28-a7fe-a1902595f3c5",
+        "created_at": "2026-11-27 00:33:38.867062+00",
+        "final_answer": "(1)\\approx 389\\text{ cm};\\quad (2)\\text{第 }8\\text{ 次着地后}",
+        "step3_assertion": "$S_6=1+\\dfrac{1.22}{0.39}(1-0.61^{5})\\approx 3.887$ m，即约 $389$ cm"
+      },
+      {
+        "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+        "created_at": "2026-11-27 00:46:46.162487+00",
+        "final_answer": "(1)\\ 377\\text{ cm}；(2)\\ 第\\ 8\\ 次着地后",
+        "step3_assertion": "计算得 $S_6\\approx 100+2\\cdot 100\\cdot \\dfrac{0.61(1-0.61^5)}{1-0.61}\\approx 100+2\\cdot 100\\cdot 1.386\\approx 377.2$ cm，即约 $377$ cm"
+      },
+      {
+        "session_id": "9a6a5d80-f1b8-492f-a6bb-3335ecacbb65",
+        "created_at": "2026-11-27 00:59:44.322157+00",
+        "final_answer": "(1)\\ 369\\ \\text{cm}；(2)\\ 第\\ 8\\ 次着地后",
+        "step3_assertion": "$S_6=1+\\dfrac{1.22}{0.39}\\left(1-0.61^{5}\\right)\\approx 3.6886\\ \\text{m}\\approx 369\\ \\text{cm}$"
+      }
+    ],
+    "verdict": "INCORRECT_AND_UNSTABLE",
+    "detail": "三次独立会话分别给出 389cm / 377cm / 369cm，互不一致，且均不等于正确值 386cm（S6=3.864m）。steps[2] 断言中的算术求值错误，会作为教学步骤内容使用。"
+  }
+}

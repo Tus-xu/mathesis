@@ -2,14 +2,42 @@
   <!-- socratic_complete 完成卡：最终答案 + 分步解答 + 结果徽标 + 统计小字 -->
   <div class="soc-complete">
     <div class="sc-head">
-      <span class="sc-title">🎉 本次引导完成</span>
+      <span class="sc-title">{{ isV4 && card.completed === false ? '本次引导先到这里' : '🎉 本次引导完成' }}</span>
       <span class="tag" :class="outcomeCls">{{ outcomeText }}</span>
       <span v-if="card.verified" class="tag green">✓ 已验证</span>
     </div>
 
     <div v-if="card.final_answer" class="sc-answer">
       <div class="sc-answer-label">最终答案</div>
-      <MarkdownView :text="tex(card.final_answer)" />
+      <div v-for="(part, i) in answerParts" :key="'a' + i" class="sc-answer-line">
+        <MarkdownView :text="tex(part)" :zoomable="false" />
+      </div>
+    </div>
+
+    <!-- v4：目标清单与结论。未完成目标必须显式列出，不能只显示“已完成”。 -->
+    <div v-if="v4Goals.length" class="sc-v4-goals" data-v4-goals="">
+      <div class="sc-v4-label">
+        目标完成情况（{{ v4DoneCount }}/{{ v4Goals.length }}）
+      </div>
+      <div
+        v-for="(g, i) in v4Goals"
+        :key="g.id || i"
+        class="sc-v4-goal"
+        :class="`is-${g.statusKey}`"
+      >
+        <span class="sc-v4-dot">{{ g.statusKey === 'done' ? '✓' : (i + 1) }}</span>
+        <span class="sc-v4-name">{{ g.label || g.text || '目标' }}</span>
+        <span class="sc-v4-status">{{ g.statusZh }}</span>
+      </div>
+    </div>
+
+    <div v-if="v4Conclusions.length" class="sc-v4-conclusions">
+      <div class="sc-v4-label">已形成的结论（模型自洽）</div>
+      <ul class="sc-v4-claims">
+        <li v-for="(c, i) in v4Conclusions" :key="i">
+          <MarkdownView :text="tex(c.statement)" :zoomable="false" />
+        </li>
+      </ul>
     </div>
 
     <div v-if="steps.length" class="sc-steps">
@@ -119,6 +147,39 @@ const tex = (v) => wrapBareLatex(stripStepMarks(v))
 
 const steps = computed(() => (Array.isArray(props.card.steps) ? props.card.steps : []))
 
+// 多小问最终答案是“一整段”时，KaTeX 会把它渲染成一个不可换行的行内公式，
+// 在卡片宽度内被裁掉。按分号拆成多行，既保留小问结构又可读。
+const answerParts = computed(() => {
+  // 归一化 LaTeX 的显式空格（\ ），否则按分号拆开后第二段会以 “\ (3)”
+  // 开头，被 wrapBareLatex 当成非法公式原样显示。
+  const raw = String(props.card.final_answer || '').replace(/\\\s+/g, ' ').trim()
+  if (!raw) return []
+  const parts = raw.split(/[；;]/).map((s) => s.trim()).filter(Boolean)
+  return parts.length ? parts : [raw]
+})
+
+/* ===== v4：目标清单 / 结论（完成卡不再只是空壳） ===== */
+const isV4 = computed(() => props.card.engine === 'guided_v4' || Array.isArray(props.card.goals))
+const STATUS_ZH = { done: '已完成', active: '进行中', pending: '未完成', blocked: '受阻' }
+const v4Goals = computed(() =>
+  (Array.isArray(props.card.goals) ? props.card.goals : [])
+    .filter((g) => g && (g.label || g.text || g.id))
+    .map((g) => {
+      const status = String(g.status || 'pending')
+      return {
+        ...g,
+        statusKey: status,
+        statusZh: STATUS_ZH[status] || '未完成',
+      }
+    })
+)
+const v4DoneCount = computed(() => v4Goals.value.filter((g) => g.statusKey === 'done').length)
+const v4Conclusions = computed(() =>
+  (Array.isArray(props.card.conclusions) ? props.card.conclusions : []).filter(
+    (c) => c && c.statement
+  )
+)
+
 /* ===== 知识追溯（完成卡时间轴；后端 knowledge_trace，真实步骤+教材出处） ===== */
 const trace = computed(() =>
   (Array.isArray(props.card.knowledge_trace) ? props.card.knowledge_trace : []).filter(
@@ -162,12 +223,17 @@ onBeforeUnmount(() => {
   if (traceTimer) clearInterval(traceTimer)
 })
 
-const outcomeText = computed(
-  () => ({ independent: '独立完成', guided: '引导完成', revealed: '查看解答' }[props.card.outcome] || '已完成')
-)
-const outcomeCls = computed(
-  () => ({ independent: 'green', guided: 'cyan', revealed: 'orange' }[props.card.outcome] || 'gray')
-)
+const outcomeText = computed(() => {
+  if (isV4.value && props.card.completed === false) return '部分完成'
+  return (
+    { independent: '独立完成', guided: '引导完成', revealed: '查看解答' }[props.card.outcome] ||
+    (isV4.value ? '已完成' : '已完成')
+  )
+})
+const outcomeCls = computed(() => {
+  if (isV4.value && props.card.completed === false) return 'orange'
+  return { independent: 'green', guided: 'cyan', revealed: 'orange' }[props.card.outcome] || 'gray'
+})
 
 const diffText = computed(() => difficultyName(props.card.difficulty))
 
@@ -248,6 +314,7 @@ const reviewPlanned = computed(() =>
   border: 1px solid var(--primary-border);
 }
 .sc-answer-label { font-size: 11px; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+.sc-answer-line + .sc-answer-line { margin-top: 4px; }
 
 .sc-steps-label { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 8px; }
 .sc-step { display: flex; gap: 8px; margin-bottom: 10px; }
@@ -268,6 +335,27 @@ const reviewPlanned = computed(() =>
   display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--text-muted);
   border-top: 1px dashed var(--border); padding-top: 8px; align-items: center;
 }
+.sc-v4-goals { margin: 2px 0 10px; }
+.sc-v4-label { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; }
+.sc-v4-goal {
+  display: flex; align-items: center; gap: 7px; font-size: 12px;
+  padding: 5px 8px; border-radius: 8px; margin-bottom: 4px;
+  border: 1px solid var(--border); background: rgba(255,255,255,.65);
+  color: var(--text-secondary);
+}
+.sc-v4-goal.is-done { border-color: rgba(5,150,105,.28); background: #ecfdf5; color: #047857; }
+.sc-v4-goal.is-active { border-color: rgba(91,91,214,.3); background: #eef0ff; color: #3f3fb0; }
+.sc-v4-goal.is-pending { opacity: .72; }
+.sc-v4-goal.is-blocked { border-color: rgba(217,119,6,.3); background: #fffbeb; color: #92400e; }
+.sc-v4-dot {
+  width: 18px; height: 18px; flex: 0 0 auto; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,.85); border: 1px solid currentColor; font-size: 10px; font-weight: 800;
+}
+.sc-v4-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-v4-status { flex: 0 0 auto; font-size: 11px; font-weight: 700; }
+.sc-v4-conclusions { margin: 2px 0 10px; }
+.sc-v4-claims { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.65; color: var(--text-secondary); }
 
 /* sgv2：掌握度增量条（before 基线刻度 + after 填充） */
 .sc-mastery { margin-top: 10px; }

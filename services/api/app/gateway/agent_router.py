@@ -964,7 +964,8 @@ async def _build_chat_stream(
                     # V3（§6.2）：交互卡回传透传（tutor_action=interact 时）
                     **(
                         {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action == "interact"
+                        if body.context.tutor_action
+                        in ("interact", "resume_goal", "enter_next_segment")
                         and body.context.tutor_interaction
                         else {}
                     ),
@@ -996,11 +997,29 @@ async def _build_chat_stream(
                 "nudge_resume",
                 "nudge_hint",
                 "backtrack",
+                "wait_continue",
+                "share_thought",
+                "resume_goal",
+                "enter_next_segment",
+                "retry_belief",
+                "abandon_problem",
             ):
                 tutor_params["tutor_action"] = body.context.tutor_action
-                if body.context.tutor_action == "interact" and body.context.tutor_interaction:
+                if (
+                    body.context.tutor_action
+                    in ("interact", "resume_goal", "enter_next_segment")
+                    and body.context.tutor_interaction
+                ):
                     tutor_params["tutor_interaction"] = body.context.tutor_interaction
             tutor_params["client_msg_id"] = body.context.client_msg_id
+            # 活跃会话中继续上传图片/文件：把原图与解析文本带给 v4 引擎，
+            # 由引擎判断“新图无题则澄清并保留原题”（N10）。
+            if attachments_meta:
+                _image_ids = [m["file_id"] for m in attachments_meta if m.get("kind") == "image"]
+                if _image_ids:
+                    tutor_params["image_file_ids"] = _image_ids
+            if attachment_texts:
+                tutor_params["attachment_context"] = "\n".join(attachment_texts)[:4000]
             decision = RouteDecision(
                 skill_id="socratic_solver",
                 confidence=0.99,
@@ -1021,6 +1040,12 @@ async def _build_chat_stream(
             "nudge_resume",
             "nudge_hint",
             "backtrack",
+            "wait_continue",
+            "share_thought",
+            "resume_goal",
+            "enter_next_segment",
+            "retry_belief",
+            "abandon_problem",
         ):
             # 无 active 会话的动作消息（会话刚 revealed/completed）：仍交 socratic 状态机，
             # 技能侧粘连最近会话幂等重发完整解答或诚实兜底——
@@ -1036,7 +1061,8 @@ async def _build_chat_stream(
                     # V3：交互回传透传（interact 动作；tutor_session_id 分支同样带上）
                     **(
                         {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action == "interact"
+                        if body.context.tutor_action
+                        in ("interact", "resume_goal", "enter_next_segment")
                         and body.context.tutor_interaction
                         else {}
                     ),
@@ -1104,11 +1130,11 @@ async def _build_chat_stream(
             # v3.3 图片附件 → socratic 配图链路：把原图 file_id 带给技能，
             # figure planner 先用多模态 MiMo 读原题图再构图
             # （此前规划器只看 OCR 文本，几何体形状全靠猜，实测画出与原题无关的四棱锥）
-            if (
-                decision.skill_id == "socratic_solver"
-                and attachments_meta
-                and decision.params is not None
-            ):
+            if decision.skill_id == "socratic_solver" and attachments_meta:
+                # L2/FC 决策可能不带 params；此时也要把原图 file_id 注入，
+                # 否则活跃引导中的新图会被静默忽略（N10）。
+                if decision.params is None:
+                    decision.params = {"question": user_message}
                 _image_ids = [m["file_id"] for m in attachments_meta if m.get("kind") == "image"]
                 if _image_ids:
                     decision.params["image_file_ids"] = _image_ids
@@ -3201,6 +3227,32 @@ async def list_features(
             "capabilities": {"web_search_opt_in_enabled": butler["web_search_enabled"]},
         },
     )
+
+
+@router.get("/tutor/sessions/{session_id}/state")
+async def get_tutor_session_state(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """v4 引导会话快照（白名单字段）；只允许会话归属者读取。"""
+    from app.skills.socratic_solver.guided_v4.engine import snapshot_payload
+
+    try:
+        sid = uuid.UUID(str(session_id))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="会话不存在") from None
+    result = await db.execute(
+        select(TutorSession).where(
+            TutorSession.id == sid,
+            TutorSession.user_id == current_user["sub"],
+            TutorSession.deleted_at.is_(None),
+        )
+    )
+    session = result.scalar_one_or_none()
+    if session is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return ApiResponse(code=0, data=snapshot_payload(session))
 
 
 @router.get("/memories")

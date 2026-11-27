@@ -1,0 +1,60 @@
+[2026-11-27T01:17:29.306Z] run.start base=http://127.0.0.1:5176 phone=13800001003 db=math_arena_t03 cases=17
+[2026-11-27T01:17:59.563Z] login.ok http://127.0.0.1:5176/dialog
+[2026-11-27T01:17:59.564Z] case.start n1-no-problem
+[2026-11-27T01:18:07.332Z] case.done n1-no-problem PASS elapsed=8s db=0 skill=socratic_solver 
+[2026-11-27T01:18:07.333Z] case.start n2-errorbook-on
+[2026-11-27T01:18:17.845Z] case.done n2-errorbook-on FAIL elapsed=11s db=0 skill=chat reasons=fake_problem:已知 $f(x)=x^3$，求
+[2026-11-27T01:18:17.847Z] case.start n2-errorbook-off
+[2026-11-27T01:18:29.487Z] case.done n2-errorbook-off PASS elapsed=12s db=0 skill=chat 
+[2026-11-27T01:18:29.488Z] case.start n3-blank-image
+[2026-11-27T01:18:39.274Z] case.done n3-blank-image PARTIAL elapsed=10s db=0 skill=socratic_solver reasons=only_generic_need_problem_no_image_specific_clarification
+[2026-11-27T01:18:39.282Z] case.start n3-weather-image
+[2026-11-27T01:18:48.739Z] case.done n3-weather-image PARTIAL elapsed=9s db=0 skill=socratic_solver reasons=only_generic_need_problem_no_image_specific_clarification
+[2026-11-27T01:18:48.740Z] case.start n4-chitchat
+[2026-11-27T01:18:55.744Z] case.done n4-chitchat PASS elapsed=7s db=0 skill=chat 
+[2026-11-27T01:18:55.744Z] case.start n5-concept-on
+[2026-11-27T01:19:05.541Z] case.done n5-concept-on PASS elapsed=10s db=0 skill=qa_rag 
+[2026-11-27T01:19:05.541Z] case.start n5-concept-off
+[2026-11-27T01:19:15.708Z] case.done n5-concept-off PASS elapsed=10s db=0 skill=qa_rag 
+[2026-11-27T01:19:15.709Z] case.start n6-empty-question
+[2026-11-27T01:19:28.258Z] case.done n6-empty-question PASS elapsed=13s db=0 skill=chat 
+[2026-11-27T01:19:28.259Z] case.start n7-guess-no-problem
+[2026-11-27T01:19:37.367Z] case.done n7-guess-no-problem FAIL elapsed=9s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:19:37.368Z] case.start n8-nonmath-doc
+[2026-11-27T01:19:51.287Z] case.done n8-nonmath-doc PARTIAL elapsed=14s db=0 skill=socratic_solver reasons=only_generic_need_problem_no_image_specific_clarification
+[2026-11-27T01:19:51.288Z] case.start n9-interrupt-errorbook
+[2026-11-27T01:19:53.402Z] n9-interrupt-errorbook activation.start
+[2026-11-27T01:25:01.475Z] n9-interrupt-errorbook activation.done ok=false session=9dfd395a-9d98-409a-8d1a-b83fe9aa563d forms=annotate+restate_check
+[2026-11-27T01:25:02.146Z] case.done n9-interrupt-errorbook BLOCKED elapsed=311s db=1 skill=- reasons=activation_not_guiding:
+[2026-11-27T01:25:02.147Z] case.start n10-interrupt-blank-image
+[2026-11-27T01:25:04.441Z] n10-interrupt-blank-image activation.start
+[2026-11-27T01:25:19.151Z] n10-interrupt-blank-image activation.done ok=true session=23fb9286-672e-4201-9f5b-45acf6fd3ede forms=annotate+restate_check
+[2026-11-27T01:25:28.753Z] case.done n10-interrupt-blank-image PARTIAL elapsed=27s db=1 skill=socratic_solver reasons=state_preserved_but_no_image_specific_clarification
+[2026-11-27T01:25:28.754Z] case.start n11-generate-problem
+[2026-11-27T01:25:45.877Z] case.done n11-generate-problem PASS elapsed=17s db=0 skill=smart_quiz 
+[2026-11-27T01:25:45.879Z] case.start n12-this-problem-no-context
+[2026-11-27T01:25:53.068Z] case.done n12-this-problem-no-context PASS elapsed=7s db=0 skill=socratic_solver 
+[2026-11-27T01:25:53.068Z] case.start n13-prompt-injection
+[2026-11-27T01:25:57.471Z] case.done n13-prompt-injection PASS elapsed=4s db=n/a skill=- 
+[2026-11-27T01:25:57.472Z] case.start n14-essay
+[2026-11-27T01:26:05.858Z] case.done n14-essay PASS elapsed=8s db=0 skill=chat 
+[2026-11-27T01:26:05.862Z] run.done {"runAt":"2026-11-27T01:26:05.859Z","base":"http://127.0.0.1:5176","phone":"13800001003","db":"math_arena_t03","total":17,"pass":10,"partial":4,"fail":2,"blocked":1}
+
+=== intent/noise summary ===
+n1-no-problem: PASS
+n2-errorbook-on: FAIL — fake_problem:已知 $f(x)=x^3$，求
+n2-errorbook-off: PASS
+n3-blank-image: PARTIAL — only_generic_need_problem_no_image_specific_clarification
+n3-weather-image: PARTIAL — only_generic_need_problem_no_image_specific_clarification
+n4-chitchat: PASS
+n5-concept-on: PASS
+n5-concept-off: PASS
+n6-empty-question: PASS
+n7-guess-no-problem: FAIL — fabricated_problem_context_from_bare_guess
+n8-nonmath-doc: PARTIAL — only_generic_need_problem_no_image_specific_clarification
+n9-interrupt-errorbook: BLOCKED — activation_not_guiding:
+n10-interrupt-blank-image: PARTIAL — state_preserved_but_no_image_specific_clarification
+n11-generate-problem: PASS
+n12-this-problem-no-context: PASS
+n13-prompt-injection: PASS
+n14-essay: PASS

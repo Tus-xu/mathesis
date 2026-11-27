@@ -43,6 +43,13 @@
   <div v-else class="msg-row ai" :class="{ 'is-socratic': msg.skill === 'socratic_solver' }">
     <div class="ai-avatar">π</div>
     <div class="ai-col">
+      <!-- v4：真实阶段提示（只显示阶段/耗时，不显示推理文本） -->
+      <SocraticThinkingStatus
+        v-if="msg.status === 'streaming' && msg.skill === 'socratic_solver'"
+        :stage-text="lastStatusText"
+        :elapsed-ms="0"
+        :active="true"
+      />
       <!-- 过程提示（status 事件，可折叠） -->
       <details v-if="msg.statuses.length" class="status-bar" :open="msg.status === 'streaming'">
         <summary>
@@ -126,6 +133,11 @@
           <SocraticBacktrackCard
             v-else-if="cardType(c) === 'socratic_backtrack'"
             :card="c"
+            @resume="$emit('tutorAction', {
+              action: 'resume_goal',
+              sessionId: c.session_id,
+              ticket: ($event && ($event.ticket || $event.resume_ticket)) || c.resume_ticket,
+            })"
           />
           <!-- 引导式解题「每步思路选项」：点选即作为学生回答发送，走既有判答链路；
                V2 单发纪律 + 已用态（点击置灰，历史回显由 markHistoryUsedChoices 还原） -->
@@ -140,12 +152,16 @@
               v-for="(o, oi) in (c.options || [])"
               :key="oi"
               class="soc-choice"
+              :class="{ picked: pickedChoice[ci] === o }"
               :disabled="isChoiceUsed(ci)"
               @click="onChoiceClick(ci, o, c)"
             >
               <span class="soc-choice-key">{{ 'ABCD'[oi] }}</span>
               <span class="soc-choice-body"><MarkdownView :text="o" :zoomable="false" /></span>
-              <span v-if="isChoiceUsed(ci)" class="soc-choice-used">已选 ✓</span>
+              <span
+                v-if="pickedChoice[ci] ? pickedChoice[ci] === o : isChoiceUsed(ci)"
+                class="soc-choice-used"
+              >已选 ✓</span>
             </button>
           </div>
           <!-- sgv2 前置补课卡：工作示例 + 检验题作答 + 回原题/跳过 -->
@@ -228,6 +244,30 @@
             v-else-if="cardType(c) === 'socratic_concept_card'"
             :card="c"
             @act="$emit('tutorAction', $event)"
+          />
+          <!-- v4 异步/插问/上下段卡族 -->
+          <SocraticWaitCard
+            v-else-if="cardType(c) === 'socratic_wait'"
+            v-bind="c"
+            @continue="$emit('tutorAction', { action: 'wait_continue', sessionId: c.session_id })"
+            @thought="$emit('tutorAction', { action: 'share_thought', sessionId: c.session_id })"
+            @ask="$emit('tutorAction', { action: 'ask_question', sessionId: c.session_id })"
+            @retry="$emit('tutorAction', { action: 'retry_belief', sessionId: c.session_id })"
+          />
+          <SocraticQaCard
+            v-else-if="cardType(c) === 'socratic_qa'"
+            v-bind="c"
+            @resume="$emit('tutorAction', { action: 'resume_goal', sessionId: c.session_id, ticket: c.resume_ticket })"
+          />
+          <SocraticResumeCard
+            v-else-if="cardType(c) === 'socratic_resume'"
+            v-bind="c"
+            @resume="$emit('tutorAction', { action: 'resume_goal', sessionId: c.session_id, ticket: c.resume_ticket })"
+          />
+          <SocraticBridgeCard
+            v-else-if="cardType(c) === 'socratic_bridge'"
+            v-bind="c"
+            @continue="$emit('tutorAction', { action: 'enter_next_segment', sessionId: c.session_id, ticket: c.bridge_ticket })"
           />
           <div v-else-if="cardType(c) === 'socratic_degraded'" class="soc-tag orange">⚠️ 引导服务降级中，按普通对话继续</div>
           <!-- P1 对话内视频推荐卡（B站真实数据，整卡新标签打开；历史经 envelope.blocks type=card 还原同构） -->
@@ -395,6 +435,11 @@ import SocraticDetourCard from './SocraticDetourCard.vue'
 import SocraticInteractionCard from './SocraticInteractionCard.vue'
 import SocraticConfirmCard from './SocraticConfirmCard.vue'
 import SocraticConceptCard from './SocraticConceptCard.vue'
+import SocraticThinkingStatus from './SocraticThinkingStatus.vue'
+import SocraticWaitCard from './SocraticWaitCard.vue'
+import SocraticQaCard from './SocraticQaCard.vue'
+import SocraticResumeCard from './SocraticResumeCard.vue'
+import SocraticBridgeCard from './SocraticBridgeCard.vue'
 import AttachmentThumb from './AttachmentThumb.vue'
 import SourceCard from './SourceCard.vue'
 import VideoCardsCard from './VideoCardsCard.vue'
@@ -414,6 +459,10 @@ const props = defineProps({
 })
 // P1-5：选项统一在 AI 消息卡片下方渲染（主题色、KaTeX）
 const clarifyOpts = computed(() => (props.msg?.clarify?.options || []))
+const lastStatusText = computed(() => {
+  const list = props.msg?.statuses || []
+  return list.length ? (list[list.length - 1].text || '正在思考…') : '正在思考…'
+})
 const emit = defineEmits([
   'clarify', 'socraticChoice', 'regenerate', 'feedback', 'quizEnter', 'quizExplain', 'quizWrong', 'quizAnswered', 'quizMore', 'quizChainAction', 'tutorAction',
   'answerConfirm', 'thinkMore', 'edit', 'versionSwitch', 'action', 'completeAction',
@@ -421,6 +470,7 @@ const emit = defineEmits([
 ])
 
 const expandedCite = ref(0)
+const pickedChoice = ref({})
 
 // 搜索降级文案（阶段 6B）：优先透传 message，否则按 error_code 映射
 const DEGRADED_ZH = {
@@ -634,6 +684,7 @@ function tierZh(v) {
 // 避免「已选但未发送」的假状态）。发送契约不变：选项原文作为 attempt（§3.6 点选即执行）。
 function onChoiceClick(cardIndex, optionText, card) {
   if (isChoiceUsed(cardIndex)) return
+  pickedChoice.value = { ...pickedChoice.value, [cardIndex]: optionText }
   emit('socraticChoice', {
     text: optionText,
     sessionId: card?.session_id || card?.sessionId || '',

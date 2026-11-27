@@ -1,0 +1,292 @@
+{
+  "generated_at": "2026-11-27T03:34:43.201Z",
+  "api": "http://127.0.0.1:8000",
+  "phone": "13800001002",
+  "engine_expected": "guided_v4",
+  "note": "题目来自 services/api/eval/problems_20.json（每 tier 前 3）与 DB chunks 教材切片（每片第 1 题）；answer/check 仅写入 sources.json 供事后核对，未进入聊天请求。",
+  "running": false,
+  "started_at": "2026-11-27T03:34:00.933Z",
+  "finished_at": "2026-11-27T03:34:43.201Z",
+  "summary": {
+    "target_total": 18,
+    "eval_target": 12,
+    "kb_target": 6,
+    "completed": 1,
+    "pass": 1,
+    "partial": 0,
+    "fail": 0,
+    "eval_completed": 0,
+    "kb_completed": 1,
+    "tiers": {
+      "basic": 0,
+      "medium": 0,
+      "gaokao": 0,
+      "contest": 0,
+      "textbook": 1
+    },
+    "knowledge_actions": 1,
+    "knowledge_with_citations": 1,
+    "db_g4_ok": 1,
+    "bridge_sessions": 0,
+    "complete_sessions": 0,
+    "raw_reasoning_sessions": 0,
+    "error_sessions": 0
+  },
+  "results": [
+    {
+      "source_id": "kb:73a79c97",
+      "source_type": "kb",
+      "tier": "textbook",
+      "question": "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，每次落下后反弹的高度都是原来高度的0.61倍. (1) 当它第 6 次着地时，经过的总路程是多少 (精确到 $1 \\mathrm{~cm}$ )？ (2) 至少在第几次着地后，它经过的总路程能达到 $400 \\mathrm{~cm}$ ?",
+      "chunk_id": "73a79c97-dc2a-48bf-948f-5ad0e2e245fd",
+      "ground_truth": null,
+      "conversation_id": "2f6e128a-69b7-4b9b-ac11-669b6ebaecc9",
+      "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 10277,
+      "wait_ready": true,
+      "reading_forms": [
+        "triage",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "triage",
+          "interaction_id": "ix_f1ecc5f0f5f2",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_1eaec927e33f",
+              "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_1eaec927e33f",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": null,
+        "backtrack": {
+          "degraded": false,
+          "layers": 3,
+          "title": "从概念到前n项和",
+          "citations": [
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.3.1 等比数列的概念",
+              "chunk_id": "ea52c2cf-42fe-4340-ab7a-131a0b936bf2",
+              "quote": "4.3.1 等比数列的概念 请看下面几个问题中的数列. 1. 两河流域发掘的古巴比伦时期的泥版上记录了下面的数列①： $$ 9, 9 ^ {2}, 9 ^ {3}, \\dots , 9 ^ {1 0};\\tag{①} $$ $$ 1 0 0, 1 0 0 ^ {2}, 1 0 0 ^ {3}, \\dots , 1 0 0 ^ {1 0};\\tag{②} $$ $$ 5, 5 ^ {2}, 5 ^ {3}, \\dots , 5 ^ {1 0}.\\tag{③} $$ ① 古巴比伦人用六十进制记数，这里转化为十进制. 2. 《庄子·天下》中提到：“一尺之棰，日取其半，万世不竭。”如果把“一尺之棰”的长度看成单位“1”，那么从第1天开始，各天得到的“棰”的长度依次是 $$ \\frac {1}{2}, \\frac {1}{4}, \\frac {1}{8}, \\frac {1}{1 6}, \\frac",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-A9DCA6AA1D"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.2.2 等差数列的前 $n$ 项和公式",
+              "chunk_id": "c04c4e5e-6e3d-4b6c-8c67-a2f9c2c122a3",
+              "quote": "4.2.2 等差数列的前 $n$ 项和公式 前面我们学习了等差数列的概念和通项公式，下面我们将利用这些知识解决等差数列的求和问题. 据说，二百多年前，高斯的算术老师提出了下面的问题： $$ 1 + 2 + 3 + \\dots + 1 0 0 = ? $$ ![](images/d27f78f12f644486e6c03bda99ef13c3c8aa5da1048e9d8985ae60614393f5b6.jpg) 当其他同学忙于把 100 个数逐项相加时，10 岁的高斯却用下面的方法迅速算出了正确答案： $$ (1 + 1 0 0) + (2 + 9 9) + \\dots + (5 0 + 5 1) = 1 0 1 \\times 5 0 = 5 0 5 0. $$ 高斯的算法实际上解决了求等差数列 $$ 1, 2, 3, \\dots , n, \\dots\\tag{①} $$ 高斯(Gaus",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-CB4BCBD620"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.2.1 等差数列的概念",
+              "chunk_id": "59384ac2-a045-4188-9f4c-4c640f22607b",
+              "quote": "4.2.1 等差数列的概念 请看下面几个问题中的数列. 1. 北京天坛圜丘坛的地面由石板铺成，最中间是圆形的天心石，围绕天心石的是9圈扇环形的石板，从内到外各圈的石板数依次为 9, 18, 27, 36, 45, 54, 63, 72, 81. ① 2. S, M, L, XL, XXL, XXXL 型号的女装上衣对应的尺码分别是 38, 40, 42, 44, 46, 48. ② ![](images/761a6d9a4207699b22096ecae337f676d3a45adf419443219ae59952426deeb7.jpg) 3. 测量某地垂直地面方向上海拔 500 m 以下的大气温度，得到从距离地面 20 m 起每升高 100 m 处的大气温度 (单位：℃ )依次为 $$ 2 5. 0, 2 4. 4, 2 3. 8, 2 3. 2, 2 2. 6.\\tag{③} $$ ",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-71A8944EE5"
+              ]
+            }
+          ]
+        },
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_backtrack",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先分别算第一次下落、第一次反弹上升、第二次下落的路程，理清路程构成",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_645889d4",
+            "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你能根据刚才理清的各段路程，写出第6次着地时总路程的表达式吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": false,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "guiding",
+        "moves_used": 5,
+        "difficulty": "hard",
+        "committed_moves": 5,
+        "problem_text_head": "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，每次落下后反弹的高度都是原来高度的0.61倍. (1) 当它第 6 次着地时，经过的总路程是多少 (精确到 $1 \\mathrm{~cm}$ )？ (2) 至少在第几次着地后，它经"
+      },
+      "snapshot": {
+        "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+        "problem_revision": 1,
+        "turn_revision": 5,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "guiding",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": {
+          "id": "g2",
+          "label": "第(1)问·推导与结论"
+        },
+        "active_card_ref": "m_6e2c6970",
+        "can_actions": [
+          "wait_continue",
+          "share_thought",
+          "ask_question"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 42261,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先分别算第一次下落、第一次反弹上升、第二次下落的路程，理清路程构成",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_645889d4",
+              "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能根据刚才理清的各段路程，写出第6次着地时总路程的表达式吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先分别写出第一次下落、第一次反弹上升和第二次下落的路程，再看看规律",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_6d89b3f7",
+              "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能把第6次着地时，各段路程对应的项按顺序列出来，看看这个式子符合哪种数列的形式吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把第一次下落、反弹上升、再下落这几段路程按顺序写出来看看",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_6e2c6970",
+              "session_id": "8f597c2c-12b8-457f-99c5-55ee950f3a00",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能把第6次着地时，总路程的表达式用等比数列的求和形式写出来吗？"
+          ],
+          "error": null
+        }
+      ]
+    }
+  ]
+}

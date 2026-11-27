@@ -1,0 +1,19 @@
+[2026-11-27T01:28:01.789Z] run.start base=http://127.0.0.1:5176 phone=13800001003 db=math_arena_t03 cases=4
+[2026-11-27T01:28:03.880Z] login.ok http://127.0.0.1:5176/dialog user=c443def5-cecc-44c6-b199-482a987587b0
+[2026-11-27T01:28:03.881Z] case.start n2-errorbook-on
+[2026-11-27T01:28:20.194Z] case.done n2-errorbook-on PASS elapsed=16s db=0 skill=chat 
+[2026-11-27T01:28:20.195Z] case.start n2-errorbook-off
+[2026-11-27T01:28:31.399Z] case.done n2-errorbook-off PASS elapsed=11s db=0 skill=chat 
+[2026-11-27T01:28:31.400Z] case.start n7-guess-no-problem
+[2026-11-27T01:28:41.282Z] case.done n7-guess-no-problem FAIL elapsed=10s db=0 skill=chat reasons=fabricated_problem_context_from_bare_guess
+[2026-11-27T01:28:41.283Z] case.start n9-interrupt-errorbook
+[2026-11-27T01:28:43.454Z] n9-interrupt-errorbook activation.start
+[2026-11-27T01:28:55.444Z] n9-interrupt-errorbook activation.done ok=true session=3f29ada8-a902-4506-95f2-7c5335f5ef03 forms=annotate+restate_check
+[2026-11-27T01:29:01.710Z] case.done n9-interrupt-errorbook PASS elapsed=20s db=1 skill=socratic_solver 
+[2026-11-27T01:29:01.720Z] run.done {"runAt":"2026-11-27T01:29:01.711Z","base":"http://127.0.0.1:5176","phone":"13800001003","db":"math_arena_t03","total":4,"pass":3,"partial":0,"fail":1,"blocked":0}
+
+=== intent/noise summary ===
+n2-errorbook-on: PASS
+n2-errorbook-off: PASS
+n7-guess-no-problem: FAIL — fabricated_problem_context_from_bare_guess
+n9-interrupt-errorbook: PASS

@@ -1081,6 +1081,110 @@ def _sub2(a: Point2, b: Point2) -> Point2:
 # ---------------------------------------------------------------------------
 
 
+def _extend_world_line(
+    point: tuple[float, float],
+    direction: tuple[float, float],
+    left: float,
+    bottom: float,
+    view_w: float,
+    view_h: float,
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """把过 point、方向 direction 的直线延伸到视野矩形边界（取角点投影极值）。"""
+    dx, dy = direction
+    dd = dx * dx + dy * dy
+    corners = (
+        (left, bottom),
+        (left + view_w, bottom),
+        (left, bottom + view_h),
+        (left + view_w, bottom + view_h),
+    )
+    ss = [((qx - point[0]) * dx + (qy - point[1]) * dy) / dd for qx, qy in corners]
+    s0, s1 = min(ss), max(ss)
+    return (
+        (point[0] + dx * s0, point[1] + dy * s0),
+        (point[0] + dx * s1, point[1] + dy * s1),
+    )
+
+
+def _conic_extra_svg(
+    p: dict,
+    pt: dict,
+    body: list[str],
+    sx: Callable[[float], float],
+    sy: Callable[[float], float],
+    left: float,
+    bottom: float,
+    view_w: float,
+    view_h: float,
+) -> None:
+    """v4：切线 l、过 O 垂线 l1、P 到 l1 的垂足/距离/读数（坐标全部由 a,b,t 推导）。"""
+    cx, cy = p["cx"], p["cy"]
+    dx, dy = pt["x"] - cx, pt["y"] - cy
+    if p["axis"] == "x":
+        t_deg = math.degrees(math.atan2(dy / p["b"], dx / p["a"]))
+    else:
+        t_deg = math.degrees(math.atan2(dy / p["a"], dx / p["b"]))
+    geom = conic_ellipse_geometry(p["a"], p["b"], t_deg, p["axis"], (cx, cy))
+    (px, py), (nx, ny) = geom["point"], geom["normal"]
+
+    tangent = p.get("tangent") or {}
+    normal = p.get("normal_through_origin") or {}
+    distance = p.get("distance") or {}
+
+    if tangent.get("enabled"):
+        (ax, ay), (bx, by) = _extend_world_line(
+            (px, py), (-ny, nx), left, bottom, view_w, view_h
+        )
+        body.append(_line(sx(ax), sy(ay), sx(bx), sy(by), "#c01c28", 1.5))
+        body.append(
+            _text(
+                sx(ax + (bx - ax) * 0.85),
+                sy(ay + (by - ay) * 0.85) - 6,
+                str(tangent.get("label") or "l"),
+                fill="#c01c28",
+            )
+        )
+    if normal.get("enabled"):
+        (ax, ay), (bx, by) = _extend_world_line((cx, cy), (nx, ny), left, bottom, view_w, view_h)
+        body.append(_line(sx(ax), sy(ay), sx(bx), sy(by), _LINE_AUX, 1.3, dash="6,4"))
+        body.append(
+            _text(
+                sx(ax + (bx - ax) * 0.78),
+                sy(ay + (by - ay) * 0.78) - 6,
+                str(normal.get("label") or "l1"),
+                fill=_LINE_AUX,
+            )
+        )
+    if distance.get("enabled"):
+        qx, qy = geom["foot"]
+        body.append(_line(sx(px), sy(py), sx(qx), sy(qy), "#1a5fb4", 1.4, dash="4,3"))
+        body.append(_dot_mark(sx(qx), sy(qy), fill="#1a5fb4"))
+        body.append(_text(sx(qx) + 8, sy(qy) + 13, "H", fill="#1a5fb4"))
+        body.append(
+            _text(
+                sx((px + qx) / 2) + 8,
+                sy((py + qy) / 2) - 5,
+                str(distance.get("label") or "d"),
+                fill="#1a5fb4",
+            )
+        )
+        if distance.get("show_readout", True):
+            readout = f"d = {geom['distance']:.2f}"
+            if distance.get("show_max", True):
+                readout += f"　最大 a−b = {geom['max_distance']:.2f}"
+            body.append(
+                _text(
+                    sx(left) + 8,
+                    sy(bottom + view_h) + 18,
+                    readout,
+                    size=12,
+                    italic=False,
+                    anchor="start",
+                    fill="#1a5fb4",
+                )
+            )
+
+
 def _conic_svg(fig: dict) -> str:
     p = fig["params"]
     size = fig["size"]
@@ -1271,7 +1375,15 @@ def _conic_svg(fig: dict) -> str:
                     _line(sx(fx), sy(fy), sx(pt["x"]), sy(pt["y"]), _LINE_AUX, 1.2, dash="4,4")
                 )
 
-    # 标注点（红点 + 字母，坐标已在校验期确认满足曲线方程）
+    # v4 动态图要素（静态帧同款数学）：切点 P 处切线 l、过心垂线 l1、垂足/距离/读数
+    if curve == "ellipse" and p["points"] and (
+        (p.get("tangent") or {}).get("enabled")
+        or (p.get("normal_through_origin") or {}).get("enabled")
+        or (p.get("distance") or {}).get("enabled")
+    ):
+        _conic_extra_svg(p, p["points"][0], body, sx, sy, left, bottom, view_w, view_h)
+
+    # 标注点（红点 + 字母，坐标已校验期确认满足曲线方程）
     for pt in p["points"]:
         px, py = sx(pt["x"]), sy(pt["y"])
         body.append(
@@ -1541,6 +1653,116 @@ def _on_conic(p: dict, x: float, y: float, tol: float) -> bool:
     return abs(v - expected) <= max(tol * 4.0 * scale, 0.05)
 
 
+def conic_ellipse_geometry(
+    a: float,
+    b: float,
+    t_deg: float,
+    axis: str = "x",
+    center: tuple[float, float] = (0.0, 0.0),
+) -> dict:
+    """椭圆在参数角 t 处的切线/过心垂线/距离几何（v4 动态图单一数学事实源）。
+
+    记号与验收真值一致（guided-execution-visual-acceptance §6.2）：
+    P=(a cos t, b sin t)，n=(cos t/a, sin t/b)，切线 l: n·(X-C)=1，
+    l1 为过中心 C、方向 n 的直线；垂足 Q=C+n/‖n‖²；d=|P-Q|=|det(P-C,n)|/‖n‖，
+    在 0<t<π/2 的最大值为 a-b（取等时 sin²t=b/(a+b)）。
+    返回世界坐标与直线方程 (A,B,C)（即 A·x+B·y+C=0），供测试与静态渲染共用。
+    """
+    if not (a > b > 0):
+        raise ValueError("conic 扩展要求 a > b > 0")
+    if axis not in ("x", "y"):
+        raise ValueError("axis 必须是 x 或 y")
+    rad = math.radians(t_deg)
+    ct, st = math.cos(rad), math.sin(rad)
+    cx, cy = center
+    if axis == "x":
+        px, py = cx + a * ct, cy + b * st
+        nx, ny = ct / a, st / b
+    else:
+        px, py = cx + b * ct, cy + a * st
+        nx, ny = ct / b, st / a
+    nn = nx * nx + ny * ny
+    qx, qy = cx + nx / nn, cy + ny / nn
+    # d=|det(P-C,n)|/‖n‖（独立于垂足差向量的公式，测试做交叉验证）
+    dist = abs((px - cx) * ny - (py - cy) * nx) / math.sqrt(nn)
+    max_t = math.degrees(
+        math.asin(math.sqrt(b / (a + b)))
+        if axis == "x"
+        else math.acos(math.sqrt(b / (a + b)))
+    )
+    return {
+        "point": (px, py),
+        "normal": (nx, ny),
+        # l: nx·x + ny·y - (1 + nx·cx + ny·cy) = 0
+        "tangent_line": (nx, ny, -(1.0 + nx * cx + ny * cy)),
+        # l1: ny·x - nx·y - (ny·cx - nx·cy) = 0
+        "normal_line": (ny, -nx, -(ny * cx - nx * cy)),
+        "foot": (qx, qy),
+        "distance": dist,
+        "max_distance": a - b,
+        "max_t_deg": max_t,
+    }
+
+
+_CONIC_EXTENSION_KEYS = ("tangent", "normal_through_origin", "distance", "max_distance")
+
+
+def _parse_conic_style(value: object, default_label: str, *, with_distance: bool) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError("conic 扩展字段必须是对象")
+    enabled = value.get("enabled")
+    if not isinstance(enabled, bool):
+        raise ValueError("enabled 必须是布尔值")
+    label = str(value.get("label") or default_label)[:8] or default_label
+    out: dict = {"enabled": enabled, "label": label}
+    if with_distance:
+        for key in ("show_readout", "show_max"):
+            flag = value.get(key, True)
+            if not isinstance(flag, bool):
+                raise ValueError(f"{key} 必须是布尔值")
+            out[key] = flag
+    return out
+
+
+def _validate_conic_extensions(p: dict, out: dict) -> None:
+    """校验并透传 v4 可选字段；任一非法 → 整体丢弃扩展字段（不阻断基础图）。
+
+    仅椭圆且 a>b>0 时启用（max_distance=a-b 的数学前提）；其他曲线静默丢弃。
+    """
+    if not any(k in p for k in _CONIC_EXTENSION_KEYS):
+        return
+    if out["curve"] != "ellipse":
+        return
+    a, b = out["a"], out["b"]
+    if not (a > b > 0):
+        return
+    ext: dict = {}
+    try:
+        if "tangent" in p:
+            ext["tangent"] = _parse_conic_style(p["tangent"], "l", with_distance=False)
+        if "normal_through_origin" in p:
+            ext["normal_through_origin"] = _parse_conic_style(
+                p["normal_through_origin"], "l1", with_distance=False
+            )
+        if "distance" in p:
+            ext["distance"] = _parse_conic_style(p["distance"], "d", with_distance=True)
+        if "max_distance" in p:
+            raw = p["max_distance"]
+            if isinstance(raw, bool):
+                raise ValueError("max_distance 取值非法")
+            if isinstance(raw, (int, float)):
+                if abs(float(raw) - (a - b)) > 1e-9:
+                    raise ValueError("max_distance 与 a-b 不一致")
+            else:
+                expr = str(raw).strip().replace("−", "-").replace(" ", "")
+                if expr != "a-b":
+                    raise ValueError("max_distance 只接受 a-b")
+            ext["max_distance"] = a - b
+    except (TypeError, ValueError):
+        return
+    out.update(ext)
+
+
 def _validate_conic(p: dict) -> dict:
     """圆锥曲线校验与规范化：椭圆/双曲线/抛物线 + 标注点（t 参数或坐标，须在曲线上）。
 
@@ -1640,6 +1862,7 @@ def _validate_conic(p: dict) -> dict:
                 "请核对坐标/参数或调整 a、b（图形必须与题设方程一致）"
             )
         out["points"].append({"x": x, "y": y, "label": label})
+    _validate_conic_extensions(p, out)
     return out
 
 
@@ -1894,6 +2117,9 @@ def derive_figure_frames(fig: dict) -> list[dict]:
         base["params"]["points"] = []
         base["params"]["show_aux"] = False
         base["params"]["show_focal_radii"] = False
+        # v4 切线/垂线/距离含答案性信息，第 1 帧剥离，最后一帧随标注点揭示
+        for key in _CONIC_EXTENSION_KEYS:
+            base["params"].pop(key, None)
         return [
             {"figure": base, "label": "曲线与焦点"},
             {"figure": f, "label": "标注点与辅助线"},

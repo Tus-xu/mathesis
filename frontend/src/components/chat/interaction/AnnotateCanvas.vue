@@ -57,21 +57,26 @@
     </template>
 
     <!-- ============ lasso 模式：原题照片框选 ============ -->
-    <div v-if="mode === 'lasso'" class="ix-an-imgwrap" @pointerdown="lassoStart" @pointermove="lassoMove" @pointerup="lassoEnd" @pointerleave="lassoEnd">
-      <img v-if="imageUrl" :src="imageUrl" class="ix-an-img" alt="原题图片" draggable="false" @load="imgReady = true" />
-      <div v-else class="ix-an-empty">题目图片加载中或已过期——可以改用打字告诉我条件</div>
-      <!-- 已确认选区（归一化 bbox 渲染） -->
-      <div
-        v-for="(b, bi) in lassoBoxes" :key="bi" class="ix-an-lasso"
-        :style="{ left: b[0] * 100 + '%', top: b[1] * 100 + '%', width: b[2] * 100 + '%', height: b[3] * 100 + '%' }"
-      >
-        <button type="button" class="ix-an-lasso-x" title="删掉这个圈" @click.stop="lassoBoxes.splice(bi, 1)">✕</button>
+    <!-- 坐标契约（v4 §9.1）：bbox 为纠正方向后原图实际内容的归一化 [x,y,w,h]；
+         有原图元信息（naturalWidth/Height 或 canvas.image_width/height）时按图片内容区映射，
+         无元信息时退回容器坐标并标 legacy_container_coords=true。 -->
+    <div v-if="mode === 'lasso'" class="ix-an-imgwrap" @pointerdown="lassoStart" @pointermove="lassoMove" @pointerup="lassoEnd" @pointercancel="lassoEnd">
+      <div v-if="imageUrl" class="ix-an-imgbox">
+        <img ref="imgEl" :src="imageUrl" class="ix-an-img" alt="原题图片" draggable="false" @load="onImgLoad" />
+        <!-- 已确认选区（相对图片实际内容区的归一化 bbox 渲染；container 与内容区同宽高） -->
+        <div
+          v-for="(b, bi) in lassoBoxes" :key="bi" class="ix-an-lasso"
+          :style="{ left: b.bbox[0] * 100 + '%', top: b.bbox[1] * 100 + '%', width: b.bbox[2] * 100 + '%', height: b.bbox[3] * 100 + '%' }"
+        >
+          <button type="button" class="ix-an-lasso-x" title="删掉这个圈" @click.stop="lassoBoxes.splice(bi, 1)">✕</button>
+        </div>
+        <!-- 拖拽中的预览框 -->
+        <div
+          v-if="lassoDraft" class="ix-an-lasso drafting"
+          :style="{ left: lassoDraft[0] * 100 + '%', top: lassoDraft[1] * 100 + '%', width: lassoDraft[2] * 100 + '%', height: lassoDraft[3] * 100 + '%' }"
+        ></div>
       </div>
-      <!-- 拖拽中的预览框 -->
-      <div
-        v-if="lassoDraft" class="ix-an-lasso drafting"
-        :style="{ left: lassoDraft[0] * 100 + '%', top: lassoDraft[1] * 100 + '%', width: lassoDraft[2] * 100 + '%', height: lassoDraft[3] * 100 + '%' }"
-      ></div>
+      <div v-else class="ix-an-empty">题目图片加载中或已过期——可以改用打字告诉我条件</div>
     </div>
     <div v-if="mode === 'lasso'" class="ix-an-lasso-tip">在图上按住拖一个框，把题目告诉你的条件圈出来（可圈多处）</div>
 
@@ -190,9 +195,11 @@ function toggleRegion(id) {
   else pickedRegions.value.push(k)
 }
 
-/* ===== lasso 框选：归一化 bbox [x,y,w,h]（0-1，相对图片容器） ===== */
-// 后端下发的是 {type:'image', file_id}；前端负责换预签名 URL。
-// 之前只读 image_url，导致上传题图永远显示“加载中或已过期”。
+/* ===== lasso 框选：归一化 bbox [x,y,w,h]（0-1，相对纠正方向后的原图实际内容） ===== */
+// 坐标契约 v4 §9.1：有原图元信息（img.naturalWidth/Height，浏览器已应用 EXIF 方向；
+// 或 canvas.image_width/height）→ 映射到原图内容区（排除元素框留白/缩放）；
+// 两者都缺 → 保留旧容器坐标行为，提交时显式标 legacy_container_coords=true。
+// 后端下发 {type:'image', file_id[, image_version]}；前端负责换预签名 URL。
 const imageUrl = ref(String(canvas.value.image_url || canvas.value.imageUrl || ''))
 let imageLoading = false
 async function resolveImageUrl() {
@@ -209,32 +216,126 @@ async function resolveImageUrl() {
     imageLoading = false
   }
 }
-onMounted(resolveImageUrl)
-watch(canvas, resolveImageUrl)
-const lassoBoxes = ref([])
+const imgEl = ref(null)
+const imgReady = ref(false)
+const imageWidth = ref(0)
+const imageHeight = ref(0)
+function syncCanvasDims() {
+  const w = Number(canvas.value.image_width ?? canvas.value.imageWidth ?? 0)
+  const h = Number(canvas.value.image_height ?? canvas.value.imageHeight ?? 0)
+  if (imageWidth.value <= 0 && w > 0) imageWidth.value = w
+  if (imageHeight.value <= 0 && h > 0) imageHeight.value = h
+}
+function onImgLoad(e) {
+  imgReady.value = true
+  const el = e?.target
+  if (el && el.naturalWidth > 0) imageWidth.value = el.naturalWidth
+  if (el && el.naturalHeight > 0) imageHeight.value = el.naturalHeight
+}
+onMounted(() => {
+  syncCanvasDims()
+  resolveImageUrl()
+})
+watch(canvas, () => {
+  syncCanvasDims()
+  resolveImageUrl()
+})
+const lassoBoxes = ref([]) // [{ bbox: [x,y,w,h], legacy: boolean }]
 const lassoDraft = ref(null)
 const lassoAnchor = ref(null)
-const imgReady = ref(false)
+const lassoLast = ref(null)
+const MIN_BOX = 0.02
+const clamp01 = (v) => Math.min(1, Math.max(0, v))
+const round6 = (v) => Math.round(v * 1e6) / 1e6
+function hasOriginalMeta() {
+  return imageWidth.value > 0 && imageHeight.value > 0
+}
+/** 图片内容区（contain 语义）：元素框内的留白/缩放被排除；无原图尺寸时退回元素框。 */
+function imageContentBox() {
+  const el = imgEl.value
+  const r = el?.getBoundingClientRect?.()
+  if (!r || !(r.width > 0) || !(r.height > 0)) return null
+  if (!hasOriginalMeta()) return { left: r.left, top: r.top, width: r.width, height: r.height }
+  const scale = Math.min(r.width / imageWidth.value, r.height / imageHeight.value)
+  const width = imageWidth.value * scale
+  const height = imageHeight.value * scale
+  return {
+    left: r.left + (r.width - width) / 2,
+    top: r.top + (r.height - height) / 2,
+    width,
+    height,
+  }
+}
+/** 指针 → 原图内容归一化坐标（可能 <0 或 >1，由调用方决定拒绝/裁切）。 */
+function pointerNorm(e) {
+  const box = imageContentBox()
+  if (!box) return null
+  return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height }
+}
+/** 两点 → 裁切到 [0,1] 的正面积 bbox（拖动方向无关，负面积归一为正）。 */
+function clampBox(a, b) {
+  const x0 = clamp01(Math.min(a.x, b.x))
+  const y0 = clamp01(Math.min(a.y, b.y))
+  const x1 = clamp01(Math.max(a.x, b.x))
+  const y1 = clamp01(Math.max(a.y, b.y))
+  return [round6(x0), round6(y0), round6(x1 - x0), round6(y1 - y0)]
+}
+/** 越界裁切 + 负面积/零面积拒绝：null = 该框不可提交（不产生越界 bbox）。 */
+function normalizeLassoBox(a, b) {
+  if (![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return null
+  const box = clampBox(a, b)
+  if (!(box[2] > MIN_BOX) || !(box[3] > MIN_BOX)) return null
+  return box
+}
 function lassoStart(e) {
   if (!imageUrl.value) return
-  const box = e.currentTarget.getBoundingClientRect()
-  lassoAnchor.value = { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height, w: box.width, h: box.height }
-  lassoDraft.value = [lassoAnchor.value.x, lassoAnchor.value.y, 0, 0]
+  const p = pointerNorm(e)
+  // 起点在内容区外（留白/越界）不开始，避免把容器坐标当原图坐标
+  if (!p || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return
+  lassoAnchor.value = p
+  lassoLast.value = p
+  lassoDraft.value = [round6(p.x), round6(p.y), 0, 0]
+  try {
+    e.currentTarget?.setPointerCapture?.(e.pointerId)
+  } catch {
+    /* 触屏/旧浏览器可能不支持 pointer capture，不影响坐标映射 */
+  }
 }
 function lassoMove(e) {
   if (!lassoAnchor.value) return
-  const a = lassoAnchor.value
-  const box = e.currentTarget.getBoundingClientRect()
-  const cx = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
-  const cy = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
-  lassoDraft.value = [Math.min(a.x, cx), Math.min(a.y, cy), Math.abs(cx - a.x), Math.abs(cy - a.y)]
+  const p = pointerNorm(e)
+  if (!p) return
+  lassoLast.value = p
+  lassoDraft.value = clampBox(lassoAnchor.value, p)
 }
-function lassoEnd() {
+function lassoEnd(e) {
+  // pointerup 的最终位置也要计入（可能没有对应的 pointermove）
+  if (lassoAnchor.value && e && Number.isFinite(e.clientX)) {
+    const p = pointerNorm(e)
+    if (p) {
+      lassoLast.value = p
+      lassoDraft.value = clampBox(lassoAnchor.value, p)
+    }
+  }
   const d = lassoDraft.value
+  const anchor = lassoAnchor.value
+  const last = lassoLast.value
   lassoAnchor.value = null
   lassoDraft.value = null
-  if (d && d[2] > 0.02 && d[3] > 0.02) lassoBoxes.value.push(d)
+  lassoLast.value = null
+  try {
+    e?.currentTarget?.releasePointerCapture?.(e.pointerId)
+  } catch {
+    /* noop */
+  }
+  if (!d) return
+  const legacy = !hasOriginalMeta()
+  const bbox = legacy
+    ? d[2] > MIN_BOX && d[3] > MIN_BOX ? d : null
+    : normalizeLassoBox(anchor, last)
+  if (bbox) lassoBoxes.value.push({ bbox, legacy })
 }
+defineExpose({ normalizeLassoBox, clampBox, imageContentBox })
 
 /* ===== 提交 ===== */
 const canSubmit = computed(() => {
@@ -250,7 +351,21 @@ function submit() {
   } else if (mode.value === 'figure') {
     emit('submit', { picked_regions: [...pickedRegions.value] })
   } else {
-    emit('submit', { lasso: lassoBoxes.value.map((b) => ({ bbox: b })) })
+    const boxes = lassoBoxes.value
+    const dimsKnown = hasOriginalMeta()
+    const legacyAny = !dimsKnown || boxes.some((b) => b.legacy)
+    emit('submit', {
+      lasso: boxes.map((b) =>
+        b.legacy ? { bbox: b.bbox } : { bbox: b.bbox, bbox_norm: b.bbox },
+      ),
+      // v4 坐标契约：无原图元信息时 bbox_norm=null 且 legacy_container_coords=true
+      bbox_norm: dimsKnown ? boxes.map((b) => (b.legacy ? null : b.bbox)) : null,
+      file_id: String(canvas.value.file_id || canvas.value.fileId || ''),
+      image_version: canvas.value.image_version ?? canvas.value.imageVersion ?? 1,
+      image_width: dimsKnown ? imageWidth.value : null,
+      image_height: dimsKnown ? imageHeight.value : null,
+      legacy_container_coords: legacyAny,
+    })
   }
 }
 </script>
@@ -298,6 +413,7 @@ function submit() {
   position: relative; border: 1px solid var(--border); border-radius: var(--radius-sm);
   overflow: hidden; background: #fff; touch-action: none;
 }
+.ix-an-imgbox { position: relative; line-height: 0; }
 .ix-an-img { width: 100%; display: block; pointer-events: none; }
 .ix-an-lasso { position: absolute; border: 2px solid #8b5cf6; background: rgba(139, 92, 246, 0.12); border-radius: 4px; }
 .ix-an-lasso.drafting { border-style: dashed; }
