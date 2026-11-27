@@ -1,7 +1,7 @@
 # 课标知识链接 · 教材回溯验收报告（kb-problem-linking）
 
-日期：2026-11-27（首轮）/ 2026-11-28（Task 12 + 最终修复波 F1–F8 复审）
-分支：`feat/kb-problem-linking`，最终代码 HEAD `9432581`（修复波 `3a8cc75..9432581`；在 `0a84004`/`eb392e0` 验收提交之上；本任务只改 e2e / 证据 / 报告）
+日期：2026-11-27（首轮）/ 2026-11-28（Task 12 + F1–F8 + F5 最终修复复审）
+分支：`feat/kb-problem-linking`，最终代码 HEAD `7daa8b4`（F5 单 SQL 标注保留合并；在其上含 F1–F8 `3a8cc75..9432581`，以及验收提交 `0a84004`/`eb392e0`/`03430d1`；本任务只改 e2e / 证据 / 报告）
 状态：**PASS（带 caveat，见 §7）**
 
 > 本报告是 Task 11 的端到端验收证据。所有 UI 证据来自真实浏览器 + 真实 `/api/agent/chat` +
@@ -11,8 +11,8 @@
 
 | 项 | 值 |
 |---|---|
-| API | `http://127.0.0.1:8000`（`GUIDED_ENGINE_V4=1`、`CURRICULUM_TOPIC_LINKING=1`；已重启加载最终修复波 `9432581`） |
-| 最终代码 | `9432581`（F1–F8 最终修复波 `3a8cc75..9432581`） |
+| API | `http://127.0.0.1:8000`（`GUIDED_ENGINE_V4=1`、`CURRICULUM_TOPIC_LINKING=1`；已重启加载最终 F5 代码 `7daa8b4`） |
+| 最终代码 | `7daa8b4`（F5 单 SQL 标注保留合并；F1–F8 在 `3a8cc75..9432581`） |
 | 前端 | `http://127.0.0.1:5176`（Vite 代理 `/api` → 8000） |
 | 数据库 | PostgreSQL `localhost:54329/math_arena_t03` |
 | Alembic | `curriculum_001_topic_layer (head)`；`alembic upgrade head` 为 no-op（已在 head） |
@@ -110,6 +110,7 @@ chunk→topic 走“册+章精确 → legacy kp_code → 已存向量 top1”三
 | `8695d3d` | fix(guided-v4): consume cached topic queries, gate weak tags, preserve tags on commit | F3 query 消费、F4 弱标签门禁、F5 commit 保留 |
 | `06b69f0` | feat(curriculum): add fixed few-shot examples with topic-isolated eval | F7 few-shot |
 | `9432581` | chore(curriculum): record post-fix 200-question topic eval | 评测证据 |
+| `7daa8b4` | fix(guided-v4): preserve topic annotations in one SQL merge (F5) | F5 单 SQL 合并、F4 refinement |
 
 - **F1 引用打分**：`_citations_for_topic` 不再只按 `chunk_index`；新增
   `_topic_tokens` / `_chunk_topic_score`，优先选命中 topic 名称/章节/关键词的切片，避免
@@ -117,11 +118,16 @@ chunk→topic 走“册+章精确 → legacy kp_code → 已存向量 top1”三
 - **F2 aliases**：导入时从名称尾词、章节标题与 curated 同义词派生 alias；569/870 topic
   有 alias（722 条）。实测 `数学期望怎么求` 可经 alias 召回 `cnm_h252`。
 - **F3 cached queries**：引擎消费后台标注写下的 `topic_queries`（最多 2 条），不再只存不用。
-- **F4 weak-tag gating**：只有 `confidence >= 0.6` 的 topic 进入检索过滤与回溯强候选；
-  弱标签保留在 plan，不驱动回溯。
-- **F5 commit-time preserve（竞态根治）**：`_commit_plan_safely` 在 commit 前按 revision
-  读取 DB 已有 `topics/topic_queries` 并注入 in-memory `g4_problem`；换题（revision 变化）
-  不保留，读取失败保留内存 plan。**Task 11 首轮发现的“继续引导覆盖 topics”竞态至此修复。**
+- **F4 weak-tag gating（最终 refinement）**：retrieval 接收**全部** cached topics（弱标签
+  也参与召回），但 backtrack 强候选只取 `confidence >= 0.6` 的 topic；弱标签保留在 plan。
+- **F5 单 SQL 标注保留（竞态根治，最终 `7daa8b4`）**：所有 plan 写入走 `_merge_plan_json`
+  的一条 UPDATE：先合并其它顶层键，再 `jsonb_set` 合并 `g4_problem`；标注保留在
+  PostgreSQL 执行时判断（同 revision 且本轮没有非空 topics → 保留 DB 标注；revision 变化
+  → 清空旧标注，绝不复用旧题 tags）。不再做 Python 预读 / savepoint / `FOR UPDATE`
+  （`begin_nested()` 会先 flush 本轮未提交的 tag-less plan）。SQL 合并后把 in-memory ORM
+  plan 标记已提交，`_commit_plan_safely` 不再整列回写。真实 PostgreSQL RED→GREEN 测试：
+  `test_guided_v4_plan_merge_realdb.py`。**Task 11 首轮发现的“继续引导覆盖 topics”竞态
+  至此根治。**
 - **F6 savepoints**：topic 名称、topic 引用、`curriculum_prereq_paths` 的读操作各自在
   savepoint 内；语句错误只回滚该 savepoint，不毒化请求事务。
 - **F7 few-shot**：加入 4 条固定高中示例（仅格式，候选仍限 20 个）；评测跳过 few-shot
@@ -178,29 +184,29 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
   node e2e/guided-v4-kb-backtrack.mjs
 ```
 
-（`13800001010` 无 demo SMS，自动回退 `13800001001`；最终修复波后本轮 `ok=true`，
-`assertion_failures=[]`，exit 0；运行约 4m14s。）
+（`13800001010` 无 demo SMS，自动回退 `13800001001`；F5 最终代码下本轮 `ok=true`，
+`assertion_failures=[]`，exit 0；运行约 4m17s。）
 
 ### 4.1 会话事实
 
 | 项 | 值 |
 |---|---|
-| 本次 E2E run | `2026-11-27T17:29:10Z` → `2026-11-27T17:33:24Z`（约 4m14s） |
-| conversation_id | `62636510-8c03-4d7e-b220-09927c0f061e` |
-| tutor_session_id | `9246e9ef-2dd9-4a36-881b-fba8a5ce8a79` |
+| 本次 E2E run | `2026-11-27T17:50:55Z` → `2026-11-27T17:55:12Z`（约 4m17s） |
+| conversation_id | `d92401a2-71ac-4505-a81e-7e968d09c706` |
+| tutor_session_id | `7525ce23-684a-4caa-acfa-7499f68e3799` |
 | 题目 | 袋中 3 红 2 白，有放回取 3 次，求 X 的分布列与 E(X) |
-| 后台求解就绪 | 4.0s（`data-wait-ready=1`） |
+| 后台求解就绪 | 3.0s（`data-wait-ready=1`） |
 | 后台标注 topics | `cnm_h250`（分布列，0.95）、`cnm_h255`（二项分布，0.95）、`cnm_h256`（二项分布的均值与方差，0.9） |
 | `expected_topic_set_hit` | **true**（∩ `{cnm_h250, cnm_h255, cnm_h256}`） |
 | `mean_topic_present` | **true**（`cnm_h256`） |
 | `h252_present_diagnostic` | false（仅诊断，不再作为 required assertion） |
 
 标注在求解 commit 后由独立 session 写回 `plan->'g4_problem'->'topics'`；E2E 先等标注
-落盘再点“继续引导”（该竞态已在 Task 12 + F5 修复，见 §7.5）。
+落盘再点“继续引导”（竞态已在 Task 12 + F5 单 SQL 合并根治，见 §7.5）。
 
-> 断言口径（Task 11 fix round）：`ok=true` 仅当 `assertion_failures` 为空；本轮
-> `assertion_failures=[]`，exit 0。topic 的 required assertions 是
-> `expected_topic_set_hit` 与 `mean_topic_present`，不再是单一 `cnm_h252`。
+> 断言口径：`ok=true` 仅当 `assertion_failures` 为空；本轮 `assertion_failures=[]`，
+> exit 0。topic 的 required assertions 是 `expected_topic_set_hit` 与
+> `mean_topic_present`，不再是单一 `cnm_h252`。
 
 会话消息卡统计（DB `messages.envelope`，最终 run）：
 
@@ -217,12 +223,13 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 ### 4.2 非首选项 → 确定性回溯
 
 - 引导首卡出现 3 个方向选项，E2E **故意选非第一项 B**（真实作答，不注入文本）：
-  “先算三次里红球总数的所有可能取值”。
+  “先按不放回的情形算每次概率，再套到这道题里”。
 - 判错 → 后端确定性 `_emit_backtrack(reason="wrong_choice")`：
-  - `[data-soc-backtrack]` 出现；目标 `cnm_h250`（分布列），标题「先定随机变量再列分布列」。
-  - **3 层**：识别离散型随机变量 → 用样本点表示试验结果 → 按集合归类取值。
-  - **1 条教材引用**：《人教A版2019·选择性必修第三册·探究》——F1 引用打分后选中
-    与 topic 名称/章节更贴近的切片，不再按 `chunk_index` 误引兄弟小节。
+  - `[data-soc-backtrack]` 出现；目标 `cnm_h250`（分布列），标题「从样本空间到离散型随机变量」。
+  - **3 层**：先写出样本空间 → 把次数看成变量 → 用集合整理取值。
+  - **2 条教材引用**：《人教A版2019·必修第二册·10.1.1 有限样本空间与随机事件》、
+    《人教A版2019·必修第二册·思考》——F1 引用打分按 topic 名称/章节选择，不再按
+    `chunk_index` 误引兄弟小节。
   - 同一回合随后出现 `[data-soc-resume]`（第(1)问·理解与建模）。
 - 该回溯走的是课标层：`curriculum_prereq_paths(cnm_h250)` → `cnm_h249` → `cnm_h134`，
   引用只来自 `chunk_topic_links(status=approved)`。
@@ -232,21 +239,23 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 - E2E 发送 controller 指定问句 `这一步为什么要这样算？`。
 - 真实意图分类为 `question`（非 `knowledge_gap`）：返回 `socratic_qa`（1 张）+
   `socratic_resume`（1 张），**没有**新增回溯卡。
-- 检索 trace（F3 生效）：`topic_status=ok topics=3 kg_edges=3 queries=6 coverage=1.0`；
-  相比修复前的 `queries=4`，后台标注的 `topic_queries` 已被引擎真实消费。
+- 检索 trace（F3 + F4 refinement）：2 次 `retrieve`，每次 `coverage=1.0`、6 个 chunks；
+  后台标注的 `topic_queries` 已由引擎消费（最多 2 条），retrieval 接收全部 cached
+  topics，backtrack 强候选只取 `confidence >= 0.6`。
 
 ### 4.4 知识点问句 → 回溯 + resume
 
 - 因固定问句未产生回溯，E2E 通过真实 UI 追加知识点问句
   `离散型随机变量的均值是怎么算的？`（含“怎么”，命中 knowledge_gap 分支）。
-- 结果：`socratic_backtrack`（1 张，3 层，1 条引用）+ `socratic_resume`（1 张）。
-  - 层：X 是离散型随机变量 → 先写样本空间再对应 X → 用集合整理 X 的取值。
-  - 标题「先定随机变量再列分布列」；引用《人教A版2019·选择性必修第三册·探究》。
-  - 真实耗时 151.9s（provider + 回溯构建），不是假进度。
+- 结果：`socratic_backtrack`（1 张，3 层，2 条引用）+ `socratic_resume`（1 张）。
+  - 层：样本点与样本空间 → 离散型随机变量 → 集合语言辅助。
+  - 标题「先定随机变量再列分布列」；引用《人教A版2019·必修第二册·10.1.1 有限样本空间
+    与随机事件》《人教A版2019·必修第二册·思考》。
+  - 真实耗时 151.8s（provider + 回溯构建），不是假进度。
 
 ### 4.5 历史刷新回归（Task 9）
 
-- 刷新 `/dialog/62636510-8c03-4d7e-b220-09927c0f061e` 重开会话后：
+- 刷新 `/dialog/d92401a2-71ac-4505-a81e-7e968d09c706` 重开会话后：
   - `[data-soc-backtrack]` = 2，`[data-soc-resume]` = 3；
   - `.generic-card` = 0；无 `socratic_resume` / 原始 JSON 落入 GenericCard；
   - 回溯卡显示“展开看看 / 回到这道题”，恢复卡显示“回到刚才的目标”。
@@ -260,10 +269,10 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 | `02-wait-ready.png` | 后台求解就绪 |
 | `03-first-guidance.png` | 继续后的首卡 |
 | `04-non-first-choice.png` | 非首选项作答后 |
-| `05-backtrack-open.png` | 非首选项回溯弹层（3 层 + 1 引用） |
+| `05-backtrack-open.png` | 非首选项回溯弹层（3 层 + 2 引用） |
 | `06-mid-question.png` | 固定问句后的 QA + resume |
 | `06b-mid-followup.png` | 知识点问句后 |
-| `06b-followup-backtrack-open.png` | 知识点问句回溯弹层（3 层 + 1 引用） |
+| `06b-followup-backtrack-open.png` | 知识点问句回溯弹层（3 层 + 2 引用） |
 | `07-cards.png` | 第一屏卡片汇总 |
 | `08-history-reload.png` | 刷新重开后的历史卡片 |
 
@@ -287,6 +296,11 @@ console/network 错误。
   tests/test_socratic_solver.py tests/test_socratic_v2.py
 => 378 passed (26.34s)
 ```
+
+F5（`7daa8b4`）另加真实 PostgreSQL 覆盖：
+`services/api/tests/test_guided_v4_plan_merge_realdb.py`（dirty-session RED→GREEN），
+以及 `test_guided_v4_engine.py` / `test_curriculum_topic_linking_flag.py` 的 F5/F4 用例。
+本 evidence refresh 按指示只重跑 E2E，未重复跑 full regression。
 
 首轮验收（产品代码 `d75794d`）的前端/后端证据仍有效：
 
@@ -365,24 +379,26 @@ E2E 现在的 required assertions：
 backtrack + resume。两者都是真实 UI 提问；“问题 → 回溯”由第二个问句满足。这是
 intent 模型的真实行为，不是注入，也不是固定问句的失败。
 
-### 7.5 后台标注竞态 — Task 12 + F5 已修复
+### 7.5 后台标注竞态 — Task 12 + F5 单 SQL 合并已根治
 
 首轮验收（`0a84004` 之前）观察到：后台标注写回 `g4_problem.topics` 后，若学生点
 “继续引导”，request 回合用求解前加载的 in-memory `st` 做整状态 `_persist`，会覆盖
 刚写入的 topics（该轮 DB 里 `g4_problem` 只剩 text/image/locked/source/revision/
 sub_questions）。
 
-Task 12（`4f496b6..9c0c3c7`）先修复 `_persist` 路径：
+修复分两步：
 
-- `_persist` 在写整块 `g4_problem` 前按 revision 从 DB 保留 `topics/topic_queries`
-  （读失败 savepoint 回滚；读取期间锁 session 行）；
-- 后台标注 Phase 2 改为 `jsonb_set` 嵌套合并，只写 `topics/topic_queries`，不再整块
-  替换 `g4_problem`。
+- Task 12（`4f496b6..9c0c3c7`）：`_persist` 按 revision 从 DB 保留
+  `topics/topic_queries`；后台标注 Phase 2 改为 `jsonb_set` 嵌套合并。
+- 最终 **F5（`7daa8b4`）**：所有 plan 写入统一走 `_merge_plan_json` 的**一条 SQL
+  UPDATE**：先合并其它顶层键，再 `jsonb_set` 合并 `g4_problem`；标注保留由 PostgreSQL
+  在执行时判断（同 revision + 本轮无非空 topics → 保留 DB 标注；revision 变化 → 清空旧
+  标注）。不再做 Python 预读 / savepoint / `FOR UPDATE`——因为 `begin_nested()` 进入
+  嵌套事务会先 flush 本轮未提交的 tag-less plan，预读永远读不到后台标注。SQL 合并后把
+  in-memory ORM plan 标记已提交，`_commit_plan_safely` 不再整列回写。真实 PostgreSQL
+  RED→GREEN 测试 `test_guided_v4_plan_merge_realdb.py` 覆盖 dirty-session 场景。
 
-最终修复波 **F5（`8695d3d`）** 把同一 revision 的保留扩展到 `_commit_plan_safely` 的
-整 plan commit 路径（`ctx.db.no_autoflush` 下读 DB + FOR UPDATE；revision 变化不保留；
-读失败保留内存 plan）。因此“继续引导 / 整 plan commit 覆盖 tags”的竞态在最终 HEAD
-`9432581` 已根治，并有 `test_commit_plan_safely_*` 三条单测覆盖。
+因此“继续引导 / 整 plan commit 覆盖 tags”的竞态在最终 HEAD `7daa8b4` 已根治。
 
 本轮 E2E 在重启后的 API 上通过（`expected_topic_set_hit=true`、
 `mean_topic_present=true`）。
@@ -408,17 +424,18 @@ Task 12（`4f496b6..9c0c3c7`）先修复 `_persist` 路径：
 
 **PASS（带 caveat）。**
 
-最终修复波后（HEAD `9432581`）E2E：`ok=true`、`assertion_failures=[]`、exit 0。
+最终 F5 代码（HEAD `7daa8b4`）E2E：`ok=true`、`assertion_failures=[]`、exit 0。
 已真实通过：
 
 - 870 topics / 1459 edges 导入；aliases 569/870（722 条）；251/271 高中 topic 教材覆盖
   （92.6%，accepted）；
 - 题目标注落盘：`cnm_h250/h255/h256`，`expected_topic_set_hit=true`、
   `mean_topic_present=true`；
-- F3 cached queries 生效：检索 `queries=6`、`topic_status=ok`、`kg_edges=3`、
-  `coverage=1.0`；
-- F1/F4/F5/F6 生效：回溯目标 h250，3 层，真实教材引用；标注竞态已修复；
-- 固定问句 QA+resume；知识点问句 backtrack+resume（3 层，1 条引用）；
+- F3 cached queries 生效：检索 trace 2 次 `retrieve`，每次 `coverage=1.0`、6 个 chunks；
+  `topic_queries` 参与召回（最多 2 条），retrieval 接收全部 topics；
+- F1/F4/F5/F6 生效：回溯目标 h250，3 层，真实教材引用；F5 单 SQL 标注保留合并 +
+  真实 Postgres dirty-session 测试；F4 仅 ≥0.6 的 topic 进入 backtrack 强候选；
+- 固定问句 QA+resume；知识点问句 backtrack+resume（3 层，2 条引用）；
 - 历史刷新：2 backtracks / 3 resumes / 0 GenericCard / 无原始 JSON；
 - 评测（200 题，exit 0）：recall@1 **0.590**、recall@3/5 **0.71**、MRR **0.6458**、
   **1.34s/题**；**recall@3 spec target ≥0.80 仍未达到（0.71）**，31/200 ranked 为空
@@ -429,4 +446,4 @@ Task 12（`4f496b6..9c0c3c7`）先修复 `_persist` 路径：
 估算）；`source_commit=null`（离线副本）；K-9 / 无 chunk 节点不能作为回溯层；
 CC BY-NC 4.0；评测 gold 来自上游；固定问句意图为 `question`（回溯由后续知识点问句触发）；
 provider 400 fallback 增加延迟（约 150s）；部分边界路径仍以单测覆盖。后台标注竞态已在
-Task 12 + F5 修复。
+Task 12 + F5 单 SQL 合并根治。
