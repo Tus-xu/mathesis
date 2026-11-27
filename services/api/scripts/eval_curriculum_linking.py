@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.services.curriculum_topic_linker import (
     DEFAULT_TAXONOMY_VERSION,
+    FEWSHOT_TOPIC_CODES,
     MAX_CANDIDATES,
     STATUS_EMPTY,
     STATUS_ERROR,
@@ -95,6 +96,7 @@ class EvalOutcome:
     status_counts: dict[str, int]
     empty_ranked: int
     unusable: int
+    fewshot_skipped: int = 0
 
 
 # --------------------------------------------------------------------------- #
@@ -297,11 +299,17 @@ async def run_eval(
 ) -> EvalOutcome:
     """过滤高中题 → 逐题 tag → 排名计分。
 
-    整个评测共用一个 session，finally 无条件回滚。
+    整个评测共用一个 session，finally 无条件回滚。few-shot 示例使用的 topic
+    按 spec §6.4 做 topic 隔离：这些 gold 题直接跳过（不计入 n，聚合在
+    ``fewshot_skipped``）。
     """
-    selected = [question for question in questions if question.topic_id in valid_codes][
-        : max(limit, 0)
-    ]
+    eligible = [question for question in questions if question.topic_id in valid_codes]
+    fewshot_skipped = sum(
+        1 for question in eligible if question.topic_id in FEWSHOT_TOPIC_CODES
+    )
+    selected = [
+        question for question in eligible if question.topic_id not in FEWSHOT_TOPIC_CODES
+    ][: max(limit, 0)]
     tag = tagger if tagger is not None else tag_problem
     samples: list[EvalSample] = []
 
@@ -332,6 +340,7 @@ async def run_eval(
 
     return EvalOutcome(
         report=summarize(samples, taxonomy_version=taxonomy_version),
+        fewshot_skipped=fewshot_skipped,
         **diagnose(samples),
     )
 
@@ -410,6 +419,13 @@ def main(
         json.dumps(outcome.report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     print(json.dumps(outcome.report, ensure_ascii=False))
+
+    if outcome.fewshot_skipped:
+        print(
+            f"info: skipped {outcome.fewshot_skipped} high-school gold questions whose "
+            "topic is used by few-shot examples (topic isolation)",
+            file=sys.stderr,
+        )
 
     if outcome.n == 0:
         print(

@@ -20,6 +20,8 @@ from sqlalchemy.exc import IntegrityError
 from app.models.curriculum import CurriculumTopic, ProblemTopicTag
 from app.services import curriculum_topic_linker as linker
 from app.services.curriculum_topic_linker import (
+    FEWSHOT_EXAMPLES,
+    FEWSHOT_TOPIC_CODES,
     TopicTag,
     TopicTagResult,
     merge_topic_tags,
@@ -346,6 +348,29 @@ async def test_tag_problem_with_fake_recall_and_chat(fake_recall):
     assert cached.problem_hash == problem_hash("设 X 的分布列...求 E(X)")
     assert cached.taxonomy_version == "test-v1"
     assert cached.topics[0]["code"] == "cnm_h252"
+
+
+def test_prompt_includes_fixed_fewshot_examples():
+    """F7：每次 prompt 固定包含 3–5 条 few-shot 示例（spec §6.4），并给出隔离码集。"""
+    from app.services.curriculum_topic_linker import _build_messages
+
+    messages = _build_messages(
+        "求 E(X)", [TopicTag("cnm_h252", "离散型随机变量的均值", 0.0, "")], {}
+    )
+    system = str(messages[0]["content"])
+    joined = "\n".join(str(m.get("content") or "") for m in messages)
+
+    assert 3 <= len(FEWSHOT_EXAMPLES) <= 5
+    assert 3 <= len(FEWSHOT_TOPIC_CODES) <= 5
+    assert FEWSHOT_TOPIC_CODES == {
+        example["output"]["topics"][0]["code"] for example in FEWSHOT_EXAMPLES
+    }
+    for example in FEWSHOT_EXAMPLES:
+        assert example["problem"] in system
+        assert example["output"]["topics"][0]["code"] in system
+    assert '"topics"' in joined and '"queries"' in joined
+    # 示例不得削弱候选约束。
+    assert "候选" in system
 
 
 @pytest.mark.asyncio

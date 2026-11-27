@@ -257,6 +257,61 @@ def _write_inputs(tmp_path):
     return topics_path, questions_path
 
 
+def test_run_eval_skips_fewshot_topic_questions(tmp_path):
+    """F7：few-shot 使用的 topic 与评测 gold 按 topic 隔离。"""
+    from app.services.curriculum_topic_linker import FEWSHOT_TOPIC_CODES
+
+    few = sorted(FEWSHOT_TOPIC_CODES)[0]
+    topics_path = tmp_path / "topics.json"
+    topics_path.write_text(
+        json.dumps([{"id": few, "grade": 14}, {"id": "cnm_h1", "grade": 10}]),
+        encoding="utf-8",
+    )
+    questions_path = tmp_path / "questions.json"
+    questions_path.write_text(
+        json.dumps(
+            [
+                {"prompt": "few-shot 同 topic 的题", "topicId": few},
+                {"prompt": "正常题", "topicId": "cnm_h1"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    valid_codes = high_school_codes(json.loads(topics_path.read_text(encoding="utf-8")))
+    questions = load_questions(questions_path)
+    session = _FakeSession()
+    calls: list[str] = []
+
+    async def fake_tagger(db, chat_fn, text, *, taxonomy_version, limit):
+        calls.append(text)
+        return TopicTagResult(
+            topics=[TopicTag("cnm_h1", "H1", 0.9, "")], taxonomy_version=taxonomy_version
+        )
+
+    def chat_fn_factory(index: int):
+        async def chat_fn(messages, *, temperature, max_tokens, thinking, scene):
+            return "{}"
+
+        return chat_fn
+
+    outcome = asyncio.run(
+        run_eval(
+            questions,
+            valid_codes=valid_codes,
+            taxonomy_version="v-test",
+            limit=10,
+            chat_fn_factory=chat_fn_factory,
+            session_factory=lambda: session,
+            tagger=fake_tagger,
+        )
+    )
+
+    assert calls == ["正常题"]
+    assert outcome.fewshot_skipped == 1
+    assert outcome.report["n"] == 1
+
+
 def test_run_eval_filters_high_school_limits_and_rolls_back(tmp_path):
     topics_path, questions_path = _write_inputs(tmp_path)
     valid_codes = high_school_codes(json.loads(topics_path.read_text(encoding="utf-8")))
