@@ -51,18 +51,24 @@ def is_curriculum_topic(code: Any) -> bool:
 
 
 async def topic_name_map(db: AsyncSession, codes: list[str | None]) -> dict[str, str]:
-    """课标 topic code → 名称（与 ``kp_graph.kp_name_map`` 同职责）。"""
+    """课标 topic code → 名称（与 ``kp_graph.kp_name_map`` 同职责）。
+
+    读包在独立 SAVEPOINT 中：PostgreSQL 的语句错误会中止整条请求事务，仅在
+    Python 层 catch 无法恢复；savepoint 回滚后调用方仍可继续检索/提交，只是
+    名称缺失（诚实降级）。
+    """
     valid = [str(code) for code in codes if code]
     if not valid:
         return {}
     try:
-        rows = (
-            await db.execute(
-                select(CurriculumTopic.code, CurriculumTopic.name).where(
-                    CurriculumTopic.code.in_(valid)
+        async with db.begin_nested():
+            rows = (
+                await db.execute(
+                    select(CurriculumTopic.code, CurriculumTopic.name).where(
+                        CurriculumTopic.code.in_(valid)
+                    )
                 )
-            )
-        ).all()
+            ).all()
     except Exception as e:  # noqa: BLE001
         logger.info("backtrack.topic_name_map_failed", error=str(e)[:120])
         return {}
@@ -147,30 +153,100 @@ def _citation_from_chunk(chunk: Any, kp_code: str | None) -> dict:
     }
 
 
+def _topic_tokens(topic_name: str) -> list[str]:
+    """topic 名称里真正区分主题的词（用于切片相关性打分）。
+
+    `chunk_topic_links` 是 section 级链接：一个 topic 的 approved 切片可能来自
+    同一节的兄弟小节。这里从名称里取“的/与/和/、”之后的具体词（如
+    `函数的奇偶性` → `奇偶性`、`二项分布的均值与方差` → `均值`/`方差`），
+    长名称也保留自身作为强匹配词。
+    """
+    name = str(topic_name or "").strip()
+    if not name:
+        return []
+    # 第一个片段是限定语（如 `函数`），对本主题区分度低，不作为主题词。
+    parts = [part.strip() for part in re.split(r"的|与|和|、", name)]
+    tokens: list[str] = []
+    for part in parts[1:]:
+        if len(part) >= 2 and part != name and part not in tokens:
+            tokens.append(part)
+    if len(name) >= 2:
+        tokens.insert(0, name)
+    return tokens
+
+
+def _chunk_topic_score(chunk: Any, topic_name: str, tokens: list[str]) -> float:
+    """切片与 topic 的主题相关度：section/正文命中主题词 + 字面 bigram 覆盖。"""
+    meta = getattr(chunk, "meta_", None) or getattr(chunk, "meta", None) or {}
+    if not isinstance(meta, dict):
+        meta = {}
+    section = str(meta.get("section") or meta.get("subsection") or "")
+    content = str(getattr(chunk, "content", "") or "")
+    name = str(topic_name or "").strip()
+    score = 0.0
+    if name:
+        if name in section:
+            score += 2.0
+        elif name in content[:800]:
+            score += 1.5
+    for token in tokens:
+        if not token or token == name:
+            continue
+        if token in section:
+            score += 1.0
+        elif token in content[:800]:
+            score += 0.5
+    if name:
+        score += _semantic_score(f"{section} {content[:600]}", name)
+    return score
+
+
 async def _citations_for_topic(
     *, db: AsyncSession, topic_code: str, limit: int = 2
 ) -> list[dict]:
     """课标 topic 的教材引用：只认 approved ``chunk_topic_links`` + 教材文档。
 
     外部概念层没有 ``knowledge_points`` 行，不回落到旧 kp 引用路径。
+    section 级链接可能把兄弟小节的切片也链到同一 topic：先按 topic 名称/section
+    的主题词打分，只取最相关的 ``limit`` 条；所有切片都不命中主题词时才退回
+    ``chunk_index`` 顺序（确定性兜底，绝不返回随机顺序）。
     """
     try:
-        rows = (
-            await db.execute(
-                select(Chunk, KnowledgeDoc.title)
-                .join(ChunkTopicLink, ChunkTopicLink.chunk_id == Chunk.id)
-                .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
-                .where(
-                    ChunkTopicLink.topic_code == topic_code,
-                    ChunkTopicLink.status == "approved",
-                    Chunk.deleted_at.is_(None),
-                    KnowledgeDoc.deleted_at.is_(None),
-                    KnowledgeDoc.source_type == "textbook",
+        names = await topic_name_map(db, [topic_code])
+        topic_name = names.get(topic_code, "")
+        tokens = _topic_tokens(topic_name)
+        # 与 topic_name_map 一样放进独立 SAVEPOINT：语句错误不能中止请求事务。
+        async with db.begin_nested():
+            rows = (
+                await db.execute(
+                    select(Chunk, KnowledgeDoc.title)
+                    .join(ChunkTopicLink, ChunkTopicLink.chunk_id == Chunk.id)
+                    .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
+                    .where(
+                        ChunkTopicLink.topic_code == topic_code,
+                        ChunkTopicLink.status == "approved",
+                        Chunk.deleted_at.is_(None),
+                        KnowledgeDoc.deleted_at.is_(None),
+                        KnowledgeDoc.source_type == "textbook",
+                    )
+                    .order_by(Chunk.chunk_index)
+                    .limit(max(limit * 5, 10))
                 )
-                .order_by(Chunk.chunk_index)
-                .limit(limit)
+            ).all()
+        scored = [
+            (
+                _chunk_topic_score(chunk, topic_name, tokens),
+                int(getattr(chunk, "chunk_index", 0) or 0),
+                str(getattr(chunk, "id", "") or ""),
+                chunk,
+                title,
             )
-        ).all()
+            for chunk, title in rows
+        ]
+        if scored and max(item[0] for item in scored) > 0:
+            scored.sort(key=lambda item: (-item[0], item[1], item[2]))
+        else:
+            scored.sort(key=lambda item: (item[1], item[2]))
         return [
             {
                 "doc_title": str(title or "教材"),
@@ -178,7 +254,7 @@ async def _citations_for_topic(
                 "quote": _clean_quote(chunk.content),
                 "kp_codes": [topic_code],
             }
-            for chunk, title in rows
+            for _score, _index, _cid, chunk, title in scored[:limit]
         ]
     except Exception as e:  # noqa: BLE001
         logger.info("backtrack.topic_chunk_failed", topic_code=topic_code, error=str(e)[:120])

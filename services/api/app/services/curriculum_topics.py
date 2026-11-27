@@ -24,6 +24,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import structlog
 from sqlalchemy import select
 
 from app.models.chunk import Chunk
@@ -35,6 +36,8 @@ from app.models.curriculum import (
 )
 from app.models.knowledge_point import KnowledgePoint
 from app.services.kp_graph import _bounded_prereq_dfs
+
+logger = structlog.get_logger(__name__)
 
 EmbedFn = Callable[[list[str]], "list[list[float]] | Awaitable[list[list[float]]]"]
 
@@ -530,18 +533,53 @@ async def curriculum_prereq_paths(
     - 有界 DFS（每跳最多 ``branch`` 条、总路径 ``max_paths`` 条），带环保护；
     - 返回项：depth/kp_code/kp_name/confidence/evidence/via/has_material。
     """
-    edge_rows = (
-        await db.execute(
-            select(
-                CurriculumPrerequisite.topic_code,
-                CurriculumPrerequisite.prereq_code,
-                CurriculumPrerequisite.strength,
-                CurriculumPrerequisite.reason,
-            ).where(CurriculumPrerequisite.status == "approved")
+    try:
+        # 回溯链路上的 topic-layer 读取：放进独立 SAVEPOINT。PostgreSQL 的语句
+        # 错误会中止整条请求事务，Python 层 catch 救不回事务；savepoint 回滚后
+        # 调用方仍可继续（回溯诚实降级为“无可参考材料”，不毒化整轮对话）。
+        async with db.begin_nested():
+            edge_rows = (
+                await db.execute(
+                    select(
+                        CurriculumPrerequisite.topic_code,
+                        CurriculumPrerequisite.prereq_code,
+                        CurriculumPrerequisite.strength,
+                        CurriculumPrerequisite.reason,
+                    ).where(CurriculumPrerequisite.status == "approved")
+                )
+            ).all()
+            name_rows = (
+                await db.execute(
+                    select(CurriculumTopic.code, CurriculumTopic.name).where(
+                        CurriculumTopic.code.in_(
+                            {
+                                str(code)
+                                for code, *_rest in edge_rows
+                            }
+                            | {
+                                str(pre)
+                                for _code, pre, *_rest in edge_rows
+                            }
+                        )
+                    )
+                )
+            ).all()
+            material_rows = (
+                await db.execute(
+                    select(ChunkTopicLink.topic_code).where(
+                        ChunkTopicLink.status == "approved"
+                    )
+                )
+            ).all()
+    except Exception as exc:  # noqa: BLE001 - 读失败只让回溯降级
+        logger.warning(
+            "curriculum.prereq_paths_read_failed",
+            topic_code=topic_code,
+            error=str(exc)[:160],
         )
-    ).all()
+        return []
+
     adj: dict[str, list[dict]] = {}
-    all_codes: set[str] = set()
     for code, pre, strength, reason in edge_rows:
         adj.setdefault(code, []).append(
             {
@@ -550,24 +588,10 @@ async def curriculum_prereq_paths(
                 "evidence": reason or "课标先修",
             }
         )
-        all_codes.add(code)
-        all_codes.add(pre)
     if not adj:
         return []
 
-    name_rows = (
-        await db.execute(
-            select(CurriculumTopic.code, CurriculumTopic.name).where(
-                CurriculumTopic.code.in_(list(all_codes))
-            )
-        )
-    ).all()
     names = {str(code): str(name) for code, name in name_rows}
-    material_rows = (
-        await db.execute(
-            select(ChunkTopicLink.topic_code).where(ChunkTopicLink.status == "approved")
-        )
-    ).all()
     material_codes = {str(row[0]) for row in material_rows}
 
     return _bounded_prereq_dfs(
