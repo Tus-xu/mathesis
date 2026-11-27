@@ -111,6 +111,51 @@ def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
     return topics or None
 
 
+def _plan_confident_topics(st: dict, enabled: bool) -> list[dict] | None:
+    """只保留高置信（≥0.6）plan topics；低置信 tag 仍留在缓存，但绝不进入
+    检索收窄或回溯强候选（F4）。没有高置信 topic → None（而不是 ``[]``）。"""
+    from .knowledge import TOPIC_CONFIDENCE_THRESHOLD
+
+    topics = _plan_topics(st, enabled)
+    if not topics:
+        return None
+    strong = [
+        topic
+        for topic in topics
+        if _topic_confidence(topic) >= TOPIC_CONFIDENCE_THRESHOLD
+    ]
+    return strong or None
+
+
+def _topic_confidence(topic: dict) -> float:
+    try:
+        value = float(topic.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if value != value or value < 0:  # NaN / 负值
+        return 0.0
+    return value
+
+
+def _plan_topic_queries(st: dict, enabled: bool, limit: int = 2) -> list[str] | None:
+    """后台标注持久化的教材式查询（``g4_problem.topic_queries``），最多 2 条。
+
+    flag 关 → 恒 None；只接受非空字符串；无有效条目 → None。
+    """
+    if not enabled:
+        return None
+    problem = (st or {}).get("problem") or {}
+    raw = problem.get("topic_queries") if isinstance(problem, dict) else None
+    if not isinstance(raw, list):
+        return None
+    queries = [
+        str(query).strip()
+        for query in raw
+        if isinstance(query, str) and str(query).strip()
+    ][:limit]
+    return queries or None
+
+
 def _json_field(value: Any) -> Any:
     """JSONB 列在部分驱动/测试替身里以字符串返回；统一还原。"""
     if isinstance(value, str):
@@ -121,34 +166,20 @@ def _json_field(value: Any) -> Any:
     return value
 
 
-async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -> None:
-    """把后台标注的同 revision topics 补入本轮 `g4_problem` payload。
+async def _read_same_revision_annotations(
+    db: Any, session_id: Any, revision: Any
+) -> tuple[list, list] | None:
+    """读取 DB 中同 revision 的 topics/topic_queries；不同 revision / 读失败 → None。
 
-    `g4_problem` 是按顶层键整体写入的：请求侧内存里的题面来自本轮开始时的 plan，
-    可能早于后台 Task 8 的标注写回。若同 revision 且本轮没有 topics，就在
-    `_write_plan_merge` 前把 DB 中已有的 topics/topic_queries 并入 payload，
-    避免整体覆盖擦掉后台 tags。换题（revision 变化）绝不复用旧标注；读取失败
-    只记日志，persist 照常进行。
+    读放进 SAVEPOINT：PostgreSQL 中任何语句错误都会中止整条事务，Python catch
+    只能吞掉异常、救不回事务——后面的整体写入/commit 会失败或静默回滚整轮写入。
+    savepoint 回滚后请求事务仍可继续提交。
+    FOR UPDATE 锁住该行直到本轮 commit：否则读与随后的整体写入之间仍有一个窗口，
+    后台标注 phase 2 可在其中提交，请求侧再写回 pre-tag 的题面就会把 tags 擦掉。
     """
-    problem = payload.get("g4_problem")
-    if not isinstance(problem, dict):
-        return
-    payload_revision = problem.get("revision")
-    if payload_revision in (None, ""):
-        return
-    existing = problem.get("topics")
-    if isinstance(existing, list) and existing:
-        return
     try:
         from sqlalchemy import text
 
-        # 读放进 SAVEPOINT：PostgreSQL 中任何语句错误都会中止整条事务，Python
-        # catch 只能吞掉异常、救不回事务——后面的 `_write_plan_merge`/commit 会
-        # 失败或静默回滚整轮写入。savepoint 回滚后请求事务仍可继续提交。
-        # FOR UPDATE 锁住该行直到本轮 commit：否则读与随后的整体 UPDATE 之间仍有
-        # 一个窗口，后台标注 phase 2 可在其中提交，请求侧再写回 pre-tag 的题面
-        # 就会把 tags 擦掉（残留的同一类竞态）。锁住后 phase 2 会等待并在最新行上
-        # 只合并标注键。
         async with db.begin_nested():
             row = await db.execute(
                 text(
@@ -162,22 +193,54 @@ async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -
             rec = row.first() if row is not None else None
     except Exception as exc:  # noqa: BLE001 - 读失败不得让 persist 失败
         logger.warning("guided_v4.topic_preserve_read_failed", error=str(exc)[:160])
-        return
+        return None
     if rec is None:
-        return
+        return None
     db_revision = getattr(rec, "rev", None)
     if db_revision in (None, ""):
-        return
-    if str(db_revision) != str(payload_revision):
-        return
+        return None
+    if str(db_revision) != str(revision):
+        return None
     topics = _json_field(getattr(rec, "topics", None))
     if not isinstance(topics, list) or not topics:
-        return
+        return None
     queries = _json_field(getattr(rec, "queries", None))
-    preserved = dict(problem)
-    preserved["topics"] = topics
-    preserved["topic_queries"] = queries if isinstance(queries, list) else []
-    payload["g4_problem"] = preserved
+    return topics, queries if isinstance(queries, list) else []
+
+
+async def preserve_topic_annotations(
+    db: Any, session_id: Any, problem: Any
+) -> Any:
+    """同 revision 且本轮没有 topics 时，把 DB 的后台标注补进问题 dict。
+
+    返回原 dict（无可保留内容/读取失败）或一份补了 ``topics``/``topic_queries``
+    的新 dict。换题（revision 变化）绝不复用旧标注。供 ``_persist``（payload
+    写入）与 ``_commit_plan_safely``（整列提交）共用，避免两处各写一套竞态保护。
+    """
+    if not isinstance(problem, dict):
+        return problem
+    revision = problem.get("revision")
+    if revision in (None, ""):
+        return problem
+    existing = problem.get("topics")
+    if isinstance(existing, list) and existing:
+        return problem
+    preserved = await _read_same_revision_annotations(db, session_id, revision)
+    if preserved is None:
+        return problem
+    topics, queries = preserved
+    merged = dict(problem)
+    merged["topics"] = topics
+    merged["topic_queries"] = queries
+    return merged
+
+
+async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -> None:
+    """把后台标注的同 revision topics 补入本轮 `g4_problem` payload。"""
+    problem = payload.get("g4_problem")
+    if not isinstance(problem, dict):
+        return
+    payload["g4_problem"] = await preserve_topic_annotations(db, session_id, problem)
 
 
 async def _persist(
@@ -580,7 +643,7 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
     try:
         from app.config import settings as _settings
 
-        topics = _plan_topics(st, _settings.curriculum_topic_linking) or []
+        topics = _plan_confident_topics(st, _settings.curriculum_topic_linking) or []
         topic_codes = [
             str(topic["code"])
             for topic in topics
@@ -829,7 +892,8 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", student_text, kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
-            topics=_plan_topics(st, _settings.curriculum_topic_linking),
+            topics=_plan_confident_topics(st, _settings.curriculum_topic_linking),
+            topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,
@@ -1239,7 +1303,8 @@ async def _handle_question(
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", message,
-            topics=_plan_topics(st, _settings.curriculum_topic_linking),
+            topics=_plan_confident_topics(st, _settings.curriculum_topic_linking),
+            topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,

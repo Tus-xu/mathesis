@@ -78,6 +78,50 @@ def _tagger_returning(result: TopicTagResult):
 
 
 @pytest.mark.asyncio
+async def test_injected_topic_queries_are_consumed(monkeypatch):
+    """F3：后台标注持久化的 topic_queries 必须在运行时参与检索，而不是被丢弃。"""
+    fake = FakeRag([{"chunk_id": "c1", "quote": "离散型随机变量的均值"}])
+
+    ctx = await retrieve(
+        None,
+        fake,
+        "5个球 有放回 E(X)",
+        "求期望",
+        "",
+        topics=[TOPIC],
+        topic_queries=["离散型随机变量 数学期望 教材", "有放回抽样 教材"],
+    )
+
+    queries = [call["query"] for call in fake.calls]
+    assert "离散型随机变量 数学期望 教材" in queries
+    assert "有放回抽样 教材" in queries
+    assert "离散型随机变量 数学期望 教材" in ctx.topic_queries
+    assert len(fake.calls) == 4  # base + 1 概念 query + 2 缓存 query
+    assert all(call["topic_codes"] == ["cnm_h252"] for call in fake.calls)
+
+
+@pytest.mark.asyncio
+async def test_injected_low_confidence_queries_still_do_not_filter():
+    fake = FakeRag([{"chunk_id": "c1", "quote": "均值"}])
+    weak = {**TOPIC, "confidence": 0.3}
+
+    ctx = await retrieve(
+        None,
+        fake,
+        "题",
+        "目标",
+        "",
+        topics=[weak],
+        topic_queries=["数学期望 教材"],
+    )
+
+    queries = [call["query"] for call in fake.calls]
+    assert "数学期望 教材" in queries
+    assert all(call.get("topic_codes") is None for call in fake.calls)
+    assert ctx.topic_status == "low_confidence"
+
+
+@pytest.mark.asyncio
 async def test_cached_topics_add_queries_and_filter():
     fake = FakeRag([{"chunk_id": "c1", "quote": "离散型随机变量的均值"}])
 

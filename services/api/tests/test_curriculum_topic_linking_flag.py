@@ -446,6 +446,55 @@ def test_plan_topics_returns_none_without_valid_topics(problem):
     assert engine._plan_topics({"problem": problem}, enabled=True) is None
 
 
+def test_plan_confident_topics_drops_low_confidence():
+    """F4：<0.6 的 tag 只留在 plan 缓存，不能进入检索/回溯的 topic 参数。"""
+    st = _st_with_topics(
+        [
+            {"code": "cnm_weak", "name": "弱", "confidence": 0.2},
+            {"code": "cnm_strong", "name": "强", "confidence": 0.9},
+            {"code": "cnm_none", "name": "无置信度"},
+        ]
+    )
+
+    assert engine._plan_confident_topics(st, enabled=True) == [
+        {"code": "cnm_strong", "name": "强", "confidence": 0.9}
+    ]
+
+
+def test_plan_confident_topics_with_only_weak_returns_none():
+    st = _st_with_topics([{"code": "cnm_weak", "name": "弱", "confidence": 0.2}])
+    assert engine._plan_confident_topics(st, enabled=True) is None
+
+
+def test_plan_confident_topics_flag_off_returns_none():
+    st = _st_with_topics([{"code": "cnm_strong", "confidence": 0.9}])
+    assert engine._plan_confident_topics(st, enabled=False) is None
+
+
+def test_plan_topic_queries_reads_cached_queries_max_two():
+    st = {
+        "problem": {
+            "text": "题",
+            "topic_queries": ["第一条 教材", "", 3, "第二条 教材", "第三条 教材"],
+        }
+    }
+
+    assert engine._plan_topic_queries(st, enabled=True) == ["第一条 教材", "第二条 教材"]
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [{}, {"topic_queries": None}, {"topic_queries": []}, {"topic_queries": "不是列表"}],
+)
+def test_plan_topic_queries_returns_none_without_usable_queries(problem):
+    assert engine._plan_topic_queries({"problem": problem}, enabled=True) is None
+
+
+def test_plan_topic_queries_flag_off_returns_none():
+    st = {"problem": {"text": "题", "topic_queries": ["数学期望 教材"]}}
+    assert engine._plan_topic_queries(st, enabled=False) is None
+
+
 # --------------------------------------------------------------------------- #
 # (g) Task 12：后台标注与请求侧 plan persist 的竞态
 # --------------------------------------------------------------------------- #
@@ -495,6 +544,12 @@ class _PersistDB:
 
     def begin_nested(self):
         return _NoopSavepoint()
+
+    @property
+    def no_autoflush(self):
+        import contextlib
+
+        return contextlib.nullcontext()
 
     async def execute(self, statement, params=None):
         sql = str(statement)
@@ -794,3 +849,90 @@ async def test_persist_keeps_request_authored_topics():
     problem = executor.payloads[0]["g4_problem"]
     assert problem["topics"] == [{"code": "new", "name": "新"}]
     assert "topic_queries" not in problem
+
+
+# --------------------------------------------------------------------------- #
+# (h) F5：`_commit_plan_safely` 的整列提交同样不得擦掉后台标注
+# --------------------------------------------------------------------------- #
+
+
+class _CommitSession:
+    def __init__(self, plan: dict) -> None:
+        import uuid
+
+        self.id = uuid.UUID(SESSION_ID)
+        self.plan = plan
+
+
+class _CommitCtx:
+    def __init__(self, db) -> None:
+        self.db = db
+        self.rag = None
+
+
+async def _run_commit_safely(db, plan: dict, monkeypatch) -> _CommitSession:
+    # 假 session 没有 SQLAlchemy instrumentation；本测试只关心标注保留。
+    monkeypatch.setattr(
+        SocraticSolverExecutor, "_touch_plan", staticmethod(lambda session: None)
+    )
+    session = _CommitSession(plan)
+    executor = SocraticSolverExecutor()
+    await executor._commit_plan_safely(session, _CommitCtx(db))
+    return session
+
+
+@pytest.mark.asyncio
+async def test_commit_plan_safely_preserves_same_revision_tags(monkeypatch):
+    db = _PersistDB(
+        rev="1",
+        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9}],
+        queries=["均值 教材"],
+    )
+    plan = {
+        "engine": "guided_v4",
+        "g4_problem": {"revision": 1, "text": "题面", "sub_questions": []},
+        "g4_dialogue": {"state": "guiding"},
+    }
+
+    session = await _run_commit_safely(db, plan, monkeypatch)
+
+    problem = session.plan["g4_problem"]
+    assert problem["text"] == "题面"
+    assert problem["topics"][0]["code"] == "cnm_h252"
+    assert problem["topic_queries"] == ["均值 教材"]
+    assert db.selects == 1
+    assert "for update" in db.select_sql.lower()
+    assert db.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_commit_plan_safely_does_not_preserve_across_revision(monkeypatch):
+    db = _PersistDB(
+        rev="1",
+        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9}],
+        queries=["均值 教材"],
+    )
+    plan = {
+        "engine": "guided_v4",
+        "g4_problem": {"revision": 2, "text": "换了一道题", "sub_questions": []},
+    }
+
+    session = await _run_commit_safely(db, plan, monkeypatch)
+
+    assert "topics" not in session.plan["g4_problem"]
+    assert "topic_queries" not in session.plan["g4_problem"]
+    assert db.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_commit_plan_safely_read_failure_keeps_in_memory_plan(monkeypatch):
+    db = _PersistDB(read_error=True)
+    plan = {
+        "engine": "guided_v4",
+        "g4_problem": {"revision": 1, "text": "题面", "sub_questions": []},
+    }
+
+    session = await _run_commit_safely(db, plan, monkeypatch)
+
+    assert session.plan["g4_problem"] == plan["g4_problem"]
+    assert db.commits == 1

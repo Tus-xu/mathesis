@@ -272,12 +272,14 @@ async def _resolve_topics(
     topics: list[Any] | None,
     chat_fn: Any,
     trace_id: str,
+    topic_queries: list[str] | None = None,
 ) -> tuple[list[dict], list[str], str]:
     """确定本次检索使用的 topic 列表与状态。
 
     注入列表（缓存/后台标注结果）直接采用；Task 4 缓存只存 topics/queries、
     不存 status，因此按最高置信度推断：``max(confidence) >= 0.6`` → ``ok``，
     否则 ``low_confidence``（缺失 confidence 视为低置信），空列表 → ``empty``。
+    注入的 ``topic_queries``（后台标注持久化的教材式查询）同样参与扩展，最多 2 条。
     否则在 ``db`` 与 ``chat_fn`` 都存在时带 2s 预算调用 tagger；tagger 超时/异常
     只降级为 ``missing``，绝不阻塞引导，也不编造 topic。
 
@@ -292,7 +294,12 @@ async def _resolve_topics(
             return [], [], "empty"
         best_confidence = max(_as_float(item.get("confidence")) for item in items)
         status = "ok" if best_confidence >= TOPIC_CONFIDENCE_THRESHOLD else "low_confidence"
-        return items, [], status
+        queries = [
+            str(query).strip()
+            for query in (topic_queries or [])
+            if str(query or "").strip()
+        ][:2]
+        return items, queries, status
 
     if db is None:
         return [], [], "missing"
@@ -373,6 +380,7 @@ async def retrieve(
     kp_codes: list[str] | None = None,
     *,
     topics: list[Any] | None = None,
+    topic_queries: list[str] | None = None,
     chat_fn: Any = None,
 ) -> KnowledgeContext:
     """构造一次知识动作的 ``KnowledgeContext``。
@@ -394,7 +402,7 @@ async def retrieve(
     trace_id = uuid.uuid4().hex
 
     resolved_topics, tagger_queries, topic_status = await _resolve_topics(
-        db, problem_text, topics, chat_fn, trace_id
+        db, problem_text, topics, chat_fn, trace_id, topic_queries
     )
     queries = _build_queries(query, resolved_topics, tagger_queries)
     topic_codes = _topic_filter_codes(resolved_topics)

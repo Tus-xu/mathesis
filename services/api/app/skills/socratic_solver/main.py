@@ -8879,6 +8879,22 @@ class SocraticSolverExecutor(SkillExecutor):
                 with contextlib.suppress(Exception):
                     await ctx.db.refresh(session)
         else:
+            # 整列提交同样可能早于后台标注写回：先补同 revision 的 DB 标注，
+            # 否则本轮把请求开始时的 plan 整列写回会擦掉后台 tags（F5）。
+            # no_autoflush：读之前不能把尚未提交的内存 plan flush 出去。
+            from app.skills.socratic_solver.guided_v4.engine import (
+                preserve_topic_annotations,
+            )
+
+            plan = session.plan or {}
+            problem = plan.get("g4_problem")
+            if isinstance(problem, dict):
+                with ctx.db.no_autoflush:
+                    preserved = await preserve_topic_annotations(
+                        ctx.db, session.id, problem
+                    )
+                if preserved is not problem:
+                    session.plan = {**plan, "g4_problem": preserved}
             self._touch_plan(session)
             await ctx.db.commit()
 
