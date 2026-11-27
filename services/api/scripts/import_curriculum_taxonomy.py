@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import inspect
 import json
 import logging
+import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -45,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "cn-math-taxonomy"
 LICENSE = "CC-BY-NC-4.0"
+ATTRIBUTION_URL = "https://github.com/xiaoyang111222/cn-math-taxonomy"
 MATH_PREFIX = "cnm_"
 EMBED_BATCH = 32
 
@@ -58,6 +61,7 @@ class ImportReport:
     skipped: int
     version: str
     license: str
+    manifest: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -70,6 +74,60 @@ def _load_array(path: str | Path, label: str) -> list[dict]:
     if not isinstance(data, list):
         raise ValueError(f"{label} must be a JSON array: {path}")
     return data
+
+
+def _file_digest(path: str | Path) -> dict[str, Any]:
+    """文件 SHA-256 + 字节数（manifest provenance；不写绝对路径）。"""
+    data = Path(path).read_bytes()
+    return {
+        "path": Path(path).name,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+    }
+
+
+def _question_count(path: str | Path) -> int:
+    """题库文件条目数：JSON 数组或 questions/items/data 包装对象。"""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(data, list):
+        return len(data)
+    if isinstance(data, dict):
+        for key in ("questions", "items", "data"):
+            if isinstance(data.get(key), list):
+                return len(data[key])
+    raise ValueError(f"questions file has no question list: {path}")
+
+
+def build_manifest(
+    *,
+    topics_path: str | Path,
+    deps_path: str | Path,
+    version: str,
+    topic_count: int,
+    edge_count: int,
+    source_commit: str | None = None,
+    questions_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """导入 manifest（spec §6.3.1）：commit、文件哈希、计数、来源与许可。
+
+    不含导入时间等易变字段，便于 diff/审计。题库为可选输入：只记录条数，
+    不把题库原文写进仓库。
+    """
+    counts: dict[str, int] = {"topics": int(topic_count), "edges": int(edge_count)}
+    if questions_path is not None:
+        counts["questions"] = _question_count(questions_path)
+    return {
+        "source": SOURCE,
+        "license": LICENSE,
+        "attribution": ATTRIBUTION_URL,
+        "version": version,
+        "source_commit": str(source_commit) if source_commit else None,
+        "files": {
+            "topics": _file_digest(topics_path),
+            "dependencies": _file_digest(deps_path),
+        },
+        "counts": counts,
+    }
 
 
 def _select_math_topics(raw_topics: Iterable[Any]) -> tuple[list[dict], int]:
@@ -190,7 +248,36 @@ def _optional_text(value: Any) -> str | None:
     return text or None
 
 
-def _aliases(raw: dict) -> list[str]:
+# 高中数学常用同义词（spec §5.1：上游没有 aliases，人工补充常用同义词）。
+# key = 名称里出现的表面词；value = 一并加入该 topic 检索别名的同义表达。
+# 没有安全同义表达的条目保留空元组：只作为词表覆盖记录，不向 aliases 注入噪声。
+_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "均值": ("数学期望", "期望"),
+    "数学期望": ("均值", "期望"),
+    "期望": ("数学期望", "均值"),
+    "分布列": ("概率分布列",),
+    "概率分布列": ("分布列",),
+    "二项分布": ("伯努利分布",),
+    "超几何分布": (),
+    "方差": (),
+    "椭圆": (),
+    "离心率": (),
+    "导数": ("导函数",),
+    "导函数": ("导数",),
+    "单调性": (),
+    "奇偶性": (),
+    "向量": ("矢量",),
+    "数列": (),
+    "概率": (),
+    "统计": (),
+}
+
+_ALIAS_SPLIT_RE = re.compile(r"的|与|和|、")
+_CHAPTER_TITLE_RE = re.compile(r"(\d+(?:\.\d+)*)[\s、.．:：\-]+([^\d\s].*)$")
+
+
+def _raw_aliases(raw: dict) -> list[str]:
+    """上游 / 人工写入的 aliases 字段（上游当前为空）。"""
     value = raw.get("aliases") or []
     if isinstance(value, str):
         value = [value]
@@ -199,15 +286,72 @@ def _aliases(raw: dict) -> list[str]:
     return [str(alias).strip() for alias in value if str(alias).strip()]
 
 
+def _dedupe_aliases(aliases: Iterable[Any], name: str) -> list[str]:
+    """去掉空白、与正式名称相同、以及重复的别名（保持首次出现顺序）。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    full_name = str(name or "").strip()
+    for alias in aliases:
+        text = str(alias or "").strip()
+        if not text or text == full_name or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+    return out
+
+
+def _name_tails(name: str) -> list[str]:
+    """名称按 `的/与/和/、` 切开后，取 `的` 之后的有意义尾词。
+
+    `离散型随机变量的均值` → `均值`；`二项分布的均值与方差` → `均值`/`方差`。
+    第一个片段是限定语（离散型随机变量），不作为别名。
+    """
+    parts = [part.strip() for part in _ALIAS_SPLIT_RE.split(str(name or ""))]
+    return [part for part in parts[1:] if len(part) >= 2]
+
+
+def _chapter_section_title(chapter: Any) -> str | None:
+    """`选必一 … 3.1.1 椭圆及其标准方程` → `椭圆及其标准方程`。"""
+    text = str(chapter or "").strip()
+    if not text:
+        return None
+    match = _CHAPTER_TITLE_RE.search(text)
+    if not match:
+        return None
+    title = match.group(2).strip()
+    return title if len(title) >= 2 else None
+
+
+def _derive_aliases(raw: dict) -> list[str]:
+    """从 name / chapter / 人工同义词表派生检索别名（spec §5.1）。"""
+    name = str(raw.get("name") or "").strip()
+    aliases: list[str] = []
+    aliases.extend(_name_tails(name))
+    title = _chapter_section_title(raw.get("chapter"))
+    if title:
+        aliases.append(title)
+    for surface, extras in _SYNONYMS.items():
+        if surface and surface in name:
+            aliases.extend(extras)
+    return _dedupe_aliases(aliases, name)
+
+
+def _aliases(raw: dict) -> list[str]:
+    """完整别名 = 上游/人工 aliases ∪ 派生别名（去重、去名称本身）。"""
+    return _dedupe_aliases(
+        [*_raw_aliases(raw), *_derive_aliases(raw)], str(raw.get("name") or "")
+    )
+
+
 def _meta(raw: dict) -> dict:
     keys = ("external", "standards", "diagnostic_question", "root_reason")
     return {key: raw[key] for key in keys if key in raw}
 
 
-def _embedding_text(raw: dict) -> str:
+def _embedding_text(raw: dict, aliases: list[str] | None = None) -> str:
     parts = [
         raw.get("name"),
-        " ".join(_aliases(raw)),
+        " ".join(_aliases(raw) if aliases is None else aliases),
         raw.get("description"),
         raw.get("chapter"),
     ]
@@ -215,9 +359,15 @@ def _embedding_text(raw: dict) -> str:
 
 
 async def _embed_topic_texts(
-    math_topics: list[dict], embed_fn: EmbedFn | None
+    math_topics: list[dict],
+    embed_fn: EmbedFn | None,
+    aliases_by_code: dict[str, list[str]] | None = None,
 ) -> list[list[float] | None]:
-    """按 32 条/批生成 embedding；单批失败保留 NULL（检索走 trgm fallback）。"""
+    """按 32 条/批生成 embedding；单批失败保留 NULL（检索走 trgm fallback）。
+
+    embedding 文本与入库 aliases 使用同一份派生别名，避免“别名可检索但向量里
+    没有”的不一致。
+    """
     vectors: list[list[float] | None] = [None] * len(math_topics)
     if not math_topics:
         return vectors
@@ -227,9 +377,13 @@ async def _embed_topic_texts(
 
         embed_fn = EmbeddingProvider().embed
 
+    alias_map = aliases_by_code or {}
     for start in range(0, len(math_topics), EMBED_BATCH):
         batch = math_topics[start : start + EMBED_BATCH]
-        texts = [_embedding_text(topic) for topic in batch]
+        texts = [
+            _embedding_text(topic, alias_map.get(str(topic.get("id") or "")))
+            for topic in batch
+        ]
         try:
             result = embed_fn(texts)
             if inspect.isawaitable(result):
@@ -256,9 +410,17 @@ def _set_if_changed(topic: CurriculumTopic, field: str, value: Any) -> None:
         setattr(topic, field, value)
 
 
-def _apply_topic_fields(topic: CurriculumTopic, raw: dict, version: str) -> None:
-    """刷新上游可变字段。aliases 不覆盖（可能有人工补充的同义词）。"""
+def _apply_topic_fields(
+    topic: CurriculumTopic,
+    raw: dict,
+    version: str,
+    *,
+    aliases: list[str] | None = None,
+) -> None:
+    """刷新上游可变字段；aliases 由调用方给出“人工 ∪ 派生”的合并结果。"""
     code = raw["id"]
+    if aliases is not None:
+        _set_if_changed(topic, "aliases", aliases)
     _set_if_changed(topic, "name", _optional_text(raw.get("name")) or code)
     _set_if_changed(topic, "domain", _optional_text(raw.get("domain")))
     _set_if_changed(topic, "grade", _optional_text(raw.get("grade")))
@@ -323,6 +485,8 @@ async def import_taxonomy(
     version: str,
     embed_fn: EmbedFn | None = None,
     force: bool = False,
+    source_commit: str | None = None,
+    questions_path: str | None = None,
 ) -> ImportReport:
     """幂等导入 cn-math-taxonomy；调用方负责 commit。
 
@@ -339,6 +503,15 @@ async def import_taxonomy(
         known_ids=existing_topics,
         known_edges=existing_edges,
     )
+    manifest = build_manifest(
+        topics_path=topics_path,
+        deps_path=deps_path,
+        version=version,
+        topic_count=len(math_topics),
+        edge_count=len(edges),
+        source_commit=source_commit,
+        questions_path=questions_path,
+    )
 
     new_topics = [topic for topic in math_topics if topic["id"] not in existing_topics]
     stale_topics = [
@@ -347,8 +520,9 @@ async def import_taxonomy(
         if topic["id"] in existing_topics
         and (force or existing_topics[topic["id"]].embedding is None)
     ]
+    aliases_by_code = {topic["id"]: _aliases(topic) for topic in math_topics}
     embed_targets = new_topics + stale_topics
-    vectors = await _embed_topic_texts(embed_targets, embed_fn)
+    vectors = await _embed_topic_texts(embed_targets, embed_fn, aliases_by_code)
     vector_by_code = {
         topic["id"]: vector for topic, vector in zip(embed_targets, vectors)
     }
@@ -358,7 +532,14 @@ async def import_taxonomy(
         vector = vector_by_code.get(code)
         if code in existing_topics:
             existing_topic = existing_topics[code]
-            _apply_topic_fields(existing_topic, topic, version)
+            # 人工别名永远保留；派生别名只做并集，且不重复。
+            merged_aliases = _dedupe_aliases(
+                [*(existing_topic.aliases or []), *aliases_by_code[code]],
+                str(topic.get("name") or ""),
+            )
+            _apply_topic_fields(
+                existing_topic, topic, version, aliases=merged_aliases
+            )
             if vector is not None:
                 existing_topic.embedding = vector
         else:
@@ -378,6 +559,7 @@ async def import_taxonomy(
         skipped=skipped,
         version=version,
         license=LICENSE,
+        manifest=manifest,
     )
 
 
@@ -396,6 +578,8 @@ async def _run_import(
     version: str,
     embed_fn: EmbedFn | None,
     force: bool,
+    source_commit: str | None = None,
+    questions_path: str | None = None,
 ) -> ImportReport:
     from app.models.database import async_session_factory, init_db
 
@@ -408,21 +592,39 @@ async def _run_import(
             version=version,
             embed_fn=embed_fn,
             force=force,
+            source_commit=source_commit,
+            questions_path=questions_path,
         )
         await db.commit()
     return report
 
 
-def _dry_run(topics_path: str, deps_path: str, version: str) -> ImportReport:
+def _dry_run(
+    topics_path: str,
+    deps_path: str,
+    version: str,
+    source_commit: str | None = None,
+    questions_path: str | None = None,
+) -> ImportReport:
     raw_topics = _load_array(topics_path, "topics")
     raw_dependencies = _load_array(deps_path, "dependencies")
     math_topics, skipped, edges = _prepare(raw_topics, raw_dependencies)
+    manifest = build_manifest(
+        topics_path=topics_path,
+        deps_path=deps_path,
+        version=version,
+        topic_count=len(math_topics),
+        edge_count=len(edges),
+        source_commit=source_commit,
+        questions_path=questions_path,
+    )
     return ImportReport(
         topics=len(math_topics),
         edges=len(edges),
         skipped=skipped,
         version=version,
         license=LICENSE,
+        manifest=manifest,
     )
 
 
@@ -446,11 +648,29 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="re-embed existing topics even when their embedding is present",
     )
+    parser.add_argument(
+        "--manifest",
+        help="write import manifest JSON (source hashes/counts/license) to this path",
+    )
+    parser.add_argument(
+        "--source-commit",
+        help="pinned upstream commit SHA recorded in the manifest",
+    )
+    parser.add_argument(
+        "--questions",
+        help="optional questions.json path; only its count is recorded in the manifest",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.dry_run:
-            report = _dry_run(args.topics, args.dependencies, args.version)
+            report = _dry_run(
+                args.topics,
+                args.dependencies,
+                args.version,
+                source_commit=args.source_commit,
+                questions_path=args.questions,
+            )
         else:
             embed_fn = _no_embed if args.no_embed else None
             report = asyncio.run(
@@ -460,7 +680,16 @@ def main(argv: list[str] | None = None) -> int:
                     args.version,
                     embed_fn,
                     args.force,
+                    source_commit=args.source_commit,
+                    questions_path=args.questions,
                 )
+            )
+        if args.manifest:
+            manifest_path = Path(args.manifest)
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(
+                json.dumps(report.manifest or {}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
             )
     except (OSError, ValueError) as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))

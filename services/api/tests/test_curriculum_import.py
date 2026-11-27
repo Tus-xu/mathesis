@@ -251,7 +251,13 @@ async def test_reimport_updates_stale_topic_and_repairs_embedding(tmp_path):
     assert stale.license == "CC-BY-NC-4.0"
     assert stale.meta_["external"] is False
     assert "standards" in stale.meta_
-    assert stale.aliases == ["人工别名"]  # aliases 可能人工补充，不能被覆盖
+    # 人工别名保留，派生别名（名称尾部 / 常用同义词）并入，不覆盖人工维护。
+    assert "人工别名" in stale.aliases
+    assert "均值" in stale.aliases
+    assert "数学期望" in stale.aliases
+    assert "期望" in stale.aliases
+    assert len(stale.aliases) == len(set(stale.aliases))
+    assert all(alias.strip() for alias in stale.aliases)
     assert stale.embedding is not None and len(stale.embedding) == 1024
     assert len(embed.calls) == 1 and len(embed.calls[0]) == 1  # 只补缺失的 embedding
 
@@ -351,6 +357,212 @@ async def test_rejects_cycle_formed_with_existing_edges(tmp_path):
             version="test-v1",
             embed_fn=FakeEmbedder(),
         )
+
+
+async def test_derives_tail_alias_and_curated_synonym_aliases(tmp_path):
+    from scripts.import_curriculum_taxonomy import import_taxonomy
+
+    topics = [
+        {
+            "id": "cnm_h252",
+            "name": "离散型随机变量的均值",
+            "chapter": "选必三 第七章 随机变量及其分布 7.3",
+        }
+    ]
+    topics_path, deps_path = _write_arrays(tmp_path, topics, [])
+    db = FakeDB()
+
+    await import_taxonomy(
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=FakeEmbedder(),
+    )
+
+    topic = next(o for o in db.added if getattr(o, "code", "") == "cnm_h252")
+    assert topic.aliases[:3] == ["均值", "数学期望", "期望"]
+    assert "离散型随机变量的均值" not in topic.aliases
+    assert len(topic.aliases) == len(set(topic.aliases))
+    assert all(alias.strip() for alias in topic.aliases)
+
+
+async def test_derives_chapter_section_title_alias(tmp_path):
+    from scripts.import_curriculum_taxonomy import import_taxonomy
+
+    topics = [
+        {
+            "id": "cnm_h183",
+            "name": "椭圆的标准方程",
+            "chapter": "选必一 第三章 圆锥曲线的方程 3.1.1 椭圆及其标准方程",
+        }
+    ]
+    topics_path, deps_path = _write_arrays(tmp_path, topics, [])
+    db = FakeDB()
+
+    await import_taxonomy(
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=FakeEmbedder(),
+    )
+
+    topic = next(o for o in db.added if getattr(o, "code", "") == "cnm_h183")
+    assert "椭圆及其标准方程" in topic.aliases
+    assert "标准方程" in topic.aliases  # 名称 `的` 之后的尾部
+
+
+async def test_manual_aliases_are_merged_with_derived_on_reimport(tmp_path):
+    from scripts.import_curriculum_taxonomy import import_taxonomy
+
+    topics = [
+        {
+            "id": "cnm_h252",
+            "name": "离散型随机变量的均值",
+            "chapter": "选必三 第七章 随机变量及其分布 7.3",
+        }
+    ]
+    topics_path, deps_path = _write_arrays(tmp_path, topics, [])
+    existing = _make_topic(
+        "cnm_h252",
+        name="离散型随机变量的均值",
+        source_version="test-v1",
+        embedding=[0.5] * 1024,
+        aliases=["人工别名", "均值"],
+    )
+    db = FakeDB({"cnm_h252": existing})
+
+    await import_taxonomy(
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=FakeEmbedder(),
+        force=True,
+    )
+
+    # 人工别名保留，派生别名补齐，重复的 `均值` 只出现一次。
+    assert existing.aliases[0] == "人工别名"
+    assert existing.aliases.count("均值") == 1
+    assert "数学期望" in existing.aliases
+    assert "期望" in existing.aliases
+    assert len(existing.aliases) == len(set(existing.aliases))
+    assert "" not in existing.aliases
+
+
+async def test_manifest_records_hashes_counts_and_license(tmp_path):
+    """F8：导入 manifest 固定上游文件哈希、计数、来源与许可（无时间戳）。"""
+    import hashlib
+
+    from scripts.import_curriculum_taxonomy import import_taxonomy
+
+    topics_path, deps_path = _split_fixture(tmp_path)
+    questions_path = tmp_path / "questions.json"
+    questions_path.write_text(
+        json.dumps(
+            [
+                {"id": "q1", "prompt": "Q1", "topicId": "cnm_h252"},
+                {"id": "q2", "prompt": "Q2", "topicId": "cnm_h252"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    db = FakeDB(
+        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
+    )
+
+    report = await import_taxonomy(
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=FakeEmbedder(),
+        source_commit="abc1234",
+        questions_path=str(questions_path),
+    )
+
+    manifest = report.manifest
+    assert manifest is not None
+    assert manifest["source"] == "cn-math-taxonomy"
+    assert manifest["license"] == "CC-BY-NC-4.0"
+    assert manifest["version"] == "test-v1"
+    assert manifest["source_commit"] == "abc1234"
+    assert manifest["counts"]["topics"] == 1  # cnm_h252（cne_001 被过滤）
+    assert manifest["counts"]["edges"] == 1
+    assert manifest["counts"]["questions"] == 2
+
+    for key, path in (("topics", topics_path), ("dependencies", deps_path)):
+        entry = manifest["files"][key]
+        assert entry["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert entry["bytes"] == path.stat().st_size
+    assert "generated_at" not in manifest
+    assert "timestamp" not in manifest
+
+
+async def test_manifest_question_count_is_optional(tmp_path):
+    from scripts.import_curriculum_taxonomy import import_taxonomy
+
+    topics_path, deps_path = _split_fixture(tmp_path)
+    db = FakeDB(
+        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
+    )
+
+    report = await import_taxonomy(
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=FakeEmbedder(),
+    )
+
+    assert "questions" not in report.manifest["counts"]
+    assert report.manifest["source_commit"] is None
+
+
+def test_dry_run_writes_manifest_and_missing_files_fail_cleanly(tmp_path):
+    from scripts.import_curriculum_taxonomy import main
+
+    topics_path, deps_path = _split_fixture(tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+
+    code = main(
+        [
+            "--topics",
+            str(topics_path),
+            "--dependencies",
+            str(deps_path),
+            "--version",
+            "test-v1",
+            "--dry-run",
+            "--source-commit",
+            "deadbeef",
+            "--manifest",
+            str(manifest_path),
+        ]
+    )
+
+    assert code == 0
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["source_commit"] == "deadbeef"
+    assert manifest["counts"]["topics"] == 1
+
+    missing_out = tmp_path / "should-not-exist.json"
+    missing = main(
+        [
+            "--topics",
+            str(tmp_path / "missing-topics.json"),
+            "--dependencies",
+            str(deps_path),
+            "--version",
+            "test-v1",
+            "--dry-run",
+            "--manifest",
+            str(missing_out),
+        ]
+    )
+    assert missing == 1
+    assert not missing_out.exists()
 
 
 async def test_drops_edges_with_unimported_endpoints(tmp_path):
