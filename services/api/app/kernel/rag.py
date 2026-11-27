@@ -7,6 +7,11 @@
 拒答闸门分源判定（修复分度失配）：
 - reranker 生效 → 用 rerank 分（0~1）对 settings.rag_refuse_threshold
 - 降级路径 → 用 top 原始相关分 raw_score 对 settings.rag_raw_threshold
+课标概念过滤（topic_codes）与「空库」语义：
+- 被 topic_codes 收窄后的空结果 refuse_reason 仍为 no_knowledge，调用方必须先检查
+  RAGResult.topic_filter_applied；True 表示本次召回被概念过滤限定，此时
+  answerable=False 不等于「教材没有」（可放宽过滤 / 重试 topic_codes=None），
+  禁止把过滤过窄直接宣告为无资料。
 """
 
 import asyncio
@@ -15,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 
 import structlog
-from sqlalchemy import or_, select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -98,6 +103,10 @@ class RAGResult:
     # 调用方据此决定是「诚实拒答」还是「提示服务暂不可用」——禁止把故障伪装成空结果。
     degraded_reason: str = ""  # PROVIDER_UNAVAILABLE | PROVIDER_TIMEOUT | PROVIDER_ERROR
     degraded_detail: str = ""
+    # 本次召回是否被 topic_codes 课标过滤限定（kb-problem-linking Task 5）。
+    # True 时空结果 / 不可答不能直接当作「教材没有」：可能是过滤过窄，调用方应
+    # 放宽或改用 topic_codes=None 重试后再拒答（语义见模块 docstring）。
+    topic_filter_applied: bool = False
 
 
 class RAGPipeline:
@@ -173,6 +182,8 @@ class RAGPipeline:
         topic_codes 为课标概念过滤（`cnm_*` 码列表，kb-problem-linking）：
         仅当传入时，三路召回都只保留在 chunk_topic_links 中有 approved 关联的切片；
         为 None 时 SQL/行为与旧版完全一致（既有调用点不受影响）。
+        过滤后的空结果以 RAGResult.topic_filter_applied=True 标记——不得直接当作
+        「教材没有」（见模块 docstring 与 RAGResult 字段注释）。
         """
         log = logger.bind(request_id=request_id)
 
@@ -211,6 +222,10 @@ class RAGPipeline:
             log.info(
                 "rag.meta_filter", content_type=content_type, kp_count=len(filter_kp_ids or [])
             )
+
+        # 课标过滤标记：随召回后的所有返回点携带，供调用方区分「过滤后为空」
+        # 与「教材真没有」（模块 docstring / RAGResult.topic_filter_applied）。
+        topic_filter_applied = topic_codes is not None
 
         # Step 2: 三路并行召回（每路独立 session，避免共享 AsyncSession 并发不安全）
         async def _run_vector_search():
@@ -345,6 +360,7 @@ class RAGPipeline:
                 answerable=False,
                 refuse_reason="no_knowledge",
                 rewritten_query=rewritten,
+                topic_filter_applied=topic_filter_applied,
                 **self._degrade_fields(),
             )
 
@@ -364,6 +380,7 @@ class RAGPipeline:
                 answerable=False,
                 refuse_reason="no_knowledge",
                 rewritten_query=rewritten,
+                topic_filter_applied=topic_filter_applied,
                 **self._degrade_fields(),
             )
         if used_reranker:
@@ -393,6 +410,7 @@ class RAGPipeline:
                 answerable=False,
                 refuse_reason="low_relevance",
                 rewritten_query=rewritten,
+                topic_filter_applied=topic_filter_applied,
                 **self._degrade_fields(),
             )
 
@@ -401,6 +419,7 @@ class RAGPipeline:
             chunks=final_chunks,
             answerable=True,
             rewritten_query=rewritten,
+            topic_filter_applied=topic_filter_applied,
             **self._degrade_fields(),
         )
 
@@ -705,6 +724,7 @@ class RAGPipeline:
         查询文本命中 CurriculumTopic.name/aliases 且 code ∈ topic_codes 时，
         经 chunk_topic_links（status='approved'）解析切片；与旧 KnowledgePoint
         别名路径取并集（按 chunk 去重）。topic_codes=None 时行为与旧版一致。
+        传入 kp_ids 时它是硬过滤（与 vector/trgm 一致），topic 路径同样受其约束。
         """
         try:
             alias_hit = text(
@@ -736,14 +756,18 @@ class RAGPipeline:
                 )
                 matched_topic_codes = [row[0] for row in topic_rows.fetchall()]
                 if matched_topic_codes:
-                    conditions.append(
-                        Chunk.id.in_(
-                            select(ChunkTopicLink.chunk_id).where(
-                                ChunkTopicLink.topic_code.in_(matched_topic_codes),
-                                ChunkTopicLink.status == "approved",
-                            )
+                    topic_condition = Chunk.id.in_(
+                        select(ChunkTopicLink.chunk_id).where(
+                            ChunkTopicLink.topic_code.in_(matched_topic_codes),
+                            ChunkTopicLink.status == "approved",
                         )
                     )
+                    if kp_ids is not None:
+                        # 调用方的 kp_ids 是硬过滤（与 vector/trgm 两路一致）：
+                        # topic 路径不得绕过它，否则 guided 检索（Task 6 同时传
+                        # kp_codes + topic_codes）会召回题目 kp_codes 之外的切片。
+                        topic_condition = and_(topic_condition, Chunk.kp_ids.overlap(kp_ids))
+                    conditions.append(topic_condition)
 
             if not conditions:
                 return []

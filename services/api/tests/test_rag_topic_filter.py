@@ -21,6 +21,9 @@ from sqlalchemy.dialects import postgresql
 from app.kernel import rag as rag_module
 from app.kernel.rag import RAGPipeline
 from app.models.chunk import Chunk
+from app.models.curriculum import ChunkTopicLink, CurriculumTopic
+from app.models.database import async_session_factory
+from app.models.knowledge_doc import KnowledgeDoc
 from app.models.knowledge_point import KnowledgePoint
 
 
@@ -126,6 +129,38 @@ async def test_retrieve_without_topic_codes_keeps_old_call_shape(monkeypatch, mo
     await pipe.retrieve("题", db=MagicMock(), mode=mode)
 
     assert route.await_args.kwargs.get("topic_codes") is None
+
+
+async def test_retrieve_marks_topic_filter_applied_when_filtered_empty(monkeypatch):
+    """过滤后全空：refuse_reason 仍是 no_knowledge，但必须带 topic_filter_applied。"""
+    monkeypatch.setattr(
+        "app.providers.embedding.resolve_embedding_config", AsyncMock(return_value=None)
+    )
+    pipe = RAGPipeline()
+    monkeypatch.setattr(pipe, "_kp_tag_search", AsyncMock(return_value=[]))
+
+    result = await pipe.retrieve("题", db=MagicMock(), mode="kp", topic_codes=["cnm_h252"])
+
+    assert result.chunks == []
+    assert result.answerable is False
+    assert result.refuse_reason == "no_knowledge"
+    assert result.topic_filter_applied is True
+
+
+async def test_retrieve_without_topic_codes_marks_filter_not_applied(monkeypatch):
+    """未过滤的空结果：标记 False（这才是「教材没有」）。"""
+    monkeypatch.setattr(
+        "app.providers.embedding.resolve_embedding_config", AsyncMock(return_value=None)
+    )
+    pipe = RAGPipeline()
+    monkeypatch.setattr(pipe, "_kp_tag_search", AsyncMock(return_value=[]))
+
+    result = await pipe.retrieve("题", db=MagicMock(), mode="kp")
+
+    assert result.chunks == []
+    assert result.answerable is False
+    assert result.refuse_reason == "no_knowledge"
+    assert result.topic_filter_applied is False
 
 
 # ---------------------------------------------------------------- 向量路
@@ -313,3 +348,64 @@ async def test_kp_tag_search_without_topic_codes_and_no_kp_hit_returns_early():
 
     assert rows == []
     assert db.execute.await_count == 1
+
+
+async def test_kp_tag_search_topic_path_respects_kp_ids_restriction():
+    """传入 kp_ids（guided 场景）时，topic 路径不得绕过该硬过滤。
+
+    真实测试库验证（随机 token 隔离种子数据）：同一 topic 关联的两个切片，
+    只有 kp_ids 与调用方 kp_ids 重叠的那个可被返回。
+    """
+    token = f"TopicKpGate{uuid.uuid4().hex[:12]}X"
+    topic_code = f"cnm_test_{uuid.uuid4().hex[:8]}"
+    kp_allowed = uuid.uuid4()
+    kp_outside = uuid.uuid4()
+
+    async with async_session_factory() as db:
+        doc = KnowledgeDoc(
+            title="topic kp-gate test",
+            source_type="textbook",
+            status="ready",
+            meta_={"scope": "student"},
+        )
+        db.add(doc)
+        await db.flush()
+        inside = Chunk(
+            doc_id=doc.id,
+            content=f"{token} 与允许的 kp 重叠",
+            kp_ids=[kp_allowed],
+            meta_={},
+            chunk_index=0,
+        )
+        outside = Chunk(
+            doc_id=doc.id,
+            content=f"{token} 与允许的 kp 不重叠",
+            kp_ids=[kp_outside],
+            meta_={},
+            chunk_index=1,
+        )
+        db.add_all([inside, outside])
+        await db.flush()
+        db.add(
+            CurriculumTopic(
+                code=topic_code,
+                name=token,
+                aliases=[],
+            )
+        )
+        db.add_all(
+            [
+                ChunkTopicLink(chunk_id=inside.id, topic_code=topic_code, status="approved"),
+                ChunkTopicLink(chunk_id=outside.id, topic_code=topic_code, status="approved"),
+            ]
+        )
+        await db.commit()
+
+        rows = await RAGPipeline()._kp_tag_search(
+            token, db, kp_ids=[str(kp_allowed)], topic_codes=[topic_code]
+        )
+
+    returned = {r.chunk_id for r in rows}
+    assert str(inside.id) in returned
+    assert str(outside.id) not in returned
+
