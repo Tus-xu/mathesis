@@ -609,6 +609,54 @@ function onVersionSwitch(msg, targetId) {
 // concept_continue（L2 概念卡唯一出口 → 检验/练习交互）。
 // 选项卡在消息内渲染、点选即作为 attempt 发送（V2 单发纪律：每步最多一次，见 MessageBubble）
 function onTutorAction(action) {
+  // v4 异步等待/插问恢复/上下段桥接：对象动作带 session/ticket，显式动作值走后端白名单
+  if (action && typeof action === 'object' && action.action === 'wait_continue') {
+    chat.doSend('继续', {
+      tutorAction: 'wait_continue',
+      tutorSessionId: action.sessionId || '',
+      skillKeys: ['socratic'],
+    })
+    return
+  }
+  if (action && typeof action === 'object' && action.action === 'retry_belief') {
+    chat.doSend('重试求解', {
+      tutorAction: 'retry_belief',
+      tutorSessionId: action.sessionId || '',
+      skillKeys: ['socratic'],
+    })
+    return
+  }
+  if (action && typeof action === 'object' && action.action === 'resume_goal') {
+    chat.doSend('回到这道题', {
+      tutorAction: 'resume_goal',
+      tutorSessionId: action.sessionId || '',
+      tutorInteraction: {
+        interactionId: action.ticket || '',
+        form: 'resume',
+        payload: { ticket: action.ticket || '' },
+      },
+      skillKeys: ['socratic'],
+    })
+    return
+  }
+  if (action && typeof action === 'object' && action.action === 'enter_next_segment') {
+    chat.doSend('继续下一问', {
+      tutorAction: 'enter_next_segment',
+      tutorSessionId: action.sessionId || '',
+      tutorInteraction: {
+        interactionId: action.ticket || '',
+        form: 'bridge',
+        payload: { ticket: action.ticket || '' },
+      },
+      skillKeys: ['socratic'],
+    })
+    return
+  }
+  if (action && typeof action === 'object'
+      && (action.action === 'share_thought' || action.action === 'ask_question')) {
+    focusComposer()
+    return
+  }
   // 知识回溯入口（错因卡按钮）：带原会话与步号，后端按 RAG+图谱生成回溯计划
   if (action && typeof action === 'object' && action.action === 'backtrack') {
     chat.doSend('开始回顾', {
@@ -636,6 +684,11 @@ function onTutorAction(action) {
   else if (action === 'concept_continue') chat.doSend('我看懂了，继续', { tutorAction: 'concept_continue', skillKeys: ['socratic'] })
   // sgv4 nudge_resume（Z2/Z5）：本地聚焦最近一张未答交互卡（不发请求、不占轮次）
   else if (action === 'nudge_resume') focusPendingInteraction()
+}
+
+function focusComposer() {
+  const ta = document.querySelector('.ci-ta')
+  if (ta && typeof ta.focus === 'function') ta.focus()
 }
 
 /** sgv4 nudge_resume：滚动到最近一张未作答的 socratic_interaction 卡并短暂高亮 */

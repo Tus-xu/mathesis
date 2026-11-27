@@ -1,0 +1,3375 @@
+{
+  "generated_at": "2026-11-27T00:47:59.144Z",
+  "api": "http://127.0.0.1:8000",
+  "phone": "13800001002",
+  "engine_expected": "guided_v4",
+  "note": "题目来自 services/api/eval/problems_20.json（每 tier 前 3）与 DB chunks 教材切片（每片第 1 题）；answer/check 仅写入 sources.json 供事后核对，未进入聊天请求。",
+  "running": true,
+  "started_at": "2026-11-27T00:41:04.464Z",
+  "summary": {
+    "target_total": 18,
+    "eval_target": 12,
+    "kb_target": 6,
+    "completed": 14,
+    "pass": 14,
+    "partial": 0,
+    "fail": 0,
+    "eval_completed": 12,
+    "kb_completed": 2,
+    "tiers": {
+      "basic": 3,
+      "medium": 3,
+      "gaokao": 3,
+      "contest": 3,
+      "textbook": 2
+    },
+    "knowledge_actions": 14,
+    "knowledge_with_citations": 14,
+    "db_g4_ok": 14,
+    "bridge_sessions": 1,
+    "complete_sessions": 13,
+    "raw_reasoning_sessions": 0,
+    "error_sessions": 0
+  },
+  "results": [
+    {
+      "source_id": "eval:basic-1",
+      "source_type": "eval",
+      "tier": "basic",
+      "question": "解方程 $x^2-5x+6=0$",
+      "chunk_id": null,
+      "conversation_id": "a6934bbe-36e1-4714-a377-49665a8823e8",
+      "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 2092,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_6f970ac2b17b",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_800ba09f1b64",
+              "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_800ba09f1b64",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "这个问题对应的是用函数观点认识方程的核心思想，教材里提到一元二次方程的实数根就是相应二次函数的零点，这是从函数角度研究方程解的重要思路。",
+          "citations": [
+            {
+              "chunk_id": "de06d45c-5c9d-4013-b6e3-48863c051bc1",
+              "doc_title": "人教A版2019·必修第一册·思考",
+              "quote_head": "思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0"
+            },
+            {
+              "chunk_id": "2f39241a-c646-4a1f-9d25-f04baa8273ba",
+              "doc_title": "人教A版2019·选择性必修第一册·思考",
+              "quote_head": "思考 将例 5 与椭圆一节中的例 6 比较，你有什么发现？ ###例6 如图3.2-12，过双曲线 $\\frac{x^2}{3} -\\frac{y^2}{6} = 1$ 的右焦点 $F_{2}$ 倾斜角为 $30^{\\circ}$ 的直线交"
+            },
+            {
+              "chunk_id": "bb824a55-a13c-41d6-8e80-c39d09b4f856",
+              "doc_title": "人教A版2019·必修第一册·思考",
+              "quote_head": "思考 我们已经学习了用二次函数的观点认识一元二次方程，知道一元二次方程的实数根就是相应二次函数的零点．像 $\\ln x + 2x - 6 = 0$ 这样不能用公式求解的方程，是否也能采用类似的方法，用相应的函数研究它的解的情况呢？ 与二次函"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "试着把 $x^2-5x+6$ 拆成两个一次式的乘积看看",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_38ab165e",
+            "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "那你回忆一下，两个一次式相乘得到二次式 $x^2-5x+6$，这两个一次式的常数项需要满足什么条件呢？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "解方程 x^2-5x+6=0"
+      },
+      "snapshot": {
+        "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_4d98d074",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 24067,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "试着把 $x^2-5x+6$ 拆成两个一次式的乘积看看",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_38ab165e",
+              "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你回忆一下，两个一次式相乘得到二次式 $x^2-5x+6$，这两个一次式的常数项需要满足什么条件呢？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "试试把 $x^2-5x+6$ 拆成两个一次式相乘，看常数项怎么凑",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_4d98d074",
+              "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能找出两个数，它们的和是$-5$，乘积是$6$吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先试试看能不能把左边拆成两个一次式相乘",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "e4215c65-9841-4729-919f-a84898dc0d47",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:basic-2",
+      "source_type": "eval",
+      "tier": "basic",
+      "question": "求函数 $f(x)=x^3$ 在 $x=2$ 处的导数",
+      "chunk_id": null,
+      "conversation_id": "485ed50a-c2e5-4723-9f02-65ae00af118a",
+      "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4115,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_be1aaeec5379",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_5a5490547649",
+              "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_5a5490547649",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": null,
+        "backtrack": {
+          "degraded": false,
+          "layers": 3,
+          "title": "从导数定义接上幂函数求导",
+          "citations": [
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·5.1.2 导数的概念及其几何意义",
+              "chunk_id": "4cf9076f-d22e-43cf-a57d-c59b9998367e",
+              "quote": "5.1.2 导数的概念及其几何意义 前面我们研究了两类变化率问题：一类是物理学中的问题，涉及平均速度和瞬时速度；另一类是几何学中的问题，涉及割线斜率和切线斜率。这两类问题来自不同的学科领域，但在解决问题时，都采用了由“平均变化率”逼近“瞬时变化率”的思想方法；问题的答案也有一样的表示形式。下面我们用上述思想方法研究更一般的问题。 对于函数 $y = f(x)$ ，设自变量 $x$ 从 $x_0$ 变化到 $x_0 + \\Delta x$ ，相应地，函数值 $y$ 就从 $f(x_0)$ 变化到 $f(x_0 + \\Delta x)$ 。这时， $x$ 的变化量为 $\\Delta x$ ， $y$ 的变化量为 $$ \\Delta y = f (x _ {0} + \\Delta x) - f (x _ {0}). $$ 我们把比值 $\\frac{\\Delta y}{\\Delta x}$ ，即 ",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-CDAF56911C"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·5.2.1 基本初等函数的导数",
+              "chunk_id": "07437368-1975-4c80-94ec-4f3fae7e31cd",
+              "quote": "5.2.1 基本初等函数的导数 根据导数的定义，求函数 $y = f(x)$ 的导数，就是求出当 $\\Delta x \\to 0$ 时， $\\frac{\\Delta y}{\\Delta x}$ 无限趋近的那个定值。下面我们求几个常用函数的导数。 1. 函数 $y = f(x) = c$ 的导数 因为 $$ \\frac {\\Delta y}{\\Delta x} = \\frac {f (x + \\Delta x) - f (x)}{\\Delta x} = \\frac {c - c}{\\Delta x} = 0, $$ 所以 $$ y ^ {\\prime} = \\lim _ {\\Delta x \\rightarrow 0} \\frac {\\Delta y}{\\Delta x} = \\lim _ {\\Delta x \\rightarrow 0} 0 = 0. $$ ![](images/27e01",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-61F7EE33BF"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·5.2.1 基本初等函数的导数",
+              "chunk_id": "07437368-1975-4c80-94ec-4f3fae7e31cd",
+              "quote": "5.2.1 基本初等函数的导数 根据导数的定义，求函数 $y = f(x)$ 的导数，就是求出当 $\\Delta x \\to 0$ 时， $\\frac{\\Delta y}{\\Delta x}$ 无限趋近的那个定值。下面我们求几个常用函数的导数。 1. 函数 $y = f(x) = c$ 的导数 因为 $$ \\frac {\\Delta y}{\\Delta x} = \\frac {f (x + \\Delta x) - f (x)}{\\Delta x} = \\frac {c - c}{\\Delta x} = 0, $$ 所以 $$ y ^ {\\prime} = \\lim _ {\\Delta x \\rightarrow 0} \\frac {\\Delta y}{\\Delta x} = \\lim _ {\\Delta x \\rightarrow 0} 0 = 0. $$ ![](images/27e01",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-61F7EE33BF"
+              ]
+            }
+          ]
+        },
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_backtrack",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先按导数定义，把 $x=2$ 处的极限式写出来试试",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_d293a100",
+            "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你能把 $(2+\\Delta x)^3$ 展开，再减去 $f(2)=8$ 吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "求函数 $f(x)=x^3$ 在 $x=2$ 处的导数"
+      },
+      "snapshot": {
+        "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_3d35839c",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 31152,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先按导数定义，把 $x=2$ 处的极限式写出来试试",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_d293a100",
+              "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能把 $(2+\\Delta x)^3$ 展开，再减去 $f(2)=8$ 吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把 $(2+\\Delta x)^3$ 展开，再减去 $f(2)$ 试试",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_3d35839c",
+              "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能把刚才得到的分子除以Δx，再结合Δx趋近于0的条件，算出最终的导数结果吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把分子里的 $(2+\\Delta x)^3$ 展开再减 $8$ 试试",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "9317d27c-9f1f-4c16-bdde-c2473931f480",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:basic-3",
+      "source_type": "eval",
+      "tier": "basic",
+      "question": "求 $\\sin 30°$ 的值",
+      "chunk_id": null,
+      "conversation_id": "809c2365-cce7-4803-8ff7-f38be7741d76",
+      "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 6185,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_0bc127ed6e38",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_c1d1a0e9f139",
+              "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_c1d1a0e9f139",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": null,
+        "backtrack": {
+          "degraded": false,
+          "layers": 3,
+          "title": "从正弦定理接上特殊角",
+          "citations": [
+            {
+              "doc_title": "人教A版2019·必修第二册·6.4.3 余弦定理、正弦定理",
+              "chunk_id": "79bab9c9-d98b-4267-bb6b-1b71125d20d7",
+              "quote": "6.4.3 余弦定理、正弦定理 一个三角形含有各种各样的几何量，例如三边边长、三个内角的度数、面积等，它们之间存在着确定的关系。例如，在初中，我们得到过勾股定理、锐角三角函数，这是直角三角形中的边、角定量关系。对于一般三角形，我们已经定性地研究过三角形的边、角关系，得到了SSS，SAS，ASA，AAS等判定三角形全等的方法。这些判定方法表明，给定三角形的三个角、三条边这六个元素中的某些元素，这个三角形就是唯一确定的。那么三角形的其他元素与给定的某些元素有怎样的数量关系？ 下面我们利用向量方法研究这个问题.",
+              "kp_codes": [
+                "MATH-PEP-BIXI2-E5F41AFCE2"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·必修第二册·6.4.2 向量在物理中的应用举例",
+              "chunk_id": "a93d8c53-e0ed-43bd-adb3-bedd988a9214",
+              "quote": "6.4.2 向量在物理中的应用举例 下面，我们再来感受一下向量在物理中的应用. ###例3 在日常生活中，我们有这样的经验：两个人共提一个旅行包，两个拉力夹角越大越费力；在单杠上做引体向上运动，两臂的夹角越小越省力。你能从数学的角度解释这种现象吗？ 分析：不妨以两人共提旅行包为例，只要研究清楚两个拉力的合力、旅行包所受的重力以及两个拉力的夹角三者之间的关系，就可以获得问题的数学解释. 解：先来看共提旅行包的情况. 如图 6.4-5，设作用在旅行包上的两个拉力分别为 $F_{1}$ ， $F_{2}$ ，为方便起见，我们不妨设 $\\left|F_{1}\\right|=\\left|F_{2}\\right|$ . 另设 $F_{1}$ ， $F_{2}$ 的夹角为 $\\theta$ ，旅行包所受的重力为 G. 由向量的平行四边形法则、力的平衡以及直角三角形的知识，可以知道 $$ \\left| \\",
+              "kp_codes": [
+                "MATH-PEP-BIXI2-7815ED840D"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·必修第二册·6.4.1 平面几何中的向量方法",
+              "chunk_id": "2340ab36-2b70-4d76-a40b-0df44dff1d8b",
+              "quote": "6.4.1 平面几何中的向量方法 由于向量的线性运算和数量积运算具有鲜明的几何背景，平面几何图形的许多性质，如全等、相似、长度、夹角等都可以由向量的线性运算及数量积表示出来，因此平面几何中的许多问题都可用向量运算的方法加以解决。下面通过两个具体实例，说明向量方法在平面几何中的应用。",
+              "kp_codes": [
+                "MATH-PEP-BIXI2-FAC91137AB"
+              ]
+            }
+          ]
+        },
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_backtrack",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先画一个含 $30^\\circ$ 角的直角三角形，想想正弦对应哪两条边",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "figure",
+            "options": 3,
+            "interaction_id": "m_dc5d83ae",
+            "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "那你能在这个含30°的直角三角形里，标出30°角所对的直角边和斜边，再说说它们的长度关系吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "求 $\\sin 30^\\circ$ 的值"
+      },
+      "snapshot": {
+        "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_7182526f",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 31917,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先画一个含 $30^\\circ$ 角的直角三角形，想想正弦对应哪两条边",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "figure",
+              "options": 3,
+              "interaction_id": "m_dc5d83ae",
+              "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你能在这个含30°的直角三角形里，标出30°角所对的直角边和斜边，再说说它们的长度关系吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先画个含 $30^\\circ$ 的直角三角形，标出各边和角",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "figure",
+              "options": 3,
+              "interaction_id": "m_7182526f",
+              "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你标出的30°角所对的直角边和斜边，若设斜边长度为2，那这条直角边的长度是多少呢？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先画出含30°角的直角三角形，标出30°角所对的直角边和斜边",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "31d8517a-6aba-4723-ae65-664a7582c176",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:medium-1",
+      "source_type": "eval",
+      "tier": "medium",
+      "question": "解不等式 $x^2-3x-4<0$",
+      "chunk_id": null,
+      "conversation_id": "36541a53-10d2-49f4-abce-a712e8414d7e",
+      "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4099,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_634ebc11d308",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_e7209827731c",
+              "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_e7209827731c",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "这个问题对应的是教材里关于一元二次不等式的核心思想方法哦，教材里提到可以类比初中从一次函数看一元一次不等式的思路，用二次函数的观点来研究一元二次不等式，这就是我们要用到的知识点。",
+          "citations": [
+            {
+              "chunk_id": "de06d45c-5c9d-4013-b6e3-48863c051bc1",
+              "doc_title": "人教A版2019·必修第一册·思考",
+              "quote_head": "思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0"
+            },
+            {
+              "chunk_id": "a2bd3b16-fae7-412a-9fe5-bb7283b1a168",
+              "doc_title": "人教A版2019·选择性必修第一册·练习",
+              "quote_head": "练习 1. 判断下列各组直线 $l$ 与圆 $C$ 的位置关系： (1) $l: x - y + 1 = 0$ 圆 $C: x^{2} + y^{2} = 3$ ; (2) $l: 3x + 4y + 2 = 0$ 圆 C: $x^{2}+"
+            },
+            {
+              "chunk_id": "6e1ee65a-4460-49e2-9a89-b9d34b900b61",
+              "doc_title": "人教A版2019·选择性必修第一册·思考",
+              "quote_head": "思考 圆的标准方程与圆的一般方程各有什么特点？ ###例4 求过三点 $O(0,0)$ ， $M_{1}(1,1)$ ， $M_{2}(4,2)$ 的圆的方程，并求这个圆的圆心坐标和半径. 分析：将点 $O$ ， $M_{1}$ ， $M_"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先试着把 $x^2-3x-4$ 分解成两个一次式的乘积",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_7c15fbf8",
+            "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你已经把二次式分解成两个一次式的乘积啦，那你能说说，两个一次式相乘小于0，意味着这两个一次式的符号有什么关系吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "解不等式 $x^2-3x-4<0$"
+      },
+      "snapshot": {
+        "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_737683e6",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 26874,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先试着把 $x^2-3x-4$ 分解成两个一次式的乘积",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_7c15fbf8",
+              "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你已经把二次式分解成两个一次式的乘积啦，那你能说说，两个一次式相乘小于0，意味着这两个一次式的符号有什么关系吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把 $x^2-3x-4$ 试着因式分解成两个一次式相乘",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_737683e6",
+              "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你已经把 $x^2-3x-4$ 分解成两个一次式的乘积了，那你能说说，两个一次式相乘小于0时，这两个一次式的符号需要满足什么关系吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把 $x^2-3x-4$ 分解成两个一次式的乘积，再想符号关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "b23d4602-77c5-442c-8a6d-bd1cefdf741b",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:medium-2",
+      "source_type": "eval",
+      "tier": "medium",
+      "question": "计算定积分 $\\int_0^1 x^2\\,dx$",
+      "chunk_id": null,
+      "conversation_id": "c9639352-3b5a-465e-aa38-2e2c931c02fb",
+      "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4123,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_08dd21e80825",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_0dfdbd849c66",
+              "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_0dfdbd849c66",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这个问题对应的知识点在教材中关于函数切线斜率的探究部分哦。",
+          "citations": [
+            {
+              "chunk_id": "d6cc85cb-3d45-4c04-93d2-6aee708ccd1b",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 在图 2.2-1 中，AB 是圆的直径，点 C 是 AB 上一点，AC=a，BC=b。过点 C 作垂直于 AB 的弦 DE，连接 AD，BD。你能利用这个图形，得出基本不等式的几何解释吗？ ![](images/img_028_P45"
+            },
+            {
+              "chunk_id": "d5a83eec-6761-4a95-b7ea-05a759ff6817",
+              "doc_title": "人教A版2019·必修第一册·4.5.2 用二分法求方程的近似解",
+              "quote_head": "4.5.2 用二分法求方程的近似解 我们已经知道，函数 $f(x) = \\ln x + 2x - 6$ 在区间(2，3)内存在一个零点．进一步的问题是，如何求出这个零点呢？ 一个直观的想法是 :如果能将零点所在的范围尽量缩小，那么在一定精确"
+            },
+            {
+              "chunk_id": "75575128-88f6-441a-b8ff-268b0afe0033",
+              "doc_title": "人教A版2019·必修第一册·思考",
+              "quote_head": "思考 在 $[0, 2\\pi]$ 上任取一个值 $x_0$ ，如何利用正弦函数的定义，确定正弦函数值 $\\sin x_0$ ，并画出点 $T(x_0, \\sin x_0)$ ? 如图5.4-1，在直角坐标系中画出以原点 $O$ 为圆心的单位"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先回忆微积分基本定理，想想定积分和原函数的关系",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_d4872845",
+            "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "我们先抓住这一步：计算定积分 $\\int_0^1 x^2\\,dx$。你打算从哪儿入手？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 2,
+        "difficulty": "medium",
+        "committed_moves": 2,
+        "problem_text_head": "计算定积分 $\\int_0^1 x^2\\,dx$"
+      },
+      "snapshot": {
+        "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+        "problem_revision": 1,
+        "turn_revision": 2,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_d4872845",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 24243,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先回忆微积分基本定理，想想定积分和原函数的关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_d4872845",
+              "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "我们先抓住这一步：计算定积分 $\\int_0^1 x^2\\,dx$。你打算从哪儿入手？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先回忆微积分基本定理，找原函数再代上下限",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "6792f0ff-2bbf-4a4a-a903-d84ac8b16b2d",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:medium-3",
+      "source_type": "eval",
+      "tier": "medium",
+      "question": "已知 $f(x)=x^2-2ax+1$ 在 $[1,+\\infty)$ 上单调递增，求 $a$ 的取值范围",
+      "chunk_id": null,
+      "conversation_id": "9baaae8d-3382-43d7-9d84-b108df7b4b5e",
+      "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 8199,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_741b2a4be5ed",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_b4a56226586c",
+              "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_b4a56226586c",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "这个问题对应的知识点是导数与函数单调性的关系，教材里有相关的观察探究内容，通过观察函数图象能发现导数正负和单调性的联系，还有利用导数讨论二次函数单调区间的练习。",
+          "citations": [
+            {
+              "chunk_id": "0269536b-d96a-4a7a-90e9-cdcd4898467d",
+              "doc_title": "人教A版2019·选择性必修第二册·练习",
+              "quote_head": "练习 1. 判断下列函数的单调性： (1) $f(x) = x^{2} - 2x + 4;$ (2) $f(x) = \\mathrm{e}^x -x.$ 2. 利用导数讨论二次函数 $f(x)=ax^{2}+bx+c$ 的单调区间. 3. "
+            },
+            {
+              "chunk_id": "ad4647a5-2b37-4159-9b81-a604c3ccb5ab",
+              "doc_title": "人教A版2019·选择性必修第二册·观察",
+              "quote_head": "观察 观察下面一些函数的图象 (图5.3-2 )，探讨函数的单调性与导数的正负的关系. ![](images/25e896e931f6c867838bdb930933460e3ec3eec72b715030508ef57636629898."
+            },
+            {
+              "chunk_id": "18440346-4147-460e-962a-e26e45a459ea",
+              "doc_title": "人教A版2019·选择性必修第二册·练习",
+              "quote_head": "练习 1. 参考求函数极值的练习，求下列函数在给定区间上的最大值与最小值： (1) $f(x)=6x^{2}-x-2,\\quad x\\in[0,2];$ (2) $f(x) = x^{3} - 27x, x \\in [-4, 4]$ ; ("
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先看这个二次函数的对称轴和单调区间有什么关系",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_c353a1eb",
+            "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "二次函数的单调递增区间是从对称轴哪一侧开始的？要让它在 $[1, +\\infty)$ 上单调递增，对称轴得在区间 $[1, +\\infty)$ 的什么位置关系？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "已知 $f(x)=x^2-2ax+1$ 在 $[1,+\\infty)$ 上单调递增，求 $a$ 的取值范围"
+      },
+      "snapshot": {
+        "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_7b1f5414",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 34659,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先看这个二次函数的对称轴和单调区间有什么关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_c353a1eb",
+              "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "二次函数的单调递增区间是从对称轴哪一侧开始的？要让它在 $[1, +\\infty)$ 上单调递增，对称轴得在区间 $[1, +\\infty)$ 的什么位置关系？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先看这个二次函数的对称轴在哪儿，再想它和区间的关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_7b1f5414",
+              "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你已经注意到要结合二次函数的对称轴和区间的关系，那你能说说这个二次函数的对称轴是由哪个参数决定的吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先看这个二次函数的对称轴由哪个参数决定",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "dfd6f790-d67e-4301-8dde-64238fe4c457",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:gaokao-1",
+      "source_type": "eval",
+      "tier": "gaokao",
+      "question": "已知 $f(x)=\\ln x - ax$，若 $f(x)\\leq 0$ 对一切 $x>0$ 恒成立，求 $a$ 的最小值",
+      "chunk_id": null,
+      "conversation_id": "461811f4-7441-469e-8d75-08dd2fd7db5b",
+      "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 8205,
+      "wait_ready": true,
+      "reading_forms": [
+        "triage",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "triage",
+          "interaction_id": "ix_1056ecacec20",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_2bfbec8e341b",
+              "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_2bfbec8e341b",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这个问题，教材里没有直接对应段落哦。咱们可以先回忆一下函数恒成立问题的基本思路，这部分内容在函数性质的应用里会涉及到，你可以先想想怎么把“f(x)≤0对一切x>0恒成立”转化成关于a的不等式问题。",
+          "citations": [
+            {
+              "chunk_id": "1f2d9d0d-e7b9-4711-b328-83b2dbeae702",
+              "doc_title": "人教A版2019·选择性必修第二册·拓广探索",
+              "quote_head": "拓广探索 16. 已知 A, B 两地的距离是 $130 \\mathrm{~km}$ . 根据交通法规, 两地之间的公路车速应限制在 $50 \\sim 100 \\mathrm{~km} / \\mathrm{h}$ . 假设油价是 7 元/L"
+            },
+            {
+              "chunk_id": "d6cc85cb-3d45-4c04-93d2-6aee708ccd1b",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 在图 2.2-1 中，AB 是圆的直径，点 C 是 AB 上一点，AC=a，BC=b。过点 C 作垂直于 AB 的弦 DE，连接 AD，BD。你能利用这个图形，得出基本不等式的几何解释吗？ ![](images/img_028_P45"
+            },
+            {
+              "chunk_id": "fab8368a-ab83-4855-9535-e9d37fec1591",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 对于二次函数 $f(x) = x^{2} - 2x - 3$ ，观察它的图象 (图4.5-1)，发现它在区间[2，4]上有零点。这时，函数图象与 $x$ 轴有什么关系？在区间[-2，0]上是否也有这种关系？你认为应如何利用函数 $f("
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先把 $f(x)\\leq 0$ 变形，整理成关于 $a$ 的不等式",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_b34d1580",
+            "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你能写出函数 $g(x)=\\frac{\\ln x}{x}$ 的导数表达式吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "已知 $f(x)=\\ln x - ax$，若 $f(x)\\leq 0$ 对一切 $x>0$ 恒成立，求 $a$ 的最小值"
+      },
+      "snapshot": {
+        "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_f88ba9a3",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 30184,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先把 $f(x)\\leq 0$ 变形，整理成关于 $a$ 的不等式",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_b34d1580",
+              "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能写出函数 $g(x)=\\frac{\\ln x}{x}$ 的导数表达式吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把 $f(x)\\leq 0$ 变形，得到 $a\\geq \\frac{\\ln x}{x}$ 这种形式",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_f88ba9a3",
+              "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那接下来，你能说说要确定 $a$ 的最小值，需要先研究函数 $g(x)=\\frac{\\ln x}{x}$ 的什么性质吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把 $f(x)\\leq 0$ 变形，看成对 $a$ 的约束来研究",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f55ca33b-d59e-49bb-85e8-bfa9b75b9239",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:gaokao-2",
+      "source_type": "eval",
+      "tier": "gaokao",
+      "question": "求极限 $\\lim_{x\\to 0}\\frac{\\sin x - x}{x^3}$",
+      "chunk_id": null,
+      "conversation_id": "ebe80f21-7acb-4049-9a11-09782393ed6d",
+      "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4118,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_c795ac04a28f",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_f655cf31755b",
+              "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_f655cf31755b",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这个问题涉及三角函数的相关基础知识点，教材里没有直接对应本题解题步骤的段落哦。",
+          "citations": [
+            {
+              "chunk_id": "ec37a234-5782-4c32-8cda-fcd8ae67543a",
+              "doc_title": "人教A版2019·必修第一册·思考",
+              "quote_head": "思考 你能总结一下从正弦函数图象出发，通过图象变换得到 $y = A\\sin (\\omega x + \\varphi)$ ( $A > 0$ ， $\\omega > 0$ )图象的过程与方法吗？ 一般地，函数 $y = A\\sin (\\om"
+            },
+            {
+              "chunk_id": "714b06d6-a09b-4286-b50b-cde9d5c1b35a",
+              "doc_title": "人教A版2019·必修第一册·练习",
+              "quote_head": "练习 1. 利用和 (差)角公式，求下列各式的值 : (1) $\\sin 15^{\\circ}$ ; (2) $\\cos 75^{\\circ}$ ; (3) $\\sin 75^{\\circ}$ ; (4) $\\tan 15^{\\circ}$"
+            },
+            {
+              "chunk_id": "0201b9df-df16-4fe3-9e21-bf54ccba7847",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 根据任意角的三角函数定义，先将正弦、余弦、正切函数在弧度制下的定义域填入表5.2-1，再将这三种函数的值在各象限的符号填入图5.2-6中的括号. 表5.2-1 <table><tr><td>三角函数</td><td>定义域</td><"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先试试把 $\\sin x$ 在 $x=0$ 处展开成泰勒级数看看",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_c30eab90",
+            "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "我们先抓住这一步：求极限 \\lim_{x\\to 0}\\frac{\\sin x - x}{x^3}。你打算从哪儿入手？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 2,
+        "difficulty": "medium",
+        "committed_moves": 2,
+        "problem_text_head": "求极限 \\lim_{x\\to 0}\\frac{\\sin x - x}{x^3}"
+      },
+      "snapshot": {
+        "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+        "problem_revision": 1,
+        "turn_revision": 2,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_c30eab90",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 22693,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先试试把 $\\sin x$ 在 $x=0$ 处展开成泰勒级数看看",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_c30eab90",
+              "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "我们先抓住这一步：求极限 \\lim_{x\\to 0}\\frac{\\sin x - x}{x^3}。你打算从哪儿入手？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先想想 $\\sin x$ 在 $x=0$ 附近的泰勒展开，写出前几项试试",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "ac3fab93-9c00-44a3-89ed-80eb730da192",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:gaokao-3",
+      "source_type": "eval",
+      "tier": "gaokao",
+      "question": "数列 $\\{a_n\\}$ 满足 $a_1=1$，$a_{n+1}=2a_n+1$，求通项公式",
+      "chunk_id": null,
+      "conversation_id": "151ec38c-cb83-4867-b2bb-a29acfd8d940",
+      "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4187,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_0a11709bd40a",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_80d49b755cb6",
+              "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_80d49b755cb6",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你提到的这类递推数列的处理，对应的是数列中“构造辅助数列转化为等差或等比数列”的知识点，教材里有相关的思考与练习环节，你可以先回忆一下等差、等比数列的通项公式推导逻辑，这是这类问题的基础。",
+          "citations": [
+            {
+              "chunk_id": "81fca72f-b899-4d6f-94a3-0bcbc01ee630",
+              "doc_title": "人教A版2019·选择性必修第二册·练习",
+              "quote_head": "练习 1. 根据下面的图形及相应的点数，写出点数构成的数列的一个通项公式，并在横线上和括号中分别填上第5项的图形和点数. (1) ![](images/a92bc6b49be44a60df28d5f4d58b0298c65351fe1608"
+            },
+            {
+              "chunk_id": "3b1ac687-238b-4c4d-a32a-ed33b8320514",
+              "doc_title": "人教A版2019·选择性必修第二册·练习",
+              "quote_head": "练习 1. 用数学归纳法证明： $-1+3-5+\\cdots+(-1)^{n}(2n-1)=(-1)^{n}n$ 2. 若数列 $\\frac{1}{1\\times2}$ ， $\\frac{1}{2\\times3}$ ， $\\frac{1}{"
+            },
+            {
+              "chunk_id": "1583dc23-671e-4c8c-adf8-68b407f3b2a8",
+              "doc_title": "人教A版2019·选择性必修第二册·练习",
+              "quote_head": "练习 1. 下列各题在应用数学归纳法证明的过程中，有没有错误？如果有错误，错在哪里？ (1) 求证：当 $n \\in N^{*}$ 时， $n = n + 1$ . 证明：假设当 $n = k$ ( $k \\in \\mathbf{N}^*$"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "试着把递推式两边凑成同一个数的倍数结构",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_60776f6a",
+            "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你刚才提到要凑成同一个数的倍数结构，那你觉得给递推式 $a_{n+1}=2a_n+1$ 两边同时加上哪个数，能让左右两边变成倍数关系呢？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "数列 {a_n} 满足 a_1=1，a_{n+1}=2a_n+1，求通项公式"
+      },
+      "snapshot": {
+        "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_1f5873bd",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 28590,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "试着把递推式两边凑成同一个数的倍数结构",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_60776f6a",
+              "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你刚才提到要凑成同一个数的倍数结构，那你觉得给递推式 $a_{n+1}=2a_n+1$ 两边同时加上哪个数，能让左右两边变成倍数关系呢？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "试着在递推式两边同时加上一个数，看能不能凑出等比结构",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_1f5873bd",
+              "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你刚才尝试构造新数列简化递推式，那你能写出构造出的新数列的首项吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "试着把递推式两边加上同一个数凑成等比结构",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "36bf88c6-1f39-40b0-b461-1938e96ae156",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:contest-1",
+      "source_type": "eval",
+      "tier": "contest",
+      "question": "求 $\\frac{1}{1\\times 2}+\\frac{1}{2\\times 3}+\\cdots+\\frac{1}{99\\times 100}$ 的值",
+      "chunk_id": null,
+      "conversation_id": "664d20e6-5636-40dd-8527-2d00b0351723",
+      "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4095,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_5484c73128ed",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_f9ea822e6fb3",
+              "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_f9ea822e6fb3",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这个做法对应的是数列求和里的裂项相消思路，教材里的知识点是等差数列的前n项和相关的探究方法，你可以回忆下教材里关于拆分分式简化求和的部分哦。",
+          "citations": [
+            {
+              "chunk_id": "f66cdbc9-1634-41be-8549-e81258ce6b55",
+              "doc_title": "人教A版2019·选择性必修第二册·思考",
+              "quote_head": "思考 你能说说高斯在求和过程中利用了数列①的什么性质吗？你能从中得到求数列①的前 $n$ 项和的方法吗？ 对于数列①，设 $a_{n} = n$ ，那么高斯的计算方法可以表示为 $$ (a _ {1} + a _ {1 0 0}) + (a"
+            },
+            {
+              "chunk_id": "8de5b446-57e9-4fcc-8b72-dd8add9332d6",
+              "doc_title": "人教A版2019·选择性必修第三册·综合运用",
+              "quote_head": "综合运用 7. 证明： (1) $\\left(x-\\frac{1}{x}\\right)^{2n}$ 的展开式中常数项是 $(-2)^{n}\\frac{1\\times3\\times5\\times\\cdots\\times(2n-1)}{n!}$"
+            },
+            {
+              "chunk_id": "c04c4e5e-6e3d-4b6c-8c67-a2f9c2c122a3",
+              "doc_title": "人教A版2019·选择性必修第二册·4.2.2 等差数列的前 $n$ 项和公式",
+              "quote_head": "4.2.2 等差数列的前 $n$ 项和公式 前面我们学习了等差数列的概念和通项公式，下面我们将利用这些知识解决等差数列的求和问题. 据说，二百多年前，高斯的算术老师提出了下面的问题： $$ 1 + 2 + 3 + \\dots + 1 0 0"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先看看每一项能不能拆成两个分数的差，试试裂项",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_0deacdab",
+            "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "那你能试着把 $\frac{1}{k(k+1)}$ 拆成两个分数的差吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "求 \\frac{1}{1\\times 2}+\\frac{1}{2\\times 3}+\\cdots+\\frac{1}{99\\times 100} 的值"
+      },
+      "snapshot": {
+        "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_a044719f",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 28633,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先看看每一项能不能拆成两个分数的差，试试裂项",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_0deacdab",
+              "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你能试着把 $\frac{1}{k(k+1)}$ 拆成两个分数的差吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先看单项 $\\frac{1}{k(k+1)}$，试着把它拆成两个分数的差",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_a044719f",
+              "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你已经成功拆分了单项 $\\frac{1}{k(k+1)}$，那你能把原式里的每一项都按这个拆分式展开，再试着写出展开后的和式吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先把每一项按 $\\frac{1}{k(k+1)}$ 的形式拆开看看",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f38cb64a-27e9-45fd-a4fe-b43c860ddac3",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:contest-2",
+      "source_type": "eval",
+      "tier": "contest",
+      "question": "计算 $1^2+2^2+3^2+\\cdots+100^2$",
+      "chunk_id": null,
+      "conversation_id": "00675155-c6d0-42ea-be15-6bc2d2329fdf",
+      "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4145,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_fe76c18c535e",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_5078ff75931c",
+              "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_5078ff75931c",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这个问题对应的是数列求和里的倒序相加法，这个方法是推导等差数列前n项和的核心思路哦。",
+          "citations": [
+            {
+              "chunk_id": "f66cdbc9-1634-41be-8549-e81258ce6b55",
+              "doc_title": "人教A版2019·选择性必修第二册·思考",
+              "quote_head": "思考 你能说说高斯在求和过程中利用了数列①的什么性质吗？你能从中得到求数列①的前 $n$ 项和的方法吗？ 对于数列①，设 $a_{n} = n$ ，那么高斯的计算方法可以表示为 $$ (a _ {1} + a _ {1 0 0}) + (a"
+            },
+            {
+              "chunk_id": "31f76440-3a65-49a2-8377-d6eeb1d30654",
+              "doc_title": "人教A版2019·选择性必修第二册·思考",
+              "quote_head": "思考 我们发现，在求前 $n$ 个正整数的和时，要对 $n$ 分奇数、偶数进行讨论，比较麻烦．能否设法避免分类讨论？ 如果对公式 $S_{n}=1+2+3+\\cdots+n=\\frac{n(n+1)}{2}$ 作变形，可得 $$ 2 S _"
+            },
+            {
+              "chunk_id": "345eef18-25f1-473e-a708-fab4a4cd77b2",
+              "doc_title": "人教A版2019·选择性必修第二册·探究",
+              "quote_head": "探究 上述方法的妙处在哪里？这种方法能够推广到求等差数列 $\\{a_{n}\\}$ 的前 $n$ 项和吗？ 可以发现，上述方法的妙处在于将 $1+2+3+\\cdots+n$ “倒序”为 $n+(n-1)+(n-2)+\\cdots+1$ ，再将"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先想想前 $n$ 个正整数的和公式是怎么推的",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_0405707e",
+            "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你能回忆一下，我们之前推导过的前n个正整数平方和的公式形式是什么样的吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "计算 $1^2+2^2+3^2+\\cdots+100^2$"
+      },
+      "snapshot": {
+        "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_fefd7dda",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 27459,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先想想前 $n$ 个正整数的和公式是怎么推的",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_0405707e",
+              "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能回忆一下，我们之前推导过的前n个正整数平方和的公式形式是什么样的吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先回忆一下前 $n$ 个正整数平方和的公式是什么样",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_fefd7dda",
+              "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你能说出前n个正整数平方和的具体公式吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先回忆前n个正整数平方和的公式长什么样",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "07682a78-bcd2-4bfa-95e7-3bc889cc6c56",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "eval:contest-3",
+      "source_type": "eval",
+      "tier": "contest",
+      "question": "求 $x+\\frac{1}{x}$（$x>0$）的最小值",
+      "chunk_id": null,
+      "conversation_id": "72efdcd3-bf58-4a58-85f8-c9f32926b685",
+      "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4118,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_3757b183704f",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_d571cfead8de",
+              "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_d571cfead8de",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": null,
+        "backtrack": {
+          "degraded": false,
+          "layers": 3,
+          "title": "从均值概念接回最值思路",
+          "citations": [
+            {
+              "doc_title": "人教A版2019·选择性必修第三册·7.1.2 全概率公式",
+              "chunk_id": "a070b7cf-5f24-4d83-8483-6514274e8a73",
+              "quote": "7.1.2 全概率公式 在上节计算按对银行储蓄卡密码的概率时，我们首先把一个复杂事件表示为一些简单事件运算的结果，然后利用概率的加法公式和乘法公式求其概率。下面，再看一个求复杂事件概率的问题。",
+              "kp_codes": [
+                "MATH-PEP-XBIXI3-DA3CBE7C77"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第三册·7.1.1 条件概率",
+              "chunk_id": "913dc3b2-de74-4619-8900-ff27d11d84a7",
+              "quote": "7.1.1 条件概率 问题 1 某个班级有 45 名学生，其中男生、女生的人数及团员的人数如表 7.1-1 所示. 表7.1-1 单位：人 <table><tr><td>性别</td><td>团员</td><td>非团员</td><td>合计</td></tr><tr><td>男生</td><td>16</td><td>9</td><td>25</td></tr><tr><td>女生</td><td>14</td><td>6</td><td>20</td></tr><tr><td>合计</td><td>30</td><td>15</td><td>45</td></tr></table> 在班级里随机选择一人做代表. (1) 选到男生的概率是多少? (2 )如果已知选到的是团员，那么选到的是男生的概率是多少？ 随机选择一人做代表，则样本空间 $\\Omega$ 包含 45 个等可能的样本点。用",
+              "kp_codes": [
+                "MATH-PEP-XBIXI3-BAF686EB15"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第三册·6.3.2 二项式系数的性质",
+              "chunk_id": "61a2e83a-390a-43ad-8c5d-fc819e13774a",
+              "quote": "6.3.2 二项式系数的性质 $(a + b)^{n}$ 的展开式的二项式系数 $$ \\mathrm{C} _ {n} ^ {0}, \\mathrm{C} _ {n} ^ {1}, \\mathrm{C} _ {n} ^ {2}, \\dots , \\mathrm{C} _ {n} ^ {k}, \\dots , \\mathrm{C} _ {n} ^ {n} $$ 有很多有趣的性质，而且我们可以从不同角度进行研究. 用计算工具计算 $(a + b)^n$ 的展开式的二项式系数，并填入表6.3-1. 表6.3-1 <table><tr><td>n</td><td colspan=\"8\"> $(a+b)^{n}$ 的展开式的二项式系数</td></tr><tr><td>1</td><td></td><td></td><td></td><td></td><td></td><td></td><td></",
+              "kp_codes": [
+                "MATH-PEP-XBIXI3-5308BC609F"
+              ]
+            }
+          ]
+        },
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_backtrack",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先回忆一下基本不等式的形式，看怎么往它上面凑",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_4b72a30a",
+            "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "你能把 $x+\\frac{1}{x}$ 写成两个正数相加的形式，再想想基本不等式的条件吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "求 $x+\\frac{1}{x}$（$x>0$）的最小值"
+      },
+      "snapshot": {
+        "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_4db14b50",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 31109,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先回忆一下基本不等式的形式，看怎么往它上面凑",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_4b72a30a",
+              "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能把 $x+\\frac{1}{x}$ 写成两个正数相加的形式，再想想基本不等式的条件吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先回忆一下基本不等式长什么样，看 $x+\\frac{1}{x}$ 能不能凑成它的形式",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_4db14b50",
+              "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "你能写出基本不等式的具体形式吗？再想想要让 $x+\\frac{1}{x}$ 满足基本不等式的条件，需要注意什么？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先回忆一下基本不等式长什么样，再看$x+\\frac{1}{x}$能不能往上凑",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "98e576fa-28a4-4a7f-81b0-2f7894227645",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "kb:73a79c97",
+      "source_type": "kb",
+      "tier": "textbook",
+      "question": "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，每次落下后反弹的高度都是原来高度的0.61倍. (1) 当它第 6 次着地时，经过的总路程是多少 (精确到 $1 \\mathrm{~cm}$ )？ (2) 至少在第几次着地后，它经过的总路程能达到 $400 \\mathrm{~cm}$ ?",
+      "chunk_id": "73a79c97-dc2a-48bf-948f-5ad0e2e245fd",
+      "ground_truth": null,
+      "conversation_id": "d2da790c-1339-4295-b1e7-1157d85eb930",
+      "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 16382,
+      "wait_ready": true,
+      "reading_forms": [
+        "triage",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "triage",
+          "interaction_id": "ix_247dc2e28435",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_79a8c6d8ffc2",
+              "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_79a8c6d8ffc2",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": null,
+        "backtrack": {
+          "degraded": false,
+          "layers": 3,
+          "title": "从等比概念到求和公式",
+          "citations": [
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.3.1 等比数列的概念",
+              "chunk_id": "ea52c2cf-42fe-4340-ab7a-131a0b936bf2",
+              "quote": "4.3.1 等比数列的概念 请看下面几个问题中的数列. 1. 两河流域发掘的古巴比伦时期的泥版上记录了下面的数列①： $$ 9, 9 ^ {2}, 9 ^ {3}, \\dots , 9 ^ {1 0};\\tag{①} $$ $$ 1 0 0, 1 0 0 ^ {2}, 1 0 0 ^ {3}, \\dots , 1 0 0 ^ {1 0};\\tag{②} $$ $$ 5, 5 ^ {2}, 5 ^ {3}, \\dots , 5 ^ {1 0}.\\tag{③} $$ ① 古巴比伦人用六十进制记数，这里转化为十进制. 2. 《庄子·天下》中提到：“一尺之棰，日取其半，万世不竭。”如果把“一尺之棰”的长度看成单位“1”，那么从第1天开始，各天得到的“棰”的长度依次是 $$ \\frac {1}{2}, \\frac {1}{4}, \\frac {1}{8}, \\frac {1}{1 6}, \\frac",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-A9DCA6AA1D"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.2.2 等差数列的前 $n$ 项和公式",
+              "chunk_id": "c04c4e5e-6e3d-4b6c-8c67-a2f9c2c122a3",
+              "quote": "4.2.2 等差数列的前 $n$ 项和公式 前面我们学习了等差数列的概念和通项公式，下面我们将利用这些知识解决等差数列的求和问题. 据说，二百多年前，高斯的算术老师提出了下面的问题： $$ 1 + 2 + 3 + \\dots + 1 0 0 = ? $$ ![](images/d27f78f12f644486e6c03bda99ef13c3c8aa5da1048e9d8985ae60614393f5b6.jpg) 当其他同学忙于把 100 个数逐项相加时，10 岁的高斯却用下面的方法迅速算出了正确答案： $$ (1 + 1 0 0) + (2 + 9 9) + \\dots + (5 0 + 5 1) = 1 0 1 \\times 5 0 = 5 0 5 0. $$ 高斯的算法实际上解决了求等差数列 $$ 1, 2, 3, \\dots , n, \\dots\\tag{①} $$ 高斯(Gaus",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-CB4BCBD620"
+              ]
+            },
+            {
+              "doc_title": "人教A版2019·选择性必修第二册·4.2.1 等差数列的概念",
+              "chunk_id": "59384ac2-a045-4188-9f4c-4c640f22607b",
+              "quote": "4.2.1 等差数列的概念 请看下面几个问题中的数列. 1. 北京天坛圜丘坛的地面由石板铺成，最中间是圆形的天心石，围绕天心石的是9圈扇环形的石板，从内到外各圈的石板数依次为 9, 18, 27, 36, 45, 54, 63, 72, 81. ① 2. S, M, L, XL, XXL, XXXL 型号的女装上衣对应的尺码分别是 38, 40, 42, 44, 46, 48. ② ![](images/761a6d9a4207699b22096ecae337f676d3a45adf419443219ae59952426deeb7.jpg) 3. 测量某地垂直地面方向上海拔 500 m 以下的大气温度，得到从距离地面 20 m 起每升高 100 m 处的大气温度 (单位：℃ )依次为 $$ 2 5. 0, 2 4. 4, 2 3. 8, 2 3. 2, 2 2. 6.\\tag{③} $$ ",
+              "kp_codes": [
+                "MATH-PEP-XBIXI2-71A8944EE5"
+              ]
+            }
+          ]
+        },
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_backtrack",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先分清第6次着地前有几次下落和几次反弹",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_bf89c40c",
+            "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "那你能说说第1次下落、第1次反弹上升、第2次下落的路程分别是多少吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": true,
+      "complete_seen": false,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "bridge_pending",
+        "moves_used": 4,
+        "difficulty": "hard",
+        "committed_moves": 4,
+        "problem_text_head": "一个乒乓球从 1 m 高的高度自由落下，每次落下后反弹的高度都是原来高度的 0.61 倍。(1) 当它第 6 次着地时，经过的总路程是多少（精确到 1 cm）？(2) 至少在第几次着地后，它经过的总路程能达到 400 cm？"
+      },
+      "snapshot": {
+        "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+        "problem_revision": 1,
+        "turn_revision": 4,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "bridge_pending",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg2",
+        "active_goal_public": {
+          "id": "g2",
+          "label": "第(2)问"
+        },
+        "active_card_ref": "m_50e461cf",
+        "can_actions": [
+          "wait_continue",
+          "share_thought",
+          "ask_question"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 45123,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先分清第6次着地前有几次下落和几次反弹",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_bf89c40c",
+              "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你能说说第1次下落、第1次反弹上升、第2次下落的路程分别是多少吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先分清第6次着地前有几次下落和几次反弹，再分别算路程",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_c7bb08cd",
+              "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "那你能写出第1次下落、第1次反弹、第2次下落的路程（单位：cm）吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先分别算第1次下落、第1次反弹、第2次下落各走多少厘米",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_bridge",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "3ba17f86-7b33-4b9c-8bc0-38a855ebb4f9",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "第(1)问已经完成。下面进入第(2)问，我会带着刚才已经确认的结论继续。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "kb:ff983c1e",
+      "source_type": "kb",
+      "tier": "textbook",
+      "question": "一箱24罐的饮料中4罐有奖券，每张奖券奖励饮料一罐，从中任意抽取2罐，求这2罐中有奖券的概率.",
+      "chunk_id": "ff983c1e-aac1-4b35-94e7-99433deac6a3",
+      "ground_truth": null,
+      "conversation_id": "cc66b6ac-4545-47e3-b5c2-00bdcf905ace",
+      "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4102,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_7e44a4460e7c",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_ca7f941f0617",
+              "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_ca7f941f0617",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "这个问题对应的是高中数学中古典概型的知识点，古典概型是计算等可能事件概率的基础模型，它要求试验的所有可能结果是有限的，且每个结果出现的可能性相等。你可以先回忆一下教材里相关的古典概型定义，再结合题目里的抽取情况来理解。",
+          "citations": [
+            {
+              "chunk_id": "ff983c1e-aac1-4b35-94e7-99433deac6a3",
+              "doc_title": "人教A版2019·选择性必修第三册·练习",
+              "quote_head": "练习 1. 一箱24罐的饮料中4罐有奖券，每张奖券奖励饮料一罐，从中任意抽取2罐，求这2罐中有奖券的概率. 2. 学校要从 12 名候选人中选 4 名同学组成学生会，已知有 4 名候选人来自甲班。假设每名候选人都有相同的机会被选到，求甲班恰"
+            },
+            {
+              "chunk_id": "571ce268-0b5c-469c-833a-36bbffd8644c",
+              "doc_title": "人教A版2019·选择性必修第三册·练习",
+              "quote_head": "练习 1. 现有 12 道四选一的单选题，学生张君对其中 9 道题有思路，3 道题完全没有思路。有思路的题做对的概率为 0.9，没有思路的题只好任意猜一个答案，猜对答案的概率为 0.25。张君从这 12 道题中随机选择 1 题，求他做对该题"
+            },
+            {
+              "chunk_id": "7db03c4c-b8a1-49fe-906a-f31c7d206e73",
+              "doc_title": "人教A版2019·必修第二册·练习",
+              "quote_head": "练习 1. 判断下面的解答是否正确，并说明理由. 某运动员连续进行两次飞碟射击练习，观察命中目标的情况，用 $y$ 表示命中，用 $n$ 表示没有命中，那么试验的样本空间 $\\Omega = \\{yy, yn, ny, nn\\}$ ，因此事"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先想想“2罐中有奖券”的反面是什么情况",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_6d977aac",
+            "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "既然你已经明确了“2罐中有奖券”的对立事件，那你能试着说说这个对立事件的取法数该怎么计算吗？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 4,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "一箱24罐的饮料中4罐有奖券，每张奖券奖励饮料一罐，从中任意抽取2罐，求这2罐中有奖券的概率。"
+      },
+      "snapshot": {
+        "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_3f756f3d",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 27934,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先想想“2罐中有奖券”的反面是什么情况",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_6d977aac",
+              "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "既然你已经明确了“2罐中有奖券”的对立事件，那你能试着说说这个对立事件的取法数该怎么计算吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先想清楚“2罐中有奖券”的对立面是什么，再数它的取法",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_3f756f3d",
+              "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "既然你已经明确了对立事件是“2罐都无奖券”，那你能试着算出从20罐无奖券中任取2罐的取法数吗？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先算从20罐无奖券里任取2罐的取法数",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "3bc8ade0-0674-4829-a2c6-f288bbe03d8d",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    }
+  ]
+}

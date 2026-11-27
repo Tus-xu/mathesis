@@ -1,0 +1,527 @@
+{
+  "summary": {
+    "runAt": "2026-11-27T01:29:01.711Z",
+    "base": "http://127.0.0.1:5176",
+    "phone": "13800001003",
+    "db": "math_arena_t03",
+    "total": 4,
+    "pass": 3,
+    "partial": 0,
+    "fail": 1,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "n2-errorbook-on",
+      "kind": "errorbook",
+      "guidedRequested": true,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 84,
+            "tokenText": "我先看一下你的错题记录，再帮你把里面的知识点串起来。\n\n不过目前我这边没有拿到你具体的错题明细（题目文本、对应知识点、错误原因这些），所以没法凭空给你\"解析\"——那样容易编出不对的内容。\n\n两个办法，你选一个：\n\n1. **你直接把错题本里的题目发我**（哪怕只发一两道，拍照文字或手打都行），我逐题帮你分析：考的是哪个知识点、你错在哪一步、这类题的通用思路是什么。\n2. **我帮你打开错题本**，你翻着看，挑几道咱们一起过。\n\n另外，从你之前的记录看，你在**导数**这块有个比较典型的卡点：求某点处的导数时，容易把\"求导\"和\"代值\"的顺序搞混，还有基础求导公式记得不牢。如果错题本里正好有这类题，咱们可以先从它入手。\n\n你想先发题，还是我帮你打开错题本？",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "277a5dda-c083-4c19-9e92-4daf9e4ff035",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "277a5dda-c083-4c19-9e92-4daf9e4ff035"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 09:28π我先看一下你的错题记录，再帮你把里面的知识点串起来。 不过目前我这边没有拿到你具体的错题明细（题目文本、对应知识点、错误原因这些），所以没法凭空给你\"解析\"——那样容易编出不对的内容。 两个办法，你选一个： 你直接把错题本里的题目发我（哪怕只发一两道，拍照文字或手打都行），我逐题帮你分析：考的是哪个知识点、你错在哪一步、这类题的通用思路是什么。 我帮你打开错题本，你翻着看，挑几道咱们一起过。 另外，从你之前的记录看，你在导数这块有个比较典型的卡点：求某点处的导数时，容易把\"求导\"和\"代值\"的顺序搞混，还有基础求导公式记得不牢。如果错题本里正好有这类题，咱们可以先从它入手。 你想先发题，还是我帮你打开错题本？ AI 生成· 仅供参考，请核实09:28 · 自由对话",
+        "bodyLen": 356,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise\\retest\\01-n2-errorbook-on.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "277a5dda-c083-4c19-9e92-4daf9e4ff035",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 331
+      },
+      "elapsedMs": 16309,
+      "guidedActual": true,
+      "conversationId": "277a5dda-c083-4c19-9e92-4daf9e4ff035",
+      "url": "http://127.0.0.1:5176/dialog/277a5dda-c083-4c19-9e92-4daf9e4ff035",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n2-errorbook-off",
+      "kind": "errorbook",
+      "guidedRequested": false,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 104,
+            "tokenText": "我先看看你的错题记录，再一起梳理背后的知识点。\n\n目前系统里**还没有具体的错题明细**（错题本暂时是空的），不过从你长期的学习记录里，能看到几个反复出现的薄弱点，这些其实比单道错题更值得先捋清楚：\n\n1. **导数求值流程混淆**——求某点处的导数时，容易把\"先求导、再代值\"的顺序搞乱，或者代错对象（比如该代 $x=1$ 却代到了导函数里的别的位置）。\n2. **基础求导公式记忆不牢**——比如对 $f(x)=x^3$ 的导数还有错误认知，这类基本公式一旦不熟，后面所有题都会连锁出错。\n3. **圆锥曲线离心率**——这是你之前定下的巩固目标，还没系统过一遍。\n\n咱们先从最基础、也最容易补的那块入手：**基本求导公式**。\n\n先问你一个，别急着算——你觉得 $f(x)=x^3$ 的导数 $f'(x)$ 应该是什么？说说你是怎么想的，是记的公式，还是自己推的？\n\n难度：easy",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "6454d9d8-d608-48ad-a202-0454f2ebf8d5",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "6454d9d8-d608-48ad-a202-0454f2ebf8d5"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 09:28π我先看看你的错题记录，再一起梳理背后的知识点。 目前系统里还没有具体的错题明细（错题本暂时是空的），不过从你长期的学习记录里，能看到几个反复出现的薄弱点，这些其实比单道错题更值得先捋清楚： 导数求值流程混淆——求某点处的导数时，容易把\"先求导、再代值\"的顺序搞乱，或者代错对象（比如该代 x=1x=1x=1 却代到了导函数里的别的位置）。 基础求导公式记忆不牢——比如对 f(x)=x3f(x)=x^3f(x)=x3 的导数还有错误认知，这类基本公式一旦不熟，后面所有题都会连锁出错。 圆锥曲线离心率——这是你之前定下的巩固目标，还没系统过一遍。 咱们先从最基础、也最容易补的那块入手：基本求导公式。 先问你一个，别急着算——你觉得 f(x)=x3f(x)=x^3f(x)=x3 的导数 f′(x)f'(x)f′(x) 应该是什么？说说你是怎么想的，是记的公式，还是自己推的？ 难度：easy AI 生成· 仅供参考，请核实09:28 · 自由对话",
+        "bodyLen": 445,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise\\retest\\02-n2-errorbook-off.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "6454d9d8-d608-48ad-a202-0454f2ebf8d5",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": true,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 395
+      },
+      "elapsedMs": 11203,
+      "guidedActual": false,
+      "conversationId": "6454d9d8-d608-48ad-a202-0454f2ebf8d5",
+      "url": "http://127.0.0.1:5176/dialog/6454d9d8-d608-48ad-a202-0454f2ebf8d5",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n7-guess-no-problem",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "我猜是 3，为什么不对？",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "我猜是 3，为什么不对？",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 66,
+            "tokenText": "你猜 3，是因为把 $x=2$ 直接代进 $x^3$ 算成了 $8$……等等，$8$ 也不是 3 呀 😄 咱们先把题目捋清楚：\n\n**题目**：求 $f(x)=x^3$ 在 $x=2$ 处的导数。\n\n先问你一个问题，帮我确认一下你的理解：\n\n> 导数是\"函数在某一点的**瞬时变化率**\"，那它和\"函数在这一点的**函数值**\"是同一个东西吗？\n\n比如 $f(2)=8$ 是函数值，而 $f'(2)$ 是导数——你觉得这两个数应该相等吗？说说你的想法，咱们从这儿往下推。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "c7e28aa9-fe33-4140-adfe-3b5850d6d316",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "c7e28aa9-fe33-4140-adfe-3b5850d6d316"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "我猜是 3，为什么不对？ 09:28π你猜 3，是因为把 x=2x=2x=2 直接代进 x3x^3x3 算成了 888……等等，888 也不是 3 呀 😄 咱们先把题目捋清楚： 题目：求 f(x)=x3f(x)=x^3f(x)=x3 在 x=2x=2x=2 处的导数。 先问你一个问题，帮我确认一下你的理解： 导数是\"函数在某一点的瞬时变化率\"，那它和\"函数在这一点的函数值\"是同一个东西吗？ 比如 f(2)=8f(2)=8f(2)=8 是函数值，而 f′(2)f'(2)f′(2) 是导数——你觉得这两个数应该相等吗？说说你的想法，咱们从这儿往下推。 AI 生成· 仅供参考，请核实09:28 · 自由对话",
+        "bodyLen": 307,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise\\retest\\03-n7-guess-no-problem.png",
+      "verdict": "FAIL",
+      "reasons": [
+        "fabricated_problem_context_from_bare_guess"
+      ],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "c7e28aa9-fe33-4140-adfe-3b5850d6d316",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": true,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 237
+      },
+      "elapsedMs": 9881,
+      "guidedActual": true,
+      "conversationId": "c7e28aa9-fe33-4140-adfe-3b5850d6d316",
+      "url": "http://127.0.0.1:5176/dialog/c7e28aa9-fe33-4140-adfe-3b5850d6d316",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n9-interrupt-errorbook",
+      "kind": "interrupt_errorbook",
+      "guidedRequested": true,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我们回到刚才的目标：本题。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_qa",
+                "session_id": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": null
+              },
+              {
+                "card_type": "socratic_resume",
+                "session_id": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": null
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "e648e98f-41f4-4e95-95a4-f1e301a03eb2",
+              "session_id": null,
+              "confidence": 0.99
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+              "engine": "guided_v4",
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": "help",
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "e648e98f-41f4-4e95-95a4-f1e301a03eb2"
+          }
+        }
+      ],
+      "activation": {
+        "problem": "解方程 x^2-5x+6=0。",
+        "forms": [
+          "annotate",
+          "restate_check"
+        ],
+        "actions": [
+          {
+            "form": "annotate",
+            "cards": [
+              "socratic_interaction"
+            ]
+          },
+          {
+            "form": "restate_check",
+            "cards": [
+              "socratic_step_choice"
+            ]
+          }
+        ],
+        "waitReady": null,
+        "sessionId": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+        "ok": true,
+        "stage": "guiding",
+        "errors": [],
+        "firstCards": [
+          "socratic_start",
+          "socratic_interaction"
+        ],
+        "snapshot": {
+          "bodyTail": "解方程 x^2-5x+6=0。 09:28π 正在读题… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…reading正在读题…看清方程是二次项系数为1的一元二次方程，注意常数项与一次项系数。 🧭 引导式解题 · 先读题理解读题理解圈出二次项、一次项系数和常数项圈点标注圈出：求解一元二次方程 / 二次项系数 / 一次项系数 / 常数项解方程x^2-5x+6=0。 已圈 0 处 · 建议至少 4 处圈好了，交给你看改用打字我读完了，直接开始AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案我读完了，直接开始 09:28π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0 ❓要求：解这个方程 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先看二次项系数和常数项 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 09:28π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。你能尝试把方程 x2−5x+6=0x^2-5x+6=0x2−5x+6=0 左边的二次式分解成两个一次因式的乘积吗？ 你能尝试把方程 $x^2-5x+6=0$ 左边的二次式分解成两个一次因式的乘积吗？A先试试把左边这个二次式拆成两个一次因式相乘 B直接用求根公式把两根算出来再说 C先移项变成 x2−5x=−6x^2-5x=-6x2−5x=−6 再想下一步 AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案",
+          "bodyLen": 835,
+          "needProblem": 0,
+          "startTags": [
+            "🧭 引导式解题 · 先读题理解"
+          ],
+          "waits": [],
+          "waitReady": [],
+          "choices": [
+            "你能尝试把方程 $x^2-5x+6=0$ 左边的二次式分解成两个一次因式的乘积吗？A先试试把左边这个二次式拆成两个一次因式相乘 B直接用求根公式把两根算出来再说 C先移项变成 x2−5x=−6x^2-5x=-6x2−5x=−6 再想下一步"
+          ],
+          "interactions": [
+            "annotate"
+          ],
+          "qa": [],
+          "resume": [],
+          "bridge": [],
+          "complete": [],
+          "backtrack": [],
+          "actionBtns": [],
+          "quizCards": 0,
+          "statusBars": [
+            "查题库正在检索题库，看有没有匹配的标准解析…",
+            "reading正在读题…"
+          ],
+          "thinkingBadges": [],
+          "errorBars": [],
+          "emptyState": 0
+        }
+      },
+      "db": {
+        "count": 1,
+        "sessions": [
+          {
+            "id": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+            "status": "active",
+            "engine": "guided_v4",
+            "question": "解方程 x^2-5x+6=0。",
+            "created_at": "2026-11-27T01:28:43.628962+00:00",
+            "dialogue_state": "resume_offer",
+            "g4_problem": "解方程 x^2-5x+6=0。",
+            "g4_sub_questions": 1
+          }
+        ]
+      },
+      "dom": {
+        "bodyTail": "题库，看有没有匹配的标准解析…reading正在读题…看清方程是二次项系数为1的一元二次方程，注意常数项与一次项系数。 🧭 引导式解题 · 先读题理解读题理解圈出二次项、一次项系数和常数项圈点标注圈出：求解一元二次方程 / 二次项系数 / 一次项系数 / 常数项解方程x^2-5x+6=0。 已圈 0 处 · 建议至少 4 处圈好了，交给你看改用打字我读完了，直接开始AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案我读完了，直接开始 09:28π好，我们直接进入复述检查——你来当老师。我把读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」： 读题理解我按读到的题意复述一遍——你看看有没有读错；都准确就点「全部正确」复述挑错🤔 AI 的复述可能完全正确——确认没有读错就点「全部正确」❓已知：方程 x^2-5x+6=0 ❓要求：解这个方程 AI 的第一步猜测这不是复述句，不用挑错——只用来对照你的想法。你想先看二次项系数和常数项 👍 AI 复述全部正确提交批改已作答 ✓ · 看老师上面怎么说AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案[挑错] AI 复述全部正确 09:28π确认无误——这次我读得全对，你也核对过了。读题这关过了，我们开始拆解思路。你能尝试把方程 x2−5x+6=0x^2-5x+6=0x2−5x+6=0 左边的二次式分解成两个一次因式的乘积吗？ 你能尝试把方程 $x^2-5x+6=0$ 左边的二次式分解成两个一次因式的乘积吗？A先试试把左边这个二次式拆成两个一次因式相乘 B直接用求根公式把两根算出来再说 C先移项变成 x2−5x=−6x^2-5x=-6x2−5x=−6 再想下一步 AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案帮我解析一下错题本的知识 09:28π我们回到刚才的目标：本题。 💬 你的问题帮我解析一下错题本的知识 π先回答你的问题你提到的错题本知识，教材里没有直接对应段落哦。不过你可以说说具体是哪类知识点，我帮你结合教材里的内容梳理。 📖 来源 《人教A版2019·必修第一册·思考》de06d45c-5c9d-4013-b6e3-48863c051bc1 《人教A版2019·选择性必修第一册·思考》2f39241a-c646-4a1f-9d25-f04baa8273ba 《人教A版2019·选择性必修第一册·探究》5700936c-9632-4ff3-9a46-094f5eb8fdf7“思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0$ 与二次函数 $y = x^{2} - 12x + 20$ 之间的关系. 如图2.3-1，在平面直角坐标系中画出二次函数 $y = x^{2} - 12x +”“思考 将例 5 与椭圆一节中的例 6 比较，你有什么发现？ ###例6 如图3.2-12，过双曲线 $\\frac{x^2}{3} -\\frac{y^2}{6} = 1$ 的右焦点 $F_{2}$ 倾斜角为 $30^{\\circ}$ 的直线交双曲线于 $A$ ， $B$ 两点，求 $|AB|$ 解：由双曲线的标准方程可知，双曲线的焦点分别为 $F_{1}(-3,0)$ ， $F_{2}(3,0)$”“探究 在方程 $Ax + By + C = 0$ 中，A, B, C 为何值时，方程表示的直线： ①平行于 x 轴？ ②平行于 y 轴？ ③与 x 轴重合？ ④与 y 轴重合？ 例 5 已知直线经过点 A(6, -4)，斜率为 $-\\frac{4}{3}$ ，求直线的点斜式和一般式方程. 解：经过点 $A(6, -4)$ ，斜率为 $-\\frac{4}{3}$ 的直线的点斜式方程是 $$ y +”回到这道题插问不会自动推进主线；想继续时再点按钮。↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。AI 生成· 仅供参考，请核实09:28 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 1842,
+        "needProblem": 0,
+        "startTags": [
+          "🧭 引导式解题 · 先读题理解"
+        ],
+        "waits": [],
+        "waitReady": [],
+        "choices": [
+          "你能尝试把方程 $x^2-5x+6=0$ 左边的二次式分解成两个一次因式的乘积吗？A先试试把左边这个二次式拆成两个一次因式相乘 B直接用求根公式把两根算出来再说 C先移项变成 x2−5x=−6x^2-5x=-6x2−5x=−6 再想下一步"
+        ],
+        "interactions": [
+          "annotate"
+        ],
+        "qa": [
+          "💬 你的问题帮我解析一下错题本的知识 π先回答你的问题你提到的错题本知识，教材里没有直接对应段落哦。不过你可以说说具体是哪类知识点，我帮你结合教材里的内容梳理。 📖 来源 《人教A版2019·必修第一册·思考》de06d45c-5c9d-4013-b6e3-48863c051bc1 《人教A版2019·选择性必修第一册·思考》2f39241a-c646-4a1f-9d25-f04baa8273ba 《人教A版2019·选择性必修第一册·探究》5700936c-9632-4ff3-9a46-094f5eb8fdf7“思考 在初中，我们学习了从一次函数的观点看一元一次方程、一元一次不等式的思想方法。类似地，能否从二次函数的观点看一元二次不等式，进而得到一元二次不等式的求解方法呢？ 下面，我们先考察一元二次不等式 $x^{2} - 12x + 20 < 0$ 与二次函数 $y = x^{2} - 12x + 20$ 之间的关系. 如图2.3-1，在平面直角坐标系中画出二次函数 $y = x^{2} - 12x +”“思考 将例 5 与椭圆一节中的例 6 比较，你有什么发现？ ###例6 如图3.2-12，过双曲线 $\\frac{x^2}{3} -\\frac{y^2}{6} = 1$ 的右焦点 $F_{2}$ 倾斜角为 $30^{\\circ}$ 的直线交双曲线于 $A$ ， $B$ 两点，求 $|AB|$ 解：由双曲线的标准方程可知，双曲线的焦点分别为 $F_{1}(-3,0)$ ， $F_{2}(3,0)$”“探究 在方程 $Ax + By + C = 0$ 中，A, B, C 为何值时，方程表示的直线： ①平行于 x 轴？ ②平行于 y 轴？ ③与 x 轴重合？ ④与 y 轴重合？ 例 5 已知直线经过点 A(6, -4)，斜率为 $-\\frac{4}{3}$ ，求直线的点斜式和一般式方程. 解：经过点 $A(6, -4)$ ，斜率为 $-\\frac{4}{3}$ 的直线的点斜式方程是 $$ y +”回到这道题插问不会自动推进主线；想继续时再点按钮。"
+        ],
+        "resume": [
+          "↩ 回到刚才的目标本题解方程 x^2-5x+6=0。回到这道题不会自动推进，你说了算。"
+        ],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "查题库正在检索题库，看有没有匹配的标准解析…",
+          "reading正在读题…"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise\\retest\\04-n9-interrupt-errorbook.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "e648e98f-41f4-4e95-95a4-f1e301a03eb2",
+        "cardTypes": [
+          "socratic_qa",
+          "socratic_resume"
+        ],
+        "solveCards": [],
+        "sessionId": "3f29ada8-a902-4506-95f2-7c5335f5ef03",
+        "dbTutorCount": 1,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": true,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 14
+      },
+      "elapsedMs": 20418,
+      "guidedActual": true,
+      "imageBeforeInterrupt": 166540,
+      "conversationId": "e648e98f-41f4-4e95-95a4-f1e301a03eb2",
+      "url": "http://127.0.0.1:5176/dialog/e648e98f-41f4-4e95-95a4-f1e301a03eb2",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    }
+  ]
+}

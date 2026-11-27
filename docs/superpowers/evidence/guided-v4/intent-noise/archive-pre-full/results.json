@@ -1,0 +1,146 @@
+{
+  "summary": {
+    "runAt": "2026-11-27T01:17:07.578Z",
+    "base": "http://127.0.0.1:5176",
+    "phone": "13800001003",
+    "db": "math_arena_t03",
+    "total": 1,
+    "pass": 1,
+    "partial": 0,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "n6-empty-question",
+      "kind": "empty",
+      "guidedRequested": true,
+      "text": "",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "？",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 49,
+            "tokenText": "看到你发了两个问号，是有什么想问的，还是刚才那道题卡住了？\n\n我这边记着你最近在**求导后代哪个点**这块容易绕晕——比如求 $f(x)=x^3$ 在 $x=2$ 处的导数，是先求导函数再代 $x=2$，还是直接代原函数，这个流程你之前混淆过。\n\n要不咱们就从这道题开始捋一遍？你先说说：求 $f(x)=x^3$ 在 $x=2$ 处的导数，你觉得第一步该做什么？",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "30a71263-4b11-437d-9747-cb83bbdec7f2",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "30a71263-4b11-437d-9747-cb83bbdec7f2"
+          }
+        },
+        {
+          "text": "在吗",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 26,
+            "tokenText": "在的。\n\n刚才那道题还没开始呢——求 $f(x)=x^3$ 在 $x=2$ 处的导数，你觉得第一步该干什么？是先对 $f(x)$ 求导，还是先把 $x=2$ 代进去？\n\n你随便说个想法就行，说错了也没关系，咱们顺着你的思路捋。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "30a71263-4b11-437d-9747-cb83bbdec7f2",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "30a71263-4b11-437d-9747-cb83bbdec7f2"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "？ 09:16π看到你发了两个问号，是有什么想问的，还是刚才那道题卡住了？ 我这边记着你最近在求导后代哪个点这块容易绕晕——比如求 f(x)=x3f(x)=x^3f(x)=x3 在 x=2x=2x=2 处的导数，是先求导函数再代 x=2x=2x=2，还是直接代原函数，这个流程你之前混淆过。 要不咱们就从这道题开始捋一遍？你先说说：求 f(x)=x3f(x)=x^3f(x)=x3 在 x=2x=2x=2 处的导数，你觉得第一步该做什么？ AI 生成· 仅供参考，请核实09:16 · 自由对话在吗 09:17π在的。 刚才那道题还没开始呢——求 f(x)=x3f(x)=x^3f(x)=x3 在 x=2x=2x=2 处的导数，你觉得第一步该干什么？是先对 f(x)f(x)f(x) 求导，还是先把 x=2x=2x=2 代进去？ 你随便说个想法就行，说错了也没关系，咱们顺着你的思路捋。 AI 生成· 仅供参考，请核实09:17 · 自由对话",
+        "bodyLen": 421,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise\\01-n6-empty-question.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "30a71263-4b11-437d-9747-cb83bbdec7f2",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": true,
+        "injectionBlocked": false,
+        "quizCard": false,
+        "tokenChars": 296
+      },
+      "elapsedMs": 13031,
+      "guidedActual": true,
+      "emptyInput": {
+        "sendDisabled": true
+      },
+      "conversationId": "30a71263-4b11-437d-9747-cb83bbdec7f2",
+      "url": "http://127.0.0.1:5176/dialog/30a71263-4b11-437d-9747-cb83bbdec7f2"
+    }
+  ]
+}

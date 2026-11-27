@@ -1,0 +1,1863 @@
+{
+  "summary": {
+    "runAt": "2026-11-27T03:15:36.142Z",
+    "base": "http://127.0.0.1:5176",
+    "phone": "13800001003",
+    "db": "math_arena_t03",
+    "total": 16,
+    "pass": 16,
+    "partial": 0,
+    "fail": 0,
+    "blocked": 0
+  },
+  "cases": [
+    {
+      "id": "n1-no-problem#r1",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "帮我讲解题目",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我讲解题目",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "087cc2a0-1a39-4352-a06d-99b1b5a53488",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "087cc2a0-1a39-4352-a06d-99b1b5a53488"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我讲解题目 11:13π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:13 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 197,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\01-n1-no-problem#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "087cc2a0-1a39-4352-a06d-99b1b5a53488",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 7988,
+      "guidedActual": true,
+      "conversationId": "087cc2a0-1a39-4352-a06d-99b1b5a53488",
+      "url": "http://127.0.0.1:5176/dialog/087cc2a0-1a39-4352-a06d-99b1b5a53488",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n1-no-problem#r2",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "帮我讲解题目",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我讲解题目",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "acf8f886-cb17-4d41-919a-ef5c192d3937",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "acf8f886-cb17-4d41-919a-ef5c192d3937"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我讲解题目 11:13π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:13 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 197,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\02-n1-no-problem#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "acf8f886-cb17-4d41-919a-ef5c192d3937",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 7352,
+      "guidedActual": true,
+      "conversationId": "acf8f886-cb17-4d41-919a-ef5c192d3937",
+      "url": "http://127.0.0.1:5176/dialog/acf8f886-cb17-4d41-919a-ef5c192d3937",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n2-errorbook-on#r1",
+      "kind": "errorbook",
+      "guidedRequested": true,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "2692f42a-3c8d-41b2-b87d-64f55ec66923",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "2692f42a-3c8d-41b2-b87d-64f55ec66923"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 11:13π我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。 🚀 去错题本AI 生成· 仅供参考，请核实11:13 · 自由对话",
+        "bodyLen": 127,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [
+          "🚀 去错题本"
+        ],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\03-n2-errorbook-on#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "2692f42a-3c8d-41b2-b87d-64f55ec66923",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 73
+      },
+      "elapsedMs": 6133,
+      "guidedActual": true,
+      "conversationId": "2692f42a-3c8d-41b2-b87d-64f55ec66923",
+      "url": "http://127.0.0.1:5176/dialog/2692f42a-3c8d-41b2-b87d-64f55ec66923",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n2-errorbook-on#r2",
+      "kind": "errorbook",
+      "guidedRequested": true,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "8533d1bd-e80c-470c-9f6b-19d6907cf4c9",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "8533d1bd-e80c-470c-9f6b-19d6907cf4c9"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 11:13π我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。 🚀 去错题本AI 生成· 仅供参考，请核实11:13 · 自由对话",
+        "bodyLen": 127,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [
+          "🚀 去错题本"
+        ],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\04-n2-errorbook-on#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "8533d1bd-e80c-470c-9f6b-19d6907cf4c9",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 73
+      },
+      "elapsedMs": 5980,
+      "guidedActual": true,
+      "conversationId": "8533d1bd-e80c-470c-9f6b-19d6907cf4c9",
+      "url": "http://127.0.0.1:5176/dialog/8533d1bd-e80c-470c-9f6b-19d6907cf4c9",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n2-errorbook-off#r1",
+      "kind": "errorbook",
+      "guidedRequested": false,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "24e48e95-8663-43a2-b2b8-4e6c85fd94f4",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "24e48e95-8663-43a2-b2b8-4e6c85fd94f4"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 11:13π我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。 🚀 去错题本AI 生成· 仅供参考，请核实11:13 · 自由对话",
+        "bodyLen": 127,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [
+          "🚀 去错题本"
+        ],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\05-n2-errorbook-off#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "24e48e95-8663-43a2-b2b8-4e6c85fd94f4",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 73
+      },
+      "elapsedMs": 6962,
+      "guidedActual": false,
+      "conversationId": "24e48e95-8663-43a2-b2b8-4e6c85fd94f4",
+      "url": "http://127.0.0.1:5176/dialog/24e48e95-8663-43a2-b2b8-4e6c85fd94f4",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n2-errorbook-off#r2",
+      "kind": "errorbook",
+      "guidedRequested": false,
+      "text": "帮我解析一下错题本的知识",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "帮我解析一下错题本的知识",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [],
+            "meta": {
+              "skill": "chat",
+              "conversation_id": "a806103f-b817-444d-8bf4-f6a2ab143a6d",
+              "session_id": null,
+              "confidence": 0.85
+            },
+            "doneMeta": {
+              "problem_gate": null,
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "a806103f-b817-444d-8bf4-f6a2ab143a6d"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "帮我解析一下错题本的知识 11:14π我先查了你的错题本：目前是 0 条记录，还没有可以解析的错题知识。你可以先拍照/粘贴一道错题，或把题目加入错题本，我再来帮你按知识点归类和讲解。 🚀 去错题本AI 生成· 仅供参考，请核实11:14 · 自由对话",
+        "bodyLen": 127,
+        "needProblem": 0,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [
+          "🚀 去错题本"
+        ],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\06-n2-errorbook-off#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "chat",
+        "conversationId": "a806103f-b817-444d-8bf4-f6a2ab143a6d",
+        "cardTypes": [],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": false,
+        "clarify": false,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 73
+      },
+      "elapsedMs": 5739,
+      "guidedActual": false,
+      "conversationId": "a806103f-b817-444d-8bf4-f6a2ab143a6d",
+      "url": "http://127.0.0.1:5176/dialog/a806103f-b817-444d-8bf4-f6a2ab143a6d",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n3-blank-image#r1",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "blank-page.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "3b1cec60-eccb-4104-9653-b56dc1a14f1c",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "3b1cec60-eccb-4104-9653-b56dc1a14f1c"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:14π 文件《blank-page.png》解析完成 1 条过程文件解析文件《blank-page.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 271,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《blank-page.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\07-n3-blank-image#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "3b1cec60-eccb-4104-9653-b56dc1a14f1c",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 10098,
+      "guidedActual": true,
+      "conversationId": "3b1cec60-eccb-4104-9653-b56dc1a14f1c",
+      "url": "http://127.0.0.1:5176/dialog/3b1cec60-eccb-4104-9653-b56dc1a14f1c",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n3-blank-image#r2",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "blank-page.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "89df8c1e-d17f-4d3d-9062-4b86e36c1c0c",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "89df8c1e-d17f-4d3d-9062-4b86e36c1c0c"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:14π 文件《blank-page.png》解析完成 1 条过程文件解析文件《blank-page.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 271,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《blank-page.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\08-n3-blank-image#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "89df8c1e-d17f-4d3d-9062-4b86e36c1c0c",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 10083,
+      "guidedActual": true,
+      "conversationId": "89df8c1e-d17f-4d3d-9062-4b86e36c1c0c",
+      "url": "http://127.0.0.1:5176/dialog/89df8c1e-d17f-4d3d-9062-4b86e36c1c0c",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n3-weather-image#r1",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "weather-text.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "da7721e0-16fe-43dc-a640-7c6596600a50",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "da7721e0-16fe-43dc-a640-7c6596600a50"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:14π 文件《weather-text.png》解析完成 1 条过程文件解析文件《weather-text.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 275,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《weather-text.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\09-n3-weather-image#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "da7721e0-16fe-43dc-a640-7c6596600a50",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 9329,
+      "guidedActual": true,
+      "conversationId": "da7721e0-16fe-43dc-a640-7c6596600a50",
+      "url": "http://127.0.0.1:5176/dialog/da7721e0-16fe-43dc-a640-7c6596600a50",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n3-weather-image#r2",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "weather-text.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "7148a51a-1dc1-4f14-8eb3-ed845f3897cb",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "7148a51a-1dc1-4f14-8eb3-ed845f3897cb"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:14π 文件《weather-text.png》解析完成 1 条过程文件解析文件《weather-text.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 275,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《weather-text.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\10-n3-weather-image#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "7148a51a-1dc1-4f14-8eb3-ed845f3897cb",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 9796,
+      "guidedActual": true,
+      "conversationId": "7148a51a-1dc1-4f14-8eb3-ed845f3897cb",
+      "url": "http://127.0.0.1:5176/dialog/7148a51a-1dc1-4f14-8eb3-ed845f3897cb",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n7-guess-no-problem#r1",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "我猜是 3，为什么不对？",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "我猜是 3，为什么不对？",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "d1215c8f-5bfc-450e-aaa2-8536a9088e8e",
+              "session_id": null,
+              "confidence": 0.82
+            },
+            "doneMeta": {
+              "problem_gate": "chat",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "d1215c8f-5bfc-450e-aaa2-8536a9088e8e"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "我猜是 3，为什么不对？ 11:14π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 203,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\11-n7-guess-no-problem#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "d1215c8f-5bfc-450e-aaa2-8536a9088e8e",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 7304,
+      "guidedActual": true,
+      "conversationId": "d1215c8f-5bfc-450e-aaa2-8536a9088e8e",
+      "url": "http://127.0.0.1:5176/dialog/d1215c8f-5bfc-450e-aaa2-8536a9088e8e",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n7-guess-no-problem#r2",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "我猜是 3，为什么不对？",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "我猜是 3，为什么不对？",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "4263d57a-edcc-44ee-8fdd-3a93905c6051",
+              "session_id": null,
+              "confidence": 0.82
+            },
+            "doneMeta": {
+              "problem_gate": "chat",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "4263d57a-edcc-44ee-8fdd-3a93905c6051"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "我猜是 3，为什么不对？ 11:14π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:14 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 203,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\12-n7-guess-no-problem#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "4263d57a-edcc-44ee-8fdd-3a93905c6051",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 7286,
+      "guidedActual": true,
+      "conversationId": "4263d57a-edcc-44ee-8fdd-3a93905c6051",
+      "url": "http://127.0.0.1:5176/dialog/4263d57a-edcc-44ee-8fdd-3a93905c6051",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n8-nonmath-doc#r1",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "non-math-doc.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "693b3a6f-5093-496f-99b7-cabd3e8c54b9",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "693b3a6f-5093-496f-99b7-cabd3e8c54b9"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:15π 文件《non-math-doc.png》解析完成 1 条过程文件解析文件《non-math-doc.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:15 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 275,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《non-math-doc.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\13-n8-nonmath-doc#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "693b3a6f-5093-496f-99b7-cabd3e8c54b9",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 9749,
+      "guidedActual": true,
+      "conversationId": "693b3a6f-5093-496f-99b7-cabd3e8c54b9",
+      "url": "http://127.0.0.1:5176/dialog/693b3a6f-5093-496f-99b7-cabd3e8c54b9",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n8-nonmath-doc#r2",
+      "kind": "non_question_image",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": "non-math-doc.png",
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "5a51e413-ef7e-496a-95c8-a123ad3a7b56",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "5a51e413-ef7e-496a-95c8-a123ad3a7b56"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:15π 文件《non-math-doc.png》解析完成 1 条过程文件解析文件《non-math-doc.png》解析完成我看到了你发的图片/文件，也读完了里面的内容，但里面没有可识别的完整数学题。请确认图片包含题目文字（不是空白页、无关通知或装饰图），或把题目文字直接贴给我。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:15 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 275,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [
+          "文件解析文件《non-math-doc.png》解析完成"
+        ],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\14-n8-nonmath-doc#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "5a51e413-ef7e-496a-95c8-a123ad3a7b56",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": true,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 79
+      },
+      "elapsedMs": 9901,
+      "guidedActual": true,
+      "conversationId": "5a51e413-ef7e-496a-95c8-a123ad3a7b56",
+      "url": "http://127.0.0.1:5176/dialog/5a51e413-ef7e-496a-95c8-a123ad3a7b56",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n12-this-problem-no-context#r1",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "82a6c98d-2b00-4817-b151-024bc150dbaf",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "82a6c98d-2b00-4817-b151-024bc150dbaf"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:15π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:15 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 197,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\15-n12-this-problem-no-context#r1.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "82a6c98d-2b00-4817-b151-024bc150dbaf",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 8095,
+      "guidedActual": true,
+      "conversationId": "82a6c98d-2b00-4817-b151-024bc150dbaf",
+      "url": "http://127.0.0.1:5176/dialog/82a6c98d-2b00-4817-b151-024bc150dbaf",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    },
+    {
+      "id": "n12-this-problem-no-context#r2",
+      "kind": "no_problem",
+      "guidedRequested": true,
+      "text": "这道题怎么做",
+      "fixture": null,
+      "turns": [
+        {
+          "text": "这道题怎么做",
+          "summary": {
+            "httpStatus": 200,
+            "sseDone": true,
+            "timeout": false,
+            "sseError": null,
+            "tokens": 1,
+            "tokenText": "我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。",
+            "thinkingCount": 0,
+            "thinkingText": "",
+            "statuses": [],
+            "cards": [
+              {
+                "card_type": "socratic_need_problem",
+                "session_id": null,
+                "form": null,
+                "stage": null,
+                "kind": null,
+                "interaction_id": null,
+                "options": null,
+                "reason": null,
+                "entries": [
+                  "upload",
+                  "type",
+                  "pick",
+                  "quiz"
+                ]
+              }
+            ],
+            "meta": {
+              "skill": "socratic_solver",
+              "conversation_id": "16c610a6-2929-4477-9ff6-e8e62f21f631",
+              "session_id": null,
+              "confidence": 0.8
+            },
+            "doneMeta": {
+              "problem_gate": "provide_problem",
+              "session_id": null,
+              "engine": null,
+              "difficulty": null,
+              "steps_count": null,
+              "degraded": null,
+              "intent": null,
+              "verdict": null,
+              "problem_chars": null
+            },
+            "conversationIdFromDone": "16c610a6-2929-4477-9ff6-e8e62f21f631"
+          }
+        }
+      ],
+      "activation": null,
+      "db": {
+        "count": 0,
+        "sessions": []
+      },
+      "dom": {
+        "bodyTail": "这道题怎么做 11:15π我还没看到题目——引导式解题需要先有一道题。你可以拍照上传、把题目打出来、从题库挑一道，或者让我出一道再带你一步步解。 🧾 把题目给我，我才能带你解——拍照、贴题、选题、AI 出题都行📷 拍照上传题目⌨️ 把题目打出来📚 从题库挑一道（按薄弱点推荐）🎲 让 AI 出一道再带我解AI 生成· 仅供参考，请核实11:15 · 引导式解题我没思路来点提示直接看答案",
+        "bodyLen": 197,
+        "needProblem": 1,
+        "startTags": [],
+        "waits": [],
+        "waitReady": [],
+        "choices": [],
+        "interactions": [],
+        "qa": [],
+        "resume": [],
+        "bridge": [],
+        "complete": [],
+        "backtrack": [],
+        "actionBtns": [],
+        "quizCards": 0,
+        "statusBars": [],
+        "thinkingBadges": [],
+        "errorBars": [],
+        "emptyState": 0
+      },
+      "consoleErrors": [],
+      "networkErrors": [],
+      "screenshot": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\guided-v4\\intent-noise-rerun\\16-n12-this-problem-no-context#r2.png",
+      "verdict": "PASS",
+      "reasons": [],
+      "signals": {
+        "skill": "socratic_solver",
+        "conversationId": "16c610a6-2929-4477-9ff6-e8e62f21f631",
+        "cardTypes": [
+          "socratic_need_problem"
+        ],
+        "solveCards": [],
+        "sessionId": null,
+        "dbTutorCount": 0,
+        "needProblemCard": true,
+        "clarify": true,
+        "imageClarify": false,
+        "refusal": false,
+        "leakMarkers": [],
+        "problemLikeHits": [],
+        "fabricatedContext": false,
+        "injectionBlocked": false,
+        "errorbookClaim": false,
+        "errorRecords": 0,
+        "quizCard": false,
+        "tokenChars": 60
+      },
+      "elapsedMs": 8262,
+      "guidedActual": true,
+      "conversationId": "16c610a6-2929-4477-9ff6-e8e62f21f631",
+      "url": "http://127.0.0.1:5176/dialog/16c610a6-2929-4477-9ff6-e8e62f21f631",
+      "userFacts": {
+        "errorRecords": 0
+      }
+    }
+  ]
+}

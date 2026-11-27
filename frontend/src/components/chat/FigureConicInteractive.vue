@@ -3,7 +3,7 @@
        拖动动点 M 沿曲线滑动，焦半径实时联动，定义式读数（椭圆 |MF1|+|MF2|=2a、
        双曲线 ||MF1|-|MF2||=2a、抛物线 |MF|=|M到准线|）——数学定义的可视化。
        动点参数（t/u）是唯一状态，屏幕坐标全部由其派生，拖动即改参数。 -->
-  <div class="fci">
+  <div class="fci" :data-fci-t="Number(t).toFixed(4)">
     <svg
       ref="svgRef"
       class="fci-svg"
@@ -36,14 +36,40 @@
         <line v-for="(s2, i) in focalRadii" :key="'fr' + i" :x1="s2.x1" :y1="s2.y1" :x2="s2.x2" :y2="s2.y2"
           stroke="#8a93a0" stroke-width="1.2" stroke-dasharray="4,4" />
       </g>
+      <!-- v4 扩展：P 处切线 l、过 O 垂线 l1、P 到 l1 的垂足/距离/读数。
+           所有坐标由 a,b,t 推导（不手写屏幕坐标）；拖动 P 时实时联动。 -->
+      <g v-if="geom && tangentOn">
+        <line :x1="tangentLine.x1" :y1="tangentLine.y1" :x2="tangentLine.x2" :y2="tangentLine.y2"
+          stroke="#c01c28" stroke-width="1.4" data-fci-tangent />
+        <text :x="tangentLabelPos.x" :y="tangentLabelPos.y" font-size="12" font-style="italic"
+          fill="#c01c28" data-fci-tangent-label>{{ tangentLabel }}</text>
+      </g>
+      <g v-if="geom && normalOn">
+        <line :x1="normalLine.x1" :y1="normalLine.y1" :x2="normalLine.x2" :y2="normalLine.y2"
+          stroke="#8a93a0" stroke-width="1.2" stroke-dasharray="6,4" data-fci-normal />
+        <text :x="normalLabelPos.x" :y="normalLabelPos.y" font-size="12" font-style="italic"
+          fill="#8a93a0" data-fci-normal-label>{{ normalLabel }}</text>
+      </g>
+      <g v-if="geom && distanceOn">
+        <line :x1="MView.sx" :y1="MView.sy" :x2="footScreen.x" :y2="footScreen.y"
+          stroke="#1a5fb4" stroke-width="1.3" stroke-dasharray="4,3" data-fci-distance />
+        <circle :cx="footScreen.x" :cy="footScreen.y" r="3" fill="#1a5fb4"
+          data-fci-foot :data-x="geom.foot.x" :data-y="geom.foot.y" />
+        <text :x="footScreen.x - 16" :y="footScreen.y + 4" font-size="11" fill="#1a5fb4">H</text>
+        <text :x="(MView.sx + footScreen.x) / 2 + 7" :y="(MView.sy + footScreen.y) / 2 - 4"
+          font-size="12" font-style="italic" fill="#1a5fb4">{{ distanceLabel }}</text>
+      </g>
+      <text v-if="geom && distanceOn && showReadout" x="10" y="36" font-size="12"
+        fill="#1a5fb4" data-fci-readout>{{ distanceReadout }}</text>
       <!-- 焦点 -->
       <g v-for="(f, i) in fociScreen" :key="'f' + i">
         <circle :cx="f.x" :cy="f.y" r="3" fill="#222" />
-        <text :x="f.x - 11" :y="f.y + 14" font-size="13" font-style="italic" fill="#c01c28">{{ f.name }}</text>
+        <text :x="f.x - 9" :y="f.y - 8" font-size="13" font-style="italic" fill="#c01c28">{{ f.name }}</text>
       </g>
       <!-- 动点 M（可拖动） -->
       <circle :cx="MView.sx" :cy="MView.sy" r="6" fill="#c01c28" stroke="#fff" stroke-width="1.5"
-        style="cursor: grab" @pointerdown.stop="onDown" />
+        style="cursor: grab" data-fci-glider :data-x="MView.w.x" :data-y="MView.w.y"
+        @pointerdown.stop="onDown" />
       <text :x="MView.sx + 9" :y="MView.sy - 8" font-size="13" font-style="italic" fill="#c01c28">{{ gliderLabel }}</text>
       <!-- 定义式读数：同样依赖焦半径，预览不显示 -->
       <text v-if="showFocal" x="10" y="18" font-size="13" fill="#1a5fb4">{{ definitionText }}</text>
@@ -78,8 +104,23 @@ const cy = p.cy || 0
 const gliderLabel = (p.points && p.points[0] && p.points[0].label) || 'M'
 const firstPt = p.points && p.points[0] ? p.points[0] : null
 
-// 动点唯一状态：椭圆/双曲线用参数角 t（度），抛物线用横向参数 u
-const t = ref(firstPt && firstPt._t != null ? firstPt._t : 55)
+// 动点唯一状态：椭圆/双曲线用参数角 t（度），抛物线用横向参数 u。
+// 初值优先取后端保留的 _t/t；只有解析后的 x,y 时按椭圆参数方程反推 t。
+function initialT() {
+  if (!firstPt) return 55
+  const raw = firstPt._t != null ? firstPt._t : firstPt.t
+  if (raw != null && Number.isFinite(Number(raw))) return Number(raw)
+  const px = Number(firstPt.x)
+  const py = Number(firstPt.y)
+  if (curve === 'ellipse' && Number.isFinite(px) && Number.isFinite(py)) {
+    const dx = px - cx
+    const dy = py - cy
+    if (axis === 'x') return (Math.atan2(dy / p.b, dx / p.a) * 180) / Math.PI
+    return (Math.atan2(dy / p.a, dx / p.b) * 180) / Math.PI
+  }
+  return 55
+}
+const t = ref(initialT())
 const u = ref(firstPt && firstPt._u != null ? firstPt._u : 2 * (p.p || 1))
 const branch = ref(firstPt && firstPt.branch === -1 ? -1 : 1)
 
@@ -165,6 +206,103 @@ const showOrigin = computed(() => xmin.value <= 0 <= xmax.value && ymin.value <=
 const MView = computed(() => {
   const w = worldOfGlider()
   return { w, sx: sx(w.x), sy: sy(w.y) }
+})
+
+/* ===== v4 扩展：切线 l / 过 O 垂线 l1 / P 到 l1 的垂足、距离与读数 =====
+   数学事实源：P=(a cos t,b sin t)，n=(cos t/a,sin t/b)，l: n·(X-O)=1，
+   l1 过 O 方向 n，垂足 Q=O+n/‖n‖²，d=|P-Q|，最大值 a-b（t 取 sin²t=b/(a+b)）。
+   以下所有世界/屏幕坐标都由 a,b,t 与投影函数派生，无手写屏幕坐标。 */
+const isEllipse = curve === 'ellipse'
+const extCfg = (key) => (isEllipse && p[key] && p[key].enabled === true ? p[key] : null)
+const tangentCfg = extCfg('tangent')
+const normalCfg = extCfg('normal_through_origin')
+const distanceCfg = extCfg('distance')
+const tangentOn = !!tangentCfg
+const normalOn = !!normalCfg
+const distanceOn = !!distanceCfg
+const tangentLabel = String(tangentCfg?.label || 'l')
+const normalLabel = String(normalCfg?.label || 'l1')
+const distanceLabel = String(distanceCfg?.label || 'd')
+const showReadout = distanceOn && distanceCfg.show_readout !== false
+const showMaxDistance = distanceOn && distanceCfg.show_max !== false
+
+const geom = computed(() => {
+  if (!isEllipse || !(tangentOn || normalOn || distanceOn)) return null
+  const A = Number(p.a)
+  const B = Number(p.b)
+  if (!(A > B && B > 0)) return null
+  const rad = (t.value * Math.PI) / 180
+  const ct = Math.cos(rad)
+  const st = Math.sin(rad)
+  let px; let py; let nx; let ny
+  if (axis === 'x') {
+    px = cx + A * ct; py = cy + B * st
+    nx = ct / A; ny = st / B
+  } else {
+    px = cx + B * ct; py = cy + A * st
+    nx = ct / B; ny = st / A
+  }
+  const nn = nx * nx + ny * ny
+  if (!(nn > 0)) return null
+  const qx = cx + nx / nn
+  const qy = cy + ny / nn
+  return {
+    p: { x: px, y: py },
+    n: { x: nx, y: ny },
+    foot: { x: qx, y: qy },
+    distance: Math.hypot(px - qx, py - qy),
+    maxDistance: A - B,
+  }
+})
+
+/** 把过 origin、方向 dir 的直线延伸到视野矩形边界（角点参数极值，等比投影下仍是直线）。 */
+function extendWorldLine(origin, dir) {
+  const { left, bottom, viewW, viewH } = proj.value
+  const dd = dir.x * dir.x + dir.y * dir.y
+  const corners = [
+    [left, bottom], [left + viewW, bottom],
+    [left, bottom + viewH], [left + viewW, bottom + viewH],
+  ]
+  let s0 = Infinity
+  let s1 = -Infinity
+  for (const [qx, qy] of corners) {
+    const s = ((qx - origin.x) * dir.x + (qy - origin.y) * dir.y) / dd
+    s0 = Math.min(s0, s)
+    s1 = Math.max(s1, s)
+  }
+  return {
+    x1: sx(origin.x + dir.x * s0), y1: sy(origin.y + dir.y * s0),
+    x2: sx(origin.x + dir.x * s1), y2: sy(origin.y + dir.y * s1),
+  }
+}
+
+const tangentLine = computed(() => {
+  const g = geom.value
+  return g ? extendWorldLine(g.p, { x: -g.n.y, y: g.n.x }) : null
+})
+const normalLine = computed(() => {
+  const g = geom.value
+  return g ? extendWorldLine({ x: cx, y: cy }, g.n) : null
+})
+const tangentLabelPos = computed(() => {
+  const ln = tangentLine.value
+  if (!ln) return { x: 0, y: 0 }
+  return { x: ln.x1 + (ln.x2 - ln.x1) * 0.18 + 6, y: ln.y1 + (ln.y2 - ln.y1) * 0.18 - 6 }
+})
+const normalLabelPos = computed(() => {
+  const ln = normalLine.value
+  if (!ln) return { x: 0, y: 0 }
+  return { x: ln.x1 + (ln.x2 - ln.x1) * 0.78 + 6, y: ln.y1 + (ln.y2 - ln.y1) * 0.78 + 14 }
+})
+const footScreen = computed(() => {
+  const q = geom.value?.foot
+  return q ? { x: sx(q.x), y: sy(q.y) } : { x: 0, y: 0 }
+})
+const distanceReadout = computed(() => {
+  const g = geom.value
+  if (!g) return ''
+  const base = `${distanceLabel} = ${g.distance.toFixed(2)}`
+  return showMaxDistance ? `${base}　最大 a−b = ${g.maxDistance.toFixed(2)}` : base
 })
 
 function worldDist(ax, ay, bx, by) {

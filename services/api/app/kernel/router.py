@@ -46,6 +46,14 @@ _PROBLEM_REF_RE = re.compile(
     r"第\s*[0-9０-９一二三四五六七八九十百]+\s*[题道小问]"
 )
 
+# 作答预设：消息把某个数字/选项当成“某道题”的答案，却没有题目上下文。
+# 这类输入必须进 socratic 的 need-problem 门禁，绝不能让 chat 从记忆里
+# 补出一道题（意图噪声 N7）。只在学生点亮引导技能时生效。
+_ANSWER_PRESUPPOSE_RE = re.compile(
+    r"我猜|我选|答案是|选的是|为什么不对|为什么错|错在哪|哪一步错|"
+    r"这一步|下一步|这步|不会做|做不出来"
+)
+
 # 平台数据查询意图（学情/错题本统计/任务/掌握度/报告…）——这些是「管家查询」类，
 # 走 chat（skills/chat 内 _butler_lookup 注入真实数据），绝不能被解题承接词劫持。
 # 2026-10-08 修复：真机实测「帮我分析一下我的学情可以吗」被 L0 承接词
@@ -265,6 +273,26 @@ class IntentRouter:
             if l2_result is not None:
                 # ===== L3 置信度闸门 =====
                 decision = self._apply_confidence_gate(l2_result, route_message)
+                # 学生点亮引导技能时，“我猜是 3 / 为什么不对”这类作答预设必须
+                # 回到 socratic 的 need-problem 门禁，不能被 chat 用记忆补题。
+                if (
+                    "socratic_solver" in pinned_ids
+                    and decision.skill_id != "socratic_solver"
+                    and _ANSWER_PRESUPPOSE_RE.search(route_message)
+                    and not _PLATFORM_QUERY_RE.search(route_message)
+                    and not _quiz_intent_redirect(route_message)
+                ):
+                    decision = RouteDecision(
+                        skill_id="socratic_solver",
+                        confidence=0.82,
+                        params={"question": message},
+                        need_clarify=False,
+                    )
+                    log.info(
+                        "router.pinned_answer_presupposition",
+                        decided=decision.skill_id,
+                        pinned=pinned_ids,
+                    )
                 latency = int((time.monotonic() - t0) * 1000)
                 if l0_hint is not None:
                     # slash 强提示：L2 高置信判给其他 skill 时覆盖；消息无实质任务

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # socratic_* 场景（引导 plan/分步/判答/选项生成/总结）路由到该模型；空=回退主通道。
     # 环境变量 GUIDED_SOLVE_MODEL（.env 已配置 xop3qwen80bnext）；对话/出题保持 4B 控成本。
     guided_solve_model: str = ""
+    # 引导式解题 v4（在线 move 引擎）总开关：只影响新会话；旧会话保持旧引擎。
+    # 默认关，灰度时通过 GUIDED_ENGINE_V4=1 显式开启。
+    guided_engine_v4: bool = False
 
     # -------------------- 火山方舟通道（豆包；独立供应商 = 真冗余 + 出题提速） --------------------
     # 强场景（socratic_*/smart_quiz*/qa_rag）首选；实测 doubao-seed-2.0-mini 关思考

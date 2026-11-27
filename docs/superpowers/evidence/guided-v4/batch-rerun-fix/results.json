@@ -1,0 +1,287 @@
+{
+  "generated_at": "2026-11-27T03:32:01.836Z",
+  "api": "http://127.0.0.1:8000",
+  "phone": "13800001002",
+  "engine_expected": "guided_v4",
+  "note": "题目来自 services/api/eval/problems_20.json（每 tier 前 3）与 DB chunks 教材切片（每片第 1 题）；answer/check 仅写入 sources.json 供事后核对，未进入聊天请求。",
+  "running": false,
+  "started_at": "2026-11-27T03:31:28.689Z",
+  "finished_at": "2026-11-27T03:32:01.836Z",
+  "summary": {
+    "target_total": 18,
+    "eval_target": 12,
+    "kb_target": 6,
+    "completed": 2,
+    "pass": 1,
+    "partial": 0,
+    "fail": 1,
+    "eval_completed": 1,
+    "kb_completed": 1,
+    "tiers": {
+      "basic": 1,
+      "medium": 0,
+      "gaokao": 0,
+      "contest": 0,
+      "textbook": 1
+    },
+    "knowledge_actions": 1,
+    "knowledge_with_citations": 1,
+    "db_g4_ok": 1,
+    "bridge_sessions": 0,
+    "complete_sessions": 1,
+    "raw_reasoning_sessions": 0,
+    "error_sessions": 1
+  },
+  "results": [
+    {
+      "source_id": "eval:basic-3",
+      "source_type": "eval",
+      "tier": "basic",
+      "question": "求 $\\sin 30°$ 的值",
+      "chunk_id": null,
+      "conversation_id": "93766a09-b950-4f2a-8cac-e41c7c46adc9",
+      "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+      "first_card": "socratic_step_choice",
+      "first_card_kind": "elicit",
+      "first_choice_options": 3,
+      "wait_ready_ms": 4120,
+      "wait_ready": true,
+      "reading_forms": [
+        "annotate",
+        "restate_check"
+      ],
+      "reading_actions": [
+        {
+          "form": "annotate",
+          "interaction_id": "ix_9ae634ff0033",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_interaction",
+              "form": "restate_check",
+              "stage": "reading",
+              "kind": null,
+              "options": null,
+              "interaction_id": "ix_daf816a63bbc",
+              "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+              "reason": "opening×reading×clarify×T1→restate_check[R4]"
+            }
+          ],
+          "error": null
+        },
+        {
+          "form": "restate_check",
+          "interaction_id": "ix_daf816a63bbc",
+          "http": 200,
+          "cards": [
+            {
+              "card_type": "socratic_wait",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+              "reason": null
+            }
+          ],
+          "error": null
+        }
+      ],
+      "knowledge_action": {
+        "attempted": true,
+        "http": 200,
+        "qa": {
+          "answer_head": "你问的这一步对应的是三角函数的核心公式推导逻辑哦，教材里提到和差角公式可以通过特殊角推导有用的等式，这部分是三角函数恒等变换的基础知识点。",
+          "citations": [
+            {
+              "chunk_id": "714b06d6-a09b-4286-b50b-cde9d5c1b35a",
+              "doc_title": "人教A版2019·必修第一册·练习",
+              "quote_head": "练习 1. 利用和 (差)角公式，求下列各式的值 : (1) $\\sin 15^{\\circ}$ ; (2) $\\cos 75^{\\circ}$ ; (3) $\\sin 75^{\\circ}$ ; (4) $\\tan 15^{\\circ}$"
+            },
+            {
+              "chunk_id": "e9769d66-f07c-42ea-abcf-e4675bd60aaa",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 公式一表明终边相同的角的同一三角函数值相等，那么，终边相同的角的三个三角函数值之间是否也有某种关系呢？ 因为三个三角函数值都是由角的终边与单位圆交点所唯一确定的，所以终边相同的角的三个三角函数值一定有内在联系。由公式一可知，我们不妨讨"
+            },
+            {
+              "chunk_id": "a6e8d487-2b78-4baf-a5f2-e5359976a085",
+              "doc_title": "人教A版2019·必修第一册·探究",
+              "quote_head": "探究 和 (差)角公式中， $\\alpha$ ， $\\beta$ 都是任意角。如果令 $\\alpha$ 为某些特殊角，就能得到许多有用的公式。你能从和 (差)角公式出发推导出诱导公式吗？你还能得到哪些等式？ 例3 已知 $\\sin \\alp"
+            }
+          ]
+        },
+        "backtrack": null,
+        "resume_ticket": "rt-1",
+        "cards": [
+          {
+            "card_type": "socratic_qa",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+            "reason": null
+          },
+          {
+            "card_type": "socratic_resume",
+            "form": null,
+            "stage": null,
+            "kind": null,
+            "options": null,
+            "interaction_id": null,
+            "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+            "reason": null
+          }
+        ],
+        "error": null
+      },
+      "answer": {
+        "picked": "先画一个含 $30^\\circ$ 角的直角三角形，看看各边关系",
+        "http": 200,
+        "verdict": "correct",
+        "cards": [
+          {
+            "card_type": "socratic_step_choice",
+            "form": null,
+            "stage": null,
+            "kind": "elicit",
+            "options": 3,
+            "interaction_id": "m_5caedd46",
+            "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+            "reason": null
+          }
+        ],
+        "tokens_tail": [
+          "对，这一步成立。",
+          "我们先抓住这一步：求 $\\sin 30°$ 的值。你打算从哪儿入手？"
+        ],
+        "error": null
+      },
+      "bridge_seen": false,
+      "complete_seen": true,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [],
+      "db_check": {
+        "found": true,
+        "engine": "guided_v4",
+        "has_g4_problem": true,
+        "has_g4_budget": true,
+        "has_g4_evidence": true,
+        "retrieval_trace_len": 3,
+        "evidence_citations_len": 0,
+        "dialogue_state": "terminal",
+        "moves_used": 3,
+        "difficulty": "medium",
+        "committed_moves": 3,
+        "problem_text_head": "求 $\\sin 30°$ 的值"
+      },
+      "snapshot": {
+        "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+        "problem_revision": 1,
+        "turn_revision": 3,
+        "job_generation": 1,
+        "job_status_seq": 1,
+        "belief_version": 2,
+        "stage": "terminal",
+        "status_text": "题目已经解完，正在组织下一步引导",
+        "readiness": "ready",
+        "current_segment": "seg1",
+        "active_goal_public": null,
+        "active_card_ref": "m_5caedd46",
+        "can_actions": [
+          "abandon_problem"
+        ],
+        "safe_error_code": null
+      },
+      "elapsed_ms": 26783,
+      "status": "PASS",
+      "answers": [
+        {
+          "picked": "先画一个含 $30^\\circ$ 角的直角三角形，看看各边关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_step_choice",
+              "form": null,
+              "stage": null,
+              "kind": "elicit",
+              "options": 3,
+              "interaction_id": "m_5caedd46",
+              "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+              "reason": null
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "我们先抓住这一步：求 $\\sin 30°$ 的值。你打算从哪儿入手？"
+          ],
+          "error": null
+        },
+        {
+          "picked": "先画一个含 $30^\\circ$ 角的直角三角形，看边的关系",
+          "http": 200,
+          "verdict": "correct",
+          "cards": [
+            {
+              "card_type": "socratic_complete",
+              "form": null,
+              "stage": null,
+              "kind": null,
+              "options": null,
+              "interaction_id": null,
+              "session_id": "f3d58e5c-ea2c-43ec-b12d-fb917bec36c3",
+              "reason": "all_goals_done"
+            }
+          ],
+          "tokens_tail": [
+            "对，这一步成立。",
+            "这道题我们先走到这里。下面是我记录的已完成目标和还需要确认的地方。"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "source_id": "kb:73a79c97",
+      "source_type": "kb",
+      "tier": "textbook",
+      "question": "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，每次落下后反弹的高度都是原来高度的0.61倍. (1) 当它第 6 次着地时，经过的总路程是多少 (精确到 $1 \\mathrm{~cm}$ )？ (2) 至少在第几次着地后，它经过的总路程能达到 $400 \\mathrm{~cm}$ ?",
+      "chunk_id": "73a79c97-dc2a-48bf-948f-5ad0e2e245fd",
+      "ground_truth": null,
+      "conversation_id": "4a2617ca-115e-4e5a-9e17-54024ae7a568",
+      "session_id": null,
+      "first_card": null,
+      "first_card_kind": null,
+      "first_choice_options": 0,
+      "wait_ready_ms": null,
+      "wait_ready": null,
+      "reading_forms": [],
+      "reading_actions": [],
+      "knowledge_action": null,
+      "answer": null,
+      "bridge_seen": false,
+      "complete_seen": false,
+      "degraded_seen": false,
+      "raw_reasoning": {
+        "seen": false,
+        "thinking_events": 0,
+        "hits": []
+      },
+      "errors": [
+        "start:no_session_id"
+      ],
+      "db_check": null,
+      "snapshot": null,
+      "elapsed_ms": 6354,
+      "status": "FAIL"
+    }
+  ]
+}
