@@ -4,18 +4,20 @@
 - `settings.curriculum_topic_linking` 默认关闭（关 = 旧检索/回溯行为不变）；
 - `merge_topic_tags` 只改 `g4_problem`（保留同层其它键）；
 - 后台标注失败（tagger 抛异常）不破坏写回，不追加任何 plan 更新；
-- DB 级失败（事务被中毒）被 savepoint 隔离，回滚只回滚标注，后续 commit 仍持久化
-  求解写回（不是 solve failed）；
+- DB 级失败（事务被中毒，甚至被 `tag_problem` 吞成 empty）/ 8s 超时 / 写回失败都由
+  **独立 session** 隔离：只丢弃标注会话，求解写回仍能 commit（不是 solve failed）；
 - 空 / error 标注结果保留旧 tags；
 - 非 guided_v4 会话不标注；
 - 引擎 `_plan_topics`：flag 关 → None（即使 plan 里有旧 topics）；flag 开 →
   只返回带非空 `code` 的 dict，坏条目忽略。
 
-除 savepoint 语义 fake 外不连数据库、不调用外部 API：FakeDB / fake tagger。
+除 session/事务语义 fake 外不连数据库、不调用外部 API：FakeStore / FakeSessionFactory /
+fake tagger。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -33,7 +35,7 @@ SESSION_ID = "00000000-0000-0000-0000-0000000000aa"
 
 
 # --------------------------------------------------------------------------- #
-# Fake DB：区分 SELECT plan 与 UPDATE plan 两类 SQL，并模拟 SAVEPOINT 回滚。
+# Fake DB：模拟独立 session / 共享库；commit 在 aborted 事务上静默回滚。
 # --------------------------------------------------------------------------- #
 
 
@@ -51,70 +53,122 @@ class _FakeResult:
         return self._row
 
 
-class _FakeSavepoint:
-    """模拟 PostgreSQL SAVEPOINT：异常时回滚快照，正常退出则保留。"""
+class _FakeStore:
+    """共享的持久化库：不同 session 提交到同一份 committed 状态。"""
 
-    def __init__(self, db: "FakeBgDB") -> None:
-        self._db = db
-        self._snapshot: dict | None = None
-        self._aborted_snapshot = False
-
-    async def __aenter__(self) -> "_FakeSavepoint":
-        self._snapshot = dict(self._db.pending)
-        self._aborted_snapshot = self._db.aborted
-        return self
-
-    async def __aexit__(self, exc_type, exc, tb) -> bool:
-        if exc_type is not None:
-            # ROLLBACK TO SAVEPOINT：撤销本 savepoint 内的写入并恢复正常事务状态。
-            self._db.pending = dict(self._snapshot or {})
-            self._db.aborted = self._aborted_snapshot
-            self._db.savepoints_rolled_back += 1
-        return False
-
-
-class FakeBgDB:
     def __init__(self, *, engine_name: str = "guided_v4", problem: dict | None = None) -> None:
         self.engine_name = engine_name
         self.problem = problem
-        self.calls: list[tuple[str, dict | None]] = []
-        self.pending: dict = {}
         self.committed: dict = {}
+        self.commits = 0
+
+
+class _FakeSession:
+    """模拟 PostgreSQL session：
+
+    - 任一语句错误把事务标记为 aborted（整条事务不可用）；
+    - 在 aborted 事务上 ``commit()`` 本身成功，但所有写入被静默回滚
+      （这正是 re-review 指出的“solve 写回静默消失”行为）。
+    """
+
+    def __init__(self, store: _FakeStore, *, commit_error: bool = False) -> None:
+        self.store = store
+        self.pending: dict = {}
         self.aborted = False
-        self.savepoints_rolled_back = 0
+        self.closed = False
+        self.commit_error = commit_error
+        self.updates: list[dict] = []
 
     async def execute(self, statement, params=None):
         sql = str(statement)
-        self.calls.append((sql, params))
         if "UPDATE tutor_sessions" in sql:
             payload = json.loads((params or {}).get("payload") or "{}")
             self.pending.update(payload)
+            self.updates.append(payload)
             return None
-        return _FakeResult(_FakeRow(self.engine_name, self.problem))
-
-    def begin_nested(self) -> _FakeSavepoint:
-        return _FakeSavepoint(self)
+        return _FakeResult(_FakeRow(self.store.engine_name, self.store.problem))
 
     def poison(self) -> None:
         """模拟一条语句错误：PostgreSQL 会中止整条事务。"""
         self.aborted = True
 
     async def commit(self) -> None:
+        if self.commit_error:
+            raise DBAPIError("COMMIT", {}, Exception("commit failed"))
         if self.aborted:
-            raise RuntimeError("transaction is aborted")
-        self.committed = dict(self.pending)
+            # PostgreSQL：COMMIT 在 aborted 事务上成功但静默回滚全部写入。
+            self.pending = {}
+            return
+        self.store.committed.update(self.pending)
+        self.store.commits += 1
 
-    def updates(self) -> list[dict]:
-        """返回所有 plan merge 的 payload（JSON 已解码）。"""
-        payloads = []
-        for sql, params in self.calls:
-            if "UPDATE tutor_sessions" in sql:
-                payloads.append(json.loads((params or {}).get("payload") or "{}"))
-        return payloads
+    async def rollback(self) -> None:
+        self.pending = {}
+        self.aborted = False
+
+    async def close(self) -> None:
+        self.closed = True
+
+    async def __aenter__(self) -> "_FakeSession":
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        # AsyncSession 上下文退出：回滚未提交事务并关闭，不掩盖异常。
+        self.pending = {}
+        self.aborted = False
+        self.closed = True
+        return False
+
+
+class FakeSessionFactory:
+    """可注入的 async_sessionmaker 替身：每次调用产出一个独立 session。"""
+
+    def __init__(self, store: _FakeStore, *, commit_error: bool = False) -> None:
+        self.store = store
+        self.commit_error = commit_error
+        self.sessions: list[_FakeSession] = []
+
+    def __call__(self) -> _FakeSession:
+        session = _FakeSession(self.store, commit_error=self.commit_error)
+        self.sessions.append(session)
+        return session
+
+    @property
+    def tag_sessions(self) -> list[_FakeSession]:
+        return self.sessions
+
+
+def _solve_session(store: _FakeStore) -> _FakeSession:
+    """求解侧 session（模拟 `_bg_solve_and_writeback` 的 bg_db），与标注完全隔离。"""
+    return _FakeSession(store)
 
 
 async def _noop_chat(messages, *, temperature, max_tokens, thinking, scene):
     return None
+
+
+async def _run_solve_write_then_tag(
+    store: _FakeStore,
+    tag_fn,
+    *,
+    commit_error: bool = False,
+) -> tuple[_FakeSession, FakeSessionFactory]:
+    """模拟写回顺序：belief 先写，标注在独立 session 上跑，最后 commit 求解 session。
+
+    生产代码会先 commit 求解事务再标注（避免与 bg_db 未提交行锁自锁）；这里刻意让
+    求解事务在标注期间保持未提交，以证明隔离更强：即使标注失败/被取消，也绝不触碰
+    求解 session 的 pending 写入。
+    """
+    solve_db = _solve_session(store)
+    factory = FakeSessionFactory(store, commit_error=commit_error)
+    await SocraticSolverExecutor._write_plan_merge(
+        solve_db, SESSION_ID, {"g4_belief": {"status": "ready"}}
+    )
+    await SocraticSolverExecutor._tag_and_merge_plan(
+        factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=tag_fn
+    )
+    await solve_db.commit()
+    return solve_db, factory
 
 
 # --------------------------------------------------------------------------- #
@@ -154,65 +208,93 @@ def test_merge_topic_tags_sets_g4_problem_only():
 
 
 # --------------------------------------------------------------------------- #
-# (c) 后台标注失败不破坏写回
+# (c) 后台标注失败不破坏求解写回（标注跑在独立 session 上）
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.asyncio
 async def test_bg_topic_tag_failure_does_not_break_writeback():
-    db = FakeBgDB(problem={"text": "求最小值", "revision": 1})
-    executor = SocraticSolverExecutor()
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1})
 
     async def boom(*args, **kwargs):
         raise RuntimeError("tagger down")
 
-    # 模拟写回顺序：belief 先落，标注后跑且必须吞掉异常。
-    await SocraticSolverExecutor._write_plan_merge(
-        db, SESSION_ID, {"g4_belief": {"status": "ready"}}
-    )
-    await executor._tag_and_merge_plan(
-        db, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=boom
-    )
+    solve_db, factory = await _run_solve_write_then_tag(store, boom)
 
-    updates = db.updates()
-    assert updates and updates[0]["g4_belief"] == {"status": "ready"}
-    # 标注失败绝不写 g4_problem（旧 tags / 旧题面原样保留）
-    assert all("g4_problem" not in payload for payload in updates)
+    assert store.committed["g4_belief"] == {"status": "ready"}
+    assert "g4_problem" not in store.committed
+    # 标注用自己的 session；求解事务从未执行标注语句。
+    assert factory.tag_sessions and all(s is not solve_db for s in factory.tag_sessions)
 
 
 @pytest.mark.asyncio
-async def test_db_level_tag_failure_isolated_by_savepoint():
-    """DB 级标注失败只回滚 savepoint，绝不拖垮已验证的求解写回。
+async def test_swallowed_db_error_does_not_poison_solve_writeback():
+    """tag_problem 吞掉 DB 错误后返回 empty —— savepoint 版本会静默回滚写回。"""
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1})
 
-    PostgreSQL 中语句错误会中止整条事务（Python catch 无法恢复）；若标注与求解共用
-    事务却不隔离，后续 commit 会回滚 belief，表现为 solve_failed。这里用带 savepoint
-    语义的 fake 复现：标注把会话标成 aborted 后抛 DBAPIError，helper 必须让
-    savepoint 回滚并恢复事务，调用方随后的 commit 仍持久化 belief。
-    """
-    db = FakeBgDB(problem={"text": "求最小值", "revision": 1})
-    executor = SocraticSolverExecutor()
-
-    async def poisoned_tag(db_, chat_fn_, problem_text, *, taxonomy_version):
-        # 模拟一条语句导致事务中止（asyncpg：整条事务进入 aborted 状态）。
-        db_.poison()
-        raise DBAPIError(
-            "SELECT broken", {}, Exception("current transaction is aborted")
+    async def poisoned_empty_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+        tag_db.poison()
+        return TopicTagResult(
+            topics=[], queries=[], status="empty", taxonomy_version=taxonomy_version
         )
 
-    await SocraticSolverExecutor._write_plan_merge(
-        db, SESSION_ID, {"g4_belief": {"status": "ready"}}
-    )
-    await executor._tag_and_merge_plan(
-        db, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=poisoned_tag
+    _solve_db, _factory = await _run_solve_write_then_tag(store, poisoned_empty_tag)
+
+    assert store.committed["g4_belief"] == {"status": "ready"}
+    assert "g4_problem" not in store.committed
+
+
+@pytest.mark.asyncio
+async def test_dbapi_error_in_tagger_does_not_poison_solve_writeback():
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1})
+
+    async def raising_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+        tag_db.poison()
+        raise DBAPIError("SELECT broken", {}, Exception("current transaction is aborted"))
+
+    _solve_db, _factory = await _run_solve_write_then_tag(store, raising_tag)
+
+    assert store.committed["g4_belief"] == {"status": "ready"}
+    assert "g4_problem" not in store.committed
+
+
+@pytest.mark.asyncio
+async def test_tagger_timeout_does_not_poison_solve_writeback(monkeypatch):
+    """8s 超时（wait_for 取消）不得留下 invalid session 影响求解 commit。"""
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1})
+    monkeypatch.setattr(SocraticSolverExecutor, "_TOPIC_TAG_TIMEOUT_S", 0.01)
+
+    async def slow_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+        await asyncio.sleep(5)  # 被 wait_for 取消
+
+    _solve_db, factory = await _run_solve_write_then_tag(store, slow_tag)
+
+    assert store.committed["g4_belief"] == {"status": "ready"}
+    assert "g4_problem" not in store.committed
+    assert all(session.closed for session in factory.tag_sessions)
+
+
+@pytest.mark.asyncio
+async def test_merge_phase_failure_does_not_poison_solve_writeback():
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1})
+
+    async def ok_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+        return TopicTagResult(
+            topics=[TopicTag("cnm_h252", "均值", 0.9, "E(X)")],
+            queries=["均值 教材"],
+            status="ok",
+            taxonomy_version=taxonomy_version,
+        )
+
+    _solve_db, factory = await _run_solve_write_then_tag(
+        store, ok_tag, commit_error=True
     )
 
-    # savepoint 回滚恢复事务；调用方的 commit 成功持久化 belief，且没有 solve_failed。
-    await db.commit()
-    assert db.aborted is False
-    assert db.savepoints_rolled_back == 1
-    assert db.committed["g4_belief"] == {"status": "ready"}
-    assert "g4_problem" not in db.committed
-    assert "solve_failed" not in db.committed
+    # 写回 session commit 失败只丢弃标注；求解 belief 仍落库。
+    assert store.committed["g4_belief"] == {"status": "ready"}
+    assert "g4_problem" not in store.committed
+    # Phase 1 + Phase 2 各一个 session。
+    assert len(factory.tag_sessions) == 2
 
 
 # --------------------------------------------------------------------------- #
@@ -222,7 +304,7 @@ async def test_db_level_tag_failure_isolated_by_savepoint():
 
 @pytest.mark.asyncio
 async def test_tag_and_merge_plan_only_rewrites_topics():
-    db = FakeBgDB(
+    store = _FakeStore(
         problem={
             "text": "求最小值",
             "revision": 3,
@@ -230,6 +312,7 @@ async def test_tag_and_merge_plan_only_rewrites_topics():
             "topic_queries": ["旧查询"],
         }
     )
+    factory = FakeSessionFactory(store)
 
     async def fake_tag(*args, **kwargs):
         return TopicTagResult(
@@ -240,12 +323,12 @@ async def test_tag_and_merge_plan_only_rewrites_topics():
         )
 
     await SocraticSolverExecutor._tag_and_merge_plan(
-        db, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=fake_tag
+        factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=fake_tag
     )
 
-    updates = db.updates()
-    assert len(updates) == 1
-    problem = updates[0]["g4_problem"]
+    # Phase 1 读 + Phase 2 写，各一个独立 session。
+    assert len(factory.tag_sessions) == 2
+    problem = store.committed["g4_problem"]
     assert problem["text"] == "求最小值"
     assert problem["revision"] == 3
     assert problem["topics"][0]["code"] == "cnm_h252"
@@ -260,35 +343,39 @@ async def test_tag_and_merge_plan_only_rewrites_topics():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["empty", "error"])
 async def test_empty_or_error_tag_result_keeps_previous_tags(status):
-    db = FakeBgDB(
+    store = _FakeStore(
         problem={"text": "求最小值", "topics": [{"code": "old"}], "topic_queries": ["旧"]}
     )
+    factory = FakeSessionFactory(store)
 
     async def empty_tag(*args, **kwargs):
         return TopicTagResult(topics=[], queries=[], status=status, taxonomy_version="v1")
 
     await SocraticSolverExecutor._tag_and_merge_plan(
-        db, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=empty_tag
+        factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=empty_tag
     )
 
-    assert db.updates() == []
+    # 只有 Phase 1（读+标注）；没有 topics 就不开写 session。
+    assert len(factory.tag_sessions) == 1
+    assert store.committed == {}
 
 
 @pytest.mark.asyncio
 async def test_non_v4_session_skips_tagging():
     calls: list[str] = []
-    db = FakeBgDB(engine_name="socratic_v2", problem={"text": "求最小值"})
+    store = _FakeStore(engine_name="socratic_v2", problem={"text": "求最小值"})
+    factory = FakeSessionFactory(store)
 
     async def fake_tag(*args, **kwargs):
         calls.append("tagged")
         return TopicTagResult(status="ok")
 
     await SocraticSolverExecutor._tag_and_merge_plan(
-        db, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=fake_tag
+        factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=fake_tag
     )
 
     assert calls == []
-    assert db.updates() == []
+    assert store.committed == {}
 
 
 # --------------------------------------------------------------------------- #

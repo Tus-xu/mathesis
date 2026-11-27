@@ -755,7 +755,7 @@ class SocraticSolverExecutor(SkillExecutor):
 
     @staticmethod
     async def _tag_and_merge_plan(
-        db: Any,
+        session_factory: Any,
         session_id: str,
         problem_text: str,
         *,
@@ -765,13 +765,16 @@ class SocraticSolverExecutor(SkillExecutor):
     ) -> None:
         """后台题目 → 课标概念标注，只把 tags 合并进 `g4_problem`。
 
-        标注是增强能力：非 guided_v4 会话 / 空题面直接跳过；空 / error 结果保留上一轮
-        tags；provider 失败或 8s 超时只记日志（`socratic.topic_tag_failed`），绝不外抛
-        ——后台求解写回不能因标注失败而失败或回滚。
+        标注跑在**独立 session** 上，绝不占用求解的 `bg_db` 事务。PostgreSQL 中任何
+        语句错误都会中止整条事务（即使 Python catch 也无法恢复），而 `tag_problem`
+        会把 DB 错误吞掉后返回 empty；若与求解共用事务，后续 commit 会静默回滚已验证
+        的求解写回。因此：
 
-        整个标注体包在 `db.begin_nested()` SAVEPOINT 内：PostgreSQL 中任何语句错误
-        都会中止整条事务（Python catch 无法恢复），只有回滚到 savepoint 才能保证
-        前面已写入的求解 payload / belief 不被拖拽回滚。
+        Phase 1：独立 session 读 plan + 标注（8s 超时），session 结束即丢弃其事务；
+        Phase 2：只有拿到 topic 才再开一个全新 session 写回并显式 commit。
+
+        任一步失败（含超时 / 被吞掉的 DB 错误 / 写回失败）只记
+        `socratic.topic_tag_failed`，绝不触碰或回滚求解事务。
         """
         from sqlalchemy import text
 
@@ -787,8 +790,12 @@ class SocraticSolverExecutor(SkillExecutor):
                 tag_fn = tag_fn or tag_problem
                 taxonomy_version = taxonomy_version or DEFAULT_TAXONOMY_VERSION
 
-            async with db.begin_nested():
-                row = await db.execute(
+            problem: dict = {}
+            result: Any = None
+            # Phase 1：专用 session。无论标注成功、抛错还是被吞成 empty，都随
+            # `async with` 关闭并回滚，不会污染求解事务。
+            async with session_factory() as tag_db:
+                row = await tag_db.execute(
                     text(
                         "SELECT plan->>'engine' AS engine, plan->'g4_problem' AS problem "
                         "FROM tutor_sessions WHERE id=:sid"
@@ -798,27 +805,37 @@ class SocraticSolverExecutor(SkillExecutor):
                 rec = row.first()
                 if not rec or str(rec.engine or "") != "guided_v4":
                     return
-                problem = rec.problem or {}
-                if isinstance(problem, str):
+                raw_problem = rec.problem or {}
+                if isinstance(raw_problem, str):
                     with contextlib.suppress(Exception):
-                        problem = json.loads(problem)
-                if not isinstance(problem, dict):
+                        raw_problem = json.loads(raw_problem)
+                if not isinstance(raw_problem, dict):
                     return
-
+                problem = raw_problem
                 result = await asyncio.wait_for(
-                    tag_fn(db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
+                    tag_fn(tag_db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
                     timeout=SocraticSolverExecutor._TOPIC_TAG_TIMEOUT_S,
                 )
-                # 只合并有 topic 的结果；empty / error 保持旧 tags 不动。
-                if result is None or not getattr(result, "topics", None):
-                    return
+                # tag_problem 会把 ok/low_confidence 结果写入 problem_topic_tags 缓存；
+                # 在独立 session 上 best-effort 提交（旧实现靠 bg_db.commit 落缓存）。
+                # 提交失败只丢缓存；若事务已被语句错误中止，commit 会静默回滚，均不影响
+                # 求解事务或后续 Phase 2 的 plan 写入。
+                with contextlib.suppress(Exception):
+                    await tag_db.commit()
 
-                from app.services.curriculum_topic_linker import merge_topic_tags
+            # 空 / error 结果保持旧 tags 不动，也不开写 session。
+            if result is None or not getattr(result, "topics", None):
+                return
 
-                merged = merge_topic_tags({"g4_problem": problem}, result)
+            from app.services.curriculum_topic_linker import merge_topic_tags
+
+            merged = merge_topic_tags({"g4_problem": problem}, result)
+            # Phase 2：全新 session 写回并 commit；失败同样只影响它自己。
+            async with session_factory() as write_db:
                 await SocraticSolverExecutor._write_plan_merge(
-                    db, session_id, {"g4_problem": merged["g4_problem"]}
+                    write_db, session_id, {"g4_problem": merged["g4_problem"]}
                 )
+                await write_db.commit()
         except Exception as exc:  # noqa: BLE001 - 标注失败不得影响求解写回
             logger.warning(
                 "socratic.topic_tag_failed",
@@ -959,18 +976,22 @@ class SocraticSolverExecutor(SkillExecutor):
                 )
                 await self._write_plan_merge(bg_db, session_id, solve_payload)
                 await self._write_v4_belief(bg_db, session_id, merged, status="ready")
+                # 先提交求解事务：写回一旦提交就对标注失败免疫；同时释放 g4 行的
+                # 行锁——Phase 2 的独立 session 也要 UPDATE 同一行，若在此 commit 前
+                # 写标注会与 bg_db 的未提交行锁自锁。
+                await bg_db.commit()
                 # 课标标注：flag 开 + 非空题面才尝试；helper 内部再确认 guided_v4。
-                # 独立 8s 预算 + 内部吞异常，绝不拖垮或回滚上面的写回。
+                # 标注用独立 session（factory），绝不与求解的 bg_db 共事务——
+                # DB 级失败 / 超时只毁掉标注会话，不影响已提交的求解写回。
                 from app.config import settings as _settings
 
                 if _settings.curriculum_topic_linking and question:
                     await self._tag_and_merge_plan(
-                        bg_db,
+                        factory,
                         session_id,
                         question,
                         chat_fn=self._material_chat(bg_ctx),
                     )
-                await bg_db.commit()
                 logger.info(
                     "socratic.bg_solve_done",
                     session_id=session_id,
