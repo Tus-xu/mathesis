@@ -8,8 +8,9 @@
 4. 置信度 < 0.45 / 无 topic 时诚实标记 `low_confidence`，空候选标记 `empty`，
    LLM 失败/坏 JSON 标记 `error`；error / 未知 code-only 不写缓存，绝不编造 KP。
 
-本模块不直接发起外部调用：embedding / chat 都由调用方注入（默认 embedding provider
-仅作兜底，失败自动跳过该路召回）。
+本模块不直接发起外部调用：embedding / chat 都由调用方注入。默认 embedding 路径与
+其他请求链路一致，先 `resolve_embedding_config(db)`（system_configs 优先 → env），
+再构造 provider；解析/调用失败会记录日志并跳过向量路，不会静默假装“没有候选”。
 """
 
 from __future__ import annotations
@@ -23,9 +24,13 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+import structlog
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.models.curriculum import CurriculumTopic, ProblemTopicTag
+
+log = structlog.get_logger()
 
 # 召回配额（spec：embedding top12 + trgm top8，合并去重后最多 20）。
 EMBEDDING_TOP_K = 12
@@ -262,24 +267,30 @@ def merge_topic_tags(plan: dict, result: TopicTagResult) -> dict:
 # --------------------------------------------------------------------------- #
 
 
-async def _query_embedding(embed_fn: Any, text: str) -> list[float] | None:
+async def _query_embedding(db, embed_fn: Any, text: str) -> list[float] | None:
+    """题面向量化：注入优先；默认按请求链路约定解析 DB embedding 配置。"""
     try:
         if embed_fn is None:
-            # 延迟 import：测试与离线路径不需要 embedding 配置。
-            from app.providers.embedding import EmbeddingProvider
+            # 与其他请求链路一致：system_configs["embedding"] 优先 → env 兜底。
+            # 库内配置（aliyun/tencent）在 env 为空时也能用，避免向量路永久死掉。
+            from app.providers.embedding import EmbeddingProvider, resolve_embedding_config
 
-            result = EmbeddingProvider().embed([text], text_type="query")
+            config = await resolve_embedding_config(db)
+            result = EmbeddingProvider(config).embed([text], text_type="query")
         else:
             result = embed_fn([text])
         if inspect.isawaitable(result):
             result = await result
-    except Exception:  # noqa: BLE001 - embedding 不可用只降级，不阻塞 trgm
+    except Exception as e:  # noqa: BLE001 - embedding 不可用只降级，不阻塞 trgm
+        log.warning("curriculum.topic_embedding_failed", error=str(e)[:200])
         return None
     if not result or not result[0]:
+        log.warning("curriculum.topic_embedding_empty")
         return None
     try:
         return [float(value) for value in result[0]]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as e:
+        log.warning("curriculum.topic_embedding_invalid", error=str(e)[:200])
         return None
 
 
@@ -323,7 +334,7 @@ async def recall_candidates(
         return []
 
     # 1) embedding cosine：pgvector 距离升序（相似度 = 1 - cosine_distance）
-    vector = await _query_embedding(embed_fn, problem_text)
+    vector = await _query_embedding(db, embed_fn, problem_text)
     if vector is not None:
         with contextlib.suppress(Exception):
             distance = CurriculumTopic.embedding.cosine_distance(vector).label("distance")
@@ -454,22 +465,38 @@ async def _load_cached(db, problem_digest: str, taxonomy_version: str) -> TopicT
     )
 
 
-def _save_cache(
+async def _save_cache(
     db,
     *,
     problem_digest: str,
     taxonomy_version: str,
     result: TopicTagResult,
-) -> None:
-    db.add(
-        ProblemTopicTag(
+) -> bool:
+    """冲突安全写入缓存。
+
+    唯一键 `(problem_hash, taxonomy_version)` 在并发提交同一题时会竞争：必须在
+    SAVEPOINT 内 flush，把 IntegrityError 收敛在这里，否则异常会延迟到调用方
+    `commit()` 并中止其事务。并发冲突等价于“缓存已存在”，返回 False。
+    """
+    row = ProblemTopicTag(
+        problem_hash=problem_digest,
+        taxonomy_version=taxonomy_version,
+        topics=[topic.to_dict() for topic in result.topics],
+        queries=list(result.queries),
+        model=None,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(row)
+            await db.flush()
+    except IntegrityError:
+        log.info(
+            "curriculum.topic_tag_cache_conflict",
             problem_hash=problem_digest,
             taxonomy_version=taxonomy_version,
-            topics=[topic.to_dict() for topic in result.topics],
-            queries=list(result.queries),
-            model=None,
         )
-    )
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- #
@@ -541,12 +568,14 @@ async def tag_problem(
     result.taxonomy_version = taxonomy_version
 
     if result.status in (STATUS_OK, STATUS_LOW_CONFIDENCE) and result.topics:
-        with contextlib.suppress(Exception):
-            _save_cache(
+        try:
+            await _save_cache(
                 db,
                 problem_digest=digest,
                 taxonomy_version=taxonomy_version,
                 result=result,
             )
+        except Exception as e:  # noqa: BLE001 - savepoint 已隔离，缓存失败不影响标注
+            log.warning("curriculum.topic_tag_cache_write_failed", error=str(e)[:200])
 
     return result

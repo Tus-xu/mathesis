@@ -15,6 +15,7 @@ import json
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.models.curriculum import CurriculumTopic, ProblemTopicTag
 from app.services import curriculum_topic_linker as linker
@@ -59,6 +60,21 @@ class _FakeResult:
         return _FakeScalars(self._rows)
 
 
+class _FakeSavepoint:
+    """模拟 AsyncSession.begin_nested()：异常时回滚（丢弃）本次 pending 行。"""
+
+    def __init__(self, db: "FakeDB") -> None:
+        self.db = db
+
+    async def __aenter__(self) -> "_FakeSavepoint":
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> bool:
+        if exc_type is not None:
+            self.db.pending.clear()
+        return False
+
+
 class FakeDB:
     """按 SELECT 目标表返回内存集合；recall 的两路查询用 selected label 区分。"""
 
@@ -75,7 +91,10 @@ class FakeDB:
         self.trgm_rows = list(trgm_rows or [])
         self.cache_rows = list(cache_rows or [])
         self.added: list = []
+        self.pending: list = []
         self.executed: list = []
+        # 模拟并发写入方已抢先插入同一 (problem_hash, taxonomy_version)。
+        self.flush_conflict = False
 
     async def execute(self, stmt):
         tables = {table.name for table in stmt.get_final_froms()}
@@ -93,8 +112,29 @@ class FakeDB:
 
     def add(self, obj) -> None:
         self.added.append(obj)
-        if isinstance(obj, ProblemTopicTag):
+        self.pending.append(obj)
+
+    def begin_nested(self) -> _FakeSavepoint:
+        return _FakeSavepoint(self)
+
+    async def flush(self) -> None:
+        """模拟 caller commit/flush：唯一键冲突在这里抛 IntegrityError。"""
+        for obj in list(self.pending):
+            if isinstance(obj, ProblemTopicTag) and (
+                self.flush_conflict
+                or any(
+                    row.problem_hash == obj.problem_hash
+                    and row.taxonomy_version == obj.taxonomy_version
+                    for row in self.cache_rows
+                )
+            ):
+                raise IntegrityError(
+                    "duplicate key value violates unique constraint",
+                    None,
+                    Exception("uq_problem_topic_tags_hash_version"),
+                )
             self.cache_rows.append(obj)
+        self.pending.clear()
 
 
 def _topic(code: str, name: str, *, chapter: str = "", description: str = "") -> CurriculumTopic:
@@ -372,6 +412,25 @@ async def test_tag_problem_cache_version_isolation(fake_recall):
     assert len({row.problem_hash for row in db.cache_rows}) == 1
 
 
+@pytest.mark.asyncio
+async def test_tag_problem_cache_unique_conflict_does_not_escape(fake_recall):
+    """并发写入同一 (hash, version)：缓存冲突不能把异常留给调用方 commit。"""
+    fake_recall(CANDIDATES)
+    raw = json.dumps(
+        {"topics": [{"code": "cnm_h252", "confidence": 0.9, "evidence": "E(X)"}]}
+    )
+    db = FakeDB(topics=[_topic("cnm_h252", "离散型随机变量的均值")])
+    db.flush_conflict = True
+
+    result = await tag_problem(db, _chat_returning(raw), "题", taxonomy_version="v1")
+
+    assert result.status == "ok"
+    assert [topic.code for topic in result.topics] == ["cnm_h252"]
+    # savepoint 回滚了本次插入，caller 的 commit/flush 不再抛唯一键冲突
+    assert db.pending == []
+    await db.flush()
+
+
 # --------------------------------------------------------------------------- #
 # recall_candidates
 # --------------------------------------------------------------------------- #
@@ -398,3 +457,38 @@ async def test_recall_candidates_merges_dedupes_and_caps():
 
     capped = await recall_candidates(db, "题目", limit=2, embed_fn=fake_embed)
     assert [t.code for t in capped] == ["a", "b"]
+
+
+@pytest.mark.asyncio
+async def test_recall_uses_db_resolved_embedding_provider(monkeypatch):
+    """默认向量路必须走 resolve_embedding_config(db)，而不是裸 EmbeddingProvider()。"""
+    import app.providers.embedding as embedding_module
+
+    seen: dict = {}
+    sentinel = object()
+
+    async def fake_resolve(db):
+        seen["resolve_db"] = db
+        return sentinel
+
+    class FakeProvider:
+        def __init__(self, config) -> None:
+            seen["config"] = config
+
+        async def embed(self, texts, *, text_type="document"):
+            seen["texts"] = texts
+            seen["text_type"] = text_type
+            return [[1.0, 0.0]]
+
+    monkeypatch.setattr(embedding_module, "resolve_embedding_config", fake_resolve)
+    monkeypatch.setattr(embedding_module, "EmbeddingProvider", FakeProvider)
+
+    topic = _topic("a", "A")
+    db = FakeDB(vector_rows=[(topic, 0.2)], trgm_rows=[])
+    result = await recall_candidates(db, "题目")
+
+    assert seen["resolve_db"] is db
+    assert seen["config"] is sentinel
+    assert seen["texts"] == ["题目"]
+    assert seen["text_type"] == "query"
+    assert [t.code for t in result] == ["a"]
