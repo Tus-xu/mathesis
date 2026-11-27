@@ -88,6 +88,58 @@ def prereq_chain(edges: list[tuple[str, str]], kp_code: str, max_depth: int = 4)
     return chain
 
 
+def _bounded_prereq_dfs(
+    adj: dict[str, list[dict]],
+    names: dict[str, str],
+    material_codes: set[str],
+    root: str,
+    *,
+    max_depth: int = 3,
+    max_paths: int = 48,
+    branch: int = 4,
+) -> list[list[dict]]:
+    """前置 DAG 的有界 DFS（`prereq_paths` 与课标 `curriculum_prereq_paths` 共用）。
+
+    `adj` 是已加载的 code → [{code, confidence, evidence}] 邻接表；只保留在
+    `material_codes` 里（有可教学材料）的节点、每跳最多 `branch` 条、总路径
+    `max_paths` 条，带环保护。返回项：depth/kp_code/kp_name/confidence/
+    evidence/via/has_material；按路径长度与置信度降序取前 `max_paths` 条。
+    加载边/名称/材料的查询留在各调用方，不在本函数做 IO。
+    """
+    paths: list[list[dict]] = []
+
+    def dfs(node: str, path: list[dict], seen: set[str]) -> None:
+        if path:
+            paths.append(list(path))
+            if len(paths) >= max_paths * 4:
+                return
+        if len(path) >= max_depth:
+            return
+        cands = [
+            edge
+            for edge in adj.get(node, [])
+            if edge["code"] not in seen
+            and edge["code"] != root
+            and edge["code"] in material_codes
+        ]
+        cands.sort(key=lambda edge: (-edge["confidence"], edge["code"]))
+        for edge in cands[:branch]:
+            item = {
+                "depth": len(path) + 1,
+                "kp_code": edge["code"],
+                "kp_name": names.get(edge["code"]) or edge["code"],
+                "confidence": edge["confidence"],
+                "evidence": edge["evidence"],
+                "via": node,
+                "has_material": True,
+            }
+            dfs(edge["code"], [*path, item], {*seen, edge["code"]})
+
+    dfs(root, [], {root})
+    paths.sort(key=lambda p: (len(p), sum(float(x["confidence"]) for x in p)), reverse=True)
+    return paths[:max_paths]
+
+
 async def prereq_paths(
     db: AsyncSession,
     kp_code: str,
@@ -157,36 +209,15 @@ async def prereq_paths(
             material_ids.add(pid)
     material_codes = {code_by_id[pid] for pid in material_ids if pid in code_by_id}
 
-    paths: list[list[dict]] = []
-
-    def dfs(node: str, path: list[dict], seen: set[str]) -> None:
-        if path:
-            paths.append(list(path))
-            if len(paths) >= max_paths * 4:
-                return
-        if len(path) >= max_depth:
-            return
-        cands = [
-            e
-            for e in adj.get(node, [])
-            if e["code"] not in seen and e["code"] != kp_code and e["code"] in material_codes
-        ]
-        cands.sort(key=lambda e: (-e["confidence"], e["code"]))
-        for edge in cands[:branch]:
-            item = {
-                "depth": len(path) + 1,
-                "kp_code": edge["code"],
-                "kp_name": names.get(edge["code"]) or edge["code"],
-                "confidence": edge["confidence"],
-                "evidence": edge["evidence"],
-                "via": node,
-                "has_material": True,
-            }
-            dfs(edge["code"], [*path, item], {*seen, edge["code"]})
-
-    dfs(kp_code, [], {kp_code})
-    paths.sort(key=lambda p: (len(p), sum(float(x["confidence"]) for x in p)), reverse=True)
-    return paths[:max_paths]
+    return _bounded_prereq_dfs(
+        adj,
+        names,
+        material_codes,
+        kp_code,
+        max_depth=max_depth,
+        max_paths=max_paths,
+        branch=branch,
+    )
 
 
 async def kp_name_map(db: AsyncSession, codes: list[str | None]) -> dict[str, str]:

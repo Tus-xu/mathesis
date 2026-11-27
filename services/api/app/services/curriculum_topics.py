@@ -34,6 +34,7 @@ from app.models.curriculum import (
     CurriculumTopicLink,
 )
 from app.models.knowledge_point import KnowledgePoint
+from app.services.kp_graph import _bounded_prereq_dfs
 
 EmbedFn = Callable[[list[str]], "list[list[float]] | Awaitable[list[list[float]]]"]
 
@@ -569,38 +570,15 @@ async def curriculum_prereq_paths(
     ).all()
     material_codes = {str(row[0]) for row in material_rows}
 
-    paths: list[list[dict]] = []
-
-    def dfs(node: str, path: list[dict], seen: set[str]) -> None:
-        if path:
-            paths.append(list(path))
-            if len(paths) >= max_paths * 4:
-                return
-        if len(path) >= max_depth:
-            return
-        cands = [
-            edge
-            for edge in adj.get(node, [])
-            if edge["code"] not in seen
-            and edge["code"] != topic_code
-            and edge["code"] in material_codes
-        ]
-        cands.sort(key=lambda edge: (-edge["confidence"], edge["code"]))
-        for edge in cands[:branch]:
-            item = {
-                "depth": len(path) + 1,
-                "kp_code": edge["code"],
-                "kp_name": names.get(edge["code"]) or edge["code"],
-                "confidence": edge["confidence"],
-                "evidence": edge["evidence"],
-                "via": node,
-                "has_material": True,
-            }
-            dfs(edge["code"], [*path, item], {*seen, edge["code"]})
-
-    dfs(topic_code, [], {topic_code})
-    paths.sort(key=lambda p: (len(p), sum(float(x["confidence"]) for x in p)), reverse=True)
-    return paths[:max_paths]
+    return _bounded_prereq_dfs(
+        adj,
+        names,
+        material_codes,
+        topic_code,
+        max_depth=max_depth,
+        max_paths=max_paths,
+        branch=branch,
+    )
 
 
 # --------------------------------------------------------------------------- #
