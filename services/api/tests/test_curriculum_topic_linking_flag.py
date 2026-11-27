@@ -82,11 +82,29 @@ class _FakeSession:
     async def execute(self, statement, params=None):
         sql = str(statement)
         if "UPDATE tutor_sessions" in sql:
+            if "jsonb_build_object" in sql:
+                # 嵌套标注合并：只把 topics/topic_queries 并入**当前** DB 行，
+                # 模拟 jsonb_set(g4_problem, 当前 || {topics, queries})。
+                current = dict(
+                    self.store.committed.get("g4_problem") or self.store.problem or {}
+                )
+                current["topics"] = json.loads((params or {}).get("topics") or "null")
+                current["topic_queries"] = json.loads((params or {}).get("queries") or "null")
+                self.pending["g4_problem"] = current
+                self.updates.append({"g4_problem": current})
+                return None
             payload = json.loads((params or {}).get("payload") or "{}")
             self.pending.update(payload)
             self.updates.append(payload)
             return None
-        return _FakeResult(_FakeRow(self.store.engine_name, self.store.problem))
+        # SELECT 返回反序列化副本：模拟 DB 读隔离（标注期间的并发写入不会
+        # 变成 Phase 1 读到的同一个对象）。
+        problem = (
+            dict(self.store.problem)
+            if isinstance(self.store.problem, dict)
+            else self.store.problem
+        )
+        return _FakeResult(_FakeRow(self.store.engine_name, problem))
 
     def poison(self) -> None:
         """模拟一条语句错误：PostgreSQL 会中止整条事务。"""
@@ -426,3 +444,230 @@ def test_plan_topics_ignores_malformed_entries():
 )
 def test_plan_topics_returns_none_without_valid_topics(problem):
     assert engine._plan_topics({"problem": problem}, enabled=True) is None
+
+
+# --------------------------------------------------------------------------- #
+# (g) Task 12：后台标注与请求侧 plan persist 的竞态
+# --------------------------------------------------------------------------- #
+
+
+class _PersistRow:
+    def __init__(self, rev, topics, queries) -> None:
+        self.rev = rev
+        self.topics = topics
+        self.queries = queries
+
+
+class _PersistResult:
+    def __init__(self, row: _PersistRow) -> None:
+        self._row = row
+
+    def first(self) -> _PersistRow:
+        return self._row
+
+
+class _PersistDB:
+    """`engine._persist` 的假 DB：只关心 `g4_problem` 标注读取。"""
+
+    def __init__(
+        self,
+        *,
+        rev=None,
+        topics=None,
+        queries=None,
+        read_error: bool = False,
+    ) -> None:
+        self.rev = rev
+        self.topics = topics
+        self.queries = queries
+        self.read_error = read_error
+        self.selects = 0
+        self.commits = 0
+
+    async def execute(self, statement, params=None):
+        sql = str(statement)
+        if "->>'revision'" in sql:
+            self.selects += 1
+            if self.read_error:
+                raise RuntimeError("select failed")
+            return _PersistResult(_PersistRow(self.rev, self.topics, self.queries))
+        return None
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
+class _PersistCtx:
+    def __init__(self, db: _PersistDB) -> None:
+        self.db = db
+        self.rag = None
+
+
+class _PersistSession:
+    def __init__(self) -> None:
+        self.id = SESSION_ID
+        self.plan: dict = {"engine": "guided_v4"}
+
+
+class _RecordingExecutor:
+    def __init__(self) -> None:
+        self.payloads: list[dict] = []
+
+    async def _write_plan_merge(self, db, session_id, payload):
+        # 深拷贝：便于断言调用瞬间的 payload，不受后续原地修改影响。
+        self.payloads.append(json.loads(json.dumps(payload, default=str)))
+
+
+async def _run_persist(db: _PersistDB, st: dict, keys=("problem",)):
+    executor = _RecordingExecutor()
+    session = _PersistSession()
+    await engine._persist(executor, session, _PersistCtx(db), st, keys)
+    return executor, session
+
+
+async def _ok_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+    return TopicTagResult(
+        topics=[TopicTag("cnm_h252", "均值", 0.9, "E(X)")],
+        queries=["均值 教材"],
+        status="ok",
+        taxonomy_version=taxonomy_version,
+    )
+
+
+@pytest.mark.asyncio
+async def test_bg_tag_phase2_merges_only_annotation_keys():
+    """Phase 2 只合并 topics/topic_queries：并发写入的 focus 必须存活。"""
+    store = _FakeStore(
+        problem={"text": "求最小值", "revision": 1, "sub_questions": []}
+    )
+    factory = FakeSessionFactory(store)
+
+    async def tag_after_concurrent_edit(tag_db, chat_fn_, problem_text, *, taxonomy_version):
+        # 标注进行中，请求侧在同一行写入了 focus。
+        store.problem["focus"] = "先配方"
+        return await _ok_tag(
+            tag_db, chat_fn_, problem_text, taxonomy_version=taxonomy_version
+        )
+
+    await SocraticSolverExecutor._tag_and_merge_plan(
+        factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=tag_after_concurrent_edit
+    )
+
+    problem = store.committed["g4_problem"]
+    assert problem["revision"] == 1
+    assert problem["text"] == "求最小值"
+    assert problem["sub_questions"] == []
+    assert problem["focus"] == "先配方"  # 并发写入不被 Phase 2 覆盖
+    assert problem["topics"][0]["code"] == "cnm_h252"
+    assert problem["topic_queries"] == ["均值 教材"]
+
+
+@pytest.mark.asyncio
+async def test_persist_preserves_same_revision_tags():
+    db = _PersistDB(
+        rev="1",
+        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9, "evidence": "E(X)"}],
+        queries=["均值 教材"],
+    )
+    st = {
+        "problem": {
+            "revision": 1,
+            "text": "题面",
+            "focus": "本轮编辑",
+            "sub_questions": [],
+        }
+    }
+
+    executor, session = await _run_persist(db, st)
+
+    payload = executor.payloads[0]
+    problem = payload["g4_problem"]
+    # 本轮 st 的键优先
+    assert problem["text"] == "题面"
+    assert problem["focus"] == "本轮编辑"
+    assert problem["revision"] == 1
+    # 同 revision 的后台标注被补回
+    assert problem["topics"][0]["code"] == "cnm_h252"
+    assert problem["topic_queries"] == ["均值 教材"]
+    # 写回走的是普通 JSONB 合并，commit 一次
+    assert db.commits == 1
+    assert session.plan["g4_problem"]["topics"][0]["code"] == "cnm_h252"
+
+
+@pytest.mark.asyncio
+async def test_persist_does_not_preserve_across_revision():
+    db = _PersistDB(
+        rev="1",
+        topics=[{"code": "cnm_h252", "name": "均值", "confidence": 0.9, "evidence": "E(X)"}],
+        queries=["均值 教材"],
+    )
+    st = {"problem": {"revision": 2, "text": "换了一道题", "sub_questions": []}}
+
+    executor, _session = await _run_persist(db, st)
+
+    problem = executor.payloads[0]["g4_problem"]
+    assert problem["revision"] == 2
+    assert "topics" not in problem
+    assert "topic_queries" not in problem
+
+
+@pytest.mark.asyncio
+async def test_persist_read_failure_degrades_safely():
+    db = _PersistDB(read_error=True)
+    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
+
+    executor, _session = await _run_persist(db, st)
+
+    problem = executor.payloads[0]["g4_problem"]
+    assert problem == st["problem"]
+    assert "topics" not in problem
+    assert db.commits == 1  # persist 本身没有被读取失败拖垮
+
+
+@pytest.mark.asyncio
+async def test_persist_flag_off_payload_unchanged():
+    """flag 关：DB 没有任何标注 → payload 与 st 完全一致。"""
+    db = _PersistDB(rev="1", topics=None, queries=None)
+    st = {"problem": {"revision": 1, "text": "题面", "sub_questions": []}}
+
+    executor, _session = await _run_persist(db, st)
+
+    assert executor.payloads[0]["g4_problem"] == st["problem"]
+    assert executor.payloads[0]["stage"] == ""
+    assert executor.payloads[0]["phase"] == "guiding"
+
+
+@pytest.mark.asyncio
+async def test_persist_partial_keys_skips_annotation_read():
+    """不含 g4_problem 的部分 persist 不做额外读。"""
+    db = _PersistDB(rev="1", topics=[{"code": "cnm_h252"}], queries=["均值 教材"])
+    st = {"dialogue": {"state": "guiding"}}
+
+    executor, _session = await _run_persist(db, st, ("dialogue",))
+
+    assert db.selects == 0
+    assert "g4_problem" not in executor.payloads[0]
+
+
+@pytest.mark.asyncio
+async def test_persist_keeps_request_authored_topics():
+    """本轮 payload 已有非空 topics 时，不被 DB 旧标注覆盖。"""
+    db = _PersistDB(
+        rev="1",
+        topics=[{"code": "old", "name": "旧"}],
+        queries=["旧查询"],
+    )
+    st = {
+        "problem": {
+            "revision": 1,
+            "text": "题面",
+            "sub_questions": [],
+            "topics": [{"code": "new", "name": "新"}],
+        }
+    }
+
+    executor, _session = await _run_persist(db, st)
+
+    problem = executor.payloads[0]["g4_problem"]
+    assert problem["topics"] == [{"code": "new", "name": "新"}]
+    assert "topic_queries" not in problem

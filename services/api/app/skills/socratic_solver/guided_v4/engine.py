@@ -111,6 +111,67 @@ def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
     return topics or None
 
 
+def _json_field(value: Any) -> Any:
+    """JSONB 列在部分驱动/测试替身里以字符串返回；统一还原。"""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return value
+
+
+async def _preserve_topic_annotations(db: Any, session_id: Any, payload: dict) -> None:
+    """把后台标注的同 revision topics 补入本轮 `g4_problem` payload。
+
+    `g4_problem` 是按顶层键整体写入的：请求侧内存里的题面来自本轮开始时的 plan，
+    可能早于后台 Task 8 的标注写回。若同 revision 且本轮没有 topics，就在
+    `_write_plan_merge` 前把 DB 中已有的 topics/topic_queries 并入 payload，
+    避免整体覆盖擦掉后台 tags。换题（revision 变化）绝不复用旧标注；读取失败
+    只记日志，persist 照常进行。
+    """
+    problem = payload.get("g4_problem")
+    if not isinstance(problem, dict):
+        return
+    payload_revision = problem.get("revision")
+    if payload_revision in (None, ""):
+        return
+    existing = problem.get("topics")
+    if isinstance(existing, list) and existing:
+        return
+    try:
+        from sqlalchemy import text
+
+        row = await db.execute(
+            text(
+                "SELECT plan->'g4_problem'->>'revision' AS rev, "
+                "plan#>'{g4_problem,topics}' AS topics, "
+                "plan#>'{g4_problem,topic_queries}' AS queries "
+                "FROM tutor_sessions WHERE id = :sid"
+            ),
+            {"sid": uuid.UUID(str(session_id))},
+        )
+        rec = row.first() if row is not None else None
+    except Exception as exc:  # noqa: BLE001 - 读失败不得让 persist 失败
+        logger.warning("guided_v4.topic_preserve_read_failed", error=str(exc)[:160])
+        return
+    if rec is None:
+        return
+    db_revision = getattr(rec, "rev", None)
+    if db_revision in (None, ""):
+        return
+    if str(db_revision) != str(payload_revision):
+        return
+    topics = _json_field(getattr(rec, "topics", None))
+    if not isinstance(topics, list) or not topics:
+        return
+    queries = _json_field(getattr(rec, "queries", None))
+    preserved = dict(problem)
+    preserved["topics"] = topics
+    preserved["topic_queries"] = queries if isinstance(queries, list) else []
+    payload["g4_problem"] = preserved
+
+
 async def _persist(
     executor: Any,
     session: Any,
@@ -122,6 +183,9 @@ async def _persist(
     # v4 接管后离开 reading stage，避免后续回合再次落回旧读题链路
     payload["stage"] = ""
     payload["phase"] = "guiding"
+    # 只在整个 g4_problem 一起写入时才多读一次；部分 persist 不做额外查询。
+    if "g4_problem" in payload:
+        await _preserve_topic_annotations(ctx.db, session.id, payload)
     await executor._write_plan_merge(ctx.db, session.id, payload)
     await ctx.db.commit()
     session.plan = {**(session.plan or {}), **payload}

@@ -830,10 +830,33 @@ class SocraticSolverExecutor(SkillExecutor):
             from app.services.curriculum_topic_linker import merge_topic_tags
 
             merged = merge_topic_tags({"g4_problem": problem}, result)
+            annotated = merged["g4_problem"]
             # Phase 2：全新 session 写回并 commit；失败同样只影响它自己。
+            # 只嵌套合并标注键（topics/topic_queries）：Phase 1 读到的 g4_problem
+            # 可能已被请求侧 `_persist` 更新（focus/题面等），整体写回会把它擦掉。
+            # 也不能用顶层浅合并——那会整块替换 g4_problem。
             async with session_factory() as write_db:
-                await SocraticSolverExecutor._write_plan_merge(
-                    write_db, session_id, {"g4_problem": merged["g4_problem"]}
+                await write_db.execute(
+                    text(
+                        "UPDATE tutor_sessions "
+                        "SET plan = jsonb_set("
+                        "plan, '{g4_problem}', "
+                        "COALESCE(plan->'g4_problem', '{}'::jsonb) "
+                        "|| jsonb_build_object("
+                        "'topics', CAST(:topics AS jsonb), "
+                        "'topic_queries', CAST(:queries AS jsonb))) "
+                        "WHERE id = :sid"
+                    ),
+                    {
+                        "topics": json.dumps(
+                            annotated.get("topics") or [], ensure_ascii=False, default=str
+                        ),
+                        "queries": json.dumps(
+                            annotated.get("topic_queries") or [], ensure_ascii=False,
+                            default=str,
+                        ),
+                        "sid": uuid.UUID(str(session_id)),
+                    },
                 )
                 await write_db.commit()
         except Exception as exc:  # noqa: BLE001 - 标注失败不得影响求解写回
