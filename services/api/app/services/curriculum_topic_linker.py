@@ -51,6 +51,10 @@ STATUS_LOW_CONFIDENCE = "low_confidence"
 STATUS_EMPTY = "empty"
 STATUS_ERROR = "error"
 
+# 课标版本：导入、后台标注与 guided-v4 检索必须共用同一版本串；
+# 缓存 / chunk link 都按版本隔离，跨版本不得复用（Task 8/11 复用本常量）。
+DEFAULT_TAXONOMY_VERSION = "cn-math-taxonomy-2026-11-27"
+
 SCENE = "curriculum_topic_tag"
 
 _SYSTEM_PROMPT = (

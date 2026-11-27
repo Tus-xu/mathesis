@@ -2,6 +2,8 @@
 
 - 复用 ``app.kernel.rag.RAGPipeline.retrieve``（唯一检索入口），不新建第二套 RAG；
 - 查询必须同时带题意、当前目标、学生这句话，避免“只按题干泛检”；
+- 可选课程概念层：高置信 topic 扩展多条教材查询并以 ``topic_codes`` 收窄召回，
+  过滤为空自动放宽重试，结果按 chunk id 做 RRF 融合；
 - 最多 6 条教材切片 / 12 条 approved 图谱边；
 - 低覆盖 / 提供方故障如实写 ``degraded``，引用只来自真实返回切片，绝不补造；
 - 回溯复用 ``backtrack.build_backtrack_plan``，少于 3 个可教学节点时降级，
@@ -10,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import re
 import uuid
@@ -24,6 +27,11 @@ MAX_CHUNKS = 6
 MAX_KG_EDGES = 12
 LOW_COVERAGE_THRESHOLD = 0.5
 _QUOTE_LIMIT = 400
+
+# 高置信 topic 才用于 RAG 过滤；低于阈值的 topic 只能扩展查询，不能收窄召回。
+TOPIC_CONFIDENCE_THRESHOLD = 0.6
+# tagger 预算：超过 2s 回退单 query，不阻塞引导（spec p95 ≤2s）。
+_TAG_TIMEOUT_SECONDS = 2.0
 
 
 class MissingCitations(Exception):
@@ -40,6 +48,12 @@ class KnowledgeContext:
     coverage: float = 0.0
     trace_id: str = ""
     degraded: str | None = None
+    # 课程概念层（kb-problem-linking）：本次判定使用的 topic、扩展出来的
+    # 额外检索 query（不含 base query），以及 tagger 状态
+    # （ok|low_confidence|empty|error|missing|""）。
+    topics: list[dict] = field(default_factory=list)
+    topic_queries: list[str] = field(default_factory=list)
+    topic_status: str = ""
 
 
 def _field(obj: Any, key: str, default: Any = None) -> Any:
@@ -108,6 +122,43 @@ def _normalize_chunks(raw_chunks: Any) -> list[dict]:
     return out
 
 
+def _as_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _rrf_chunks(results: list[list[dict]], k: int = 60) -> list[dict]:
+    """按 ``chunk_id`` 融合多路检索结果（Reciprocal Rank Fusion，k=60）。
+
+    RRF 只决定顺序；每个 chunk 的 ``score`` 保留各路返回中的**最大原始分**
+    （``_coverage`` 与下游看的是原始相关分，不是 RRF 分）。重复 id 只出现一次，
+    没有有效 ``chunk_id`` 的条目丢弃。纯函数：不修改入参。
+    """
+    rrf_score: dict[str, float] = {}
+    best: dict[str, dict] = {}
+    first_seen: dict[str, int] = {}
+    for result in results or []:
+        for rank, chunk in enumerate(result or [], start=1):
+            if not isinstance(chunk, dict):
+                continue
+            chunk_id = str(chunk.get("chunk_id") or "")
+            if not chunk_id:
+                continue
+            rrf_score[chunk_id] = rrf_score.get(chunk_id, 0.0) + 1.0 / (k + rank)
+            existing = best.get(chunk_id)
+            if existing is None:
+                first_seen[chunk_id] = len(first_seen)
+                best[chunk_id] = dict(chunk)
+                continue
+            score = _as_float(chunk.get("score"))
+            if score > _as_float(existing.get("score")):
+                existing["score"] = score
+    ranked = sorted(rrf_score, key=lambda cid: (-rrf_score[cid], first_seen[cid]))
+    return [best[chunk_id] for chunk_id in ranked]
+
+
 def _rag_degraded(result: Any) -> str:
     if result is None:
         return ""
@@ -161,6 +212,148 @@ def _coverage(chunks: list[dict], kg_path: list[dict]) -> float:
     return round(0.7 * chunk_part + 0.3 * kg_part, 4)
 
 
+def _topic_to_dict(topic: Any) -> dict:
+    """把注入的 dict / ``TopicTag`` 统一成可读 dict；未知形状返回空 code。"""
+    if isinstance(topic, dict):
+        return dict(topic)
+    to_dict = getattr(topic, "to_dict", None)
+    if callable(to_dict):
+        data = to_dict()
+        if isinstance(data, dict):
+            return dict(data)
+    return {
+        "code": str(_field(topic, "code", "") or ""),
+        "name": str(_field(topic, "name", "") or ""),
+        "confidence": _as_float(_field(topic, "confidence", 0.0)),
+        "evidence": str(_field(topic, "evidence", "") or ""),
+    }
+
+
+def _topic_filter_codes(topics: list[dict]) -> list[str] | None:
+    """高置信 topic 才收窄召回；没有任何高置信 topic 时返回 None（绝不用 ``[]``）。"""
+    codes: list[str] = []
+    for topic in topics:
+        if _as_float(topic.get("confidence")) < TOPIC_CONFIDENCE_THRESHOLD:
+            continue
+        code = str(topic.get("code") or "")
+        if code and code not in codes:
+            codes.append(code)
+    return codes or None
+
+
+def _build_queries(
+    base_query: str, topics: list[dict], tagger_queries: list[str], status: str
+) -> list[str]:
+    """base query + 每个 topic 的概念 query + 最多 2 条 tagger query。
+
+    只有 topics 非空且状态为 ``ok`` 才扩展：Task 4 在 low_confidence / 空 topic 时
+    也会回填 fallback queries，``queries`` 非空本身不构成扩展依据。
+    """
+    queries = [base_query]
+    if not topics or status != "ok":
+        return queries
+    candidates = [
+        f"{str(topic.get('name') or '').strip()} 定义 性质 教材"
+        for topic in topics
+        if str(topic.get("name") or "").strip()
+    ]
+    candidates.extend(
+        str(query).strip() for query in tagger_queries[:2] if str(query or "").strip()
+    )
+    for candidate in candidates:
+        if candidate not in queries:
+            queries.append(candidate)
+    return queries
+
+
+async def _resolve_topics(
+    db: Any,
+    problem_text: str,
+    topics: list[Any] | None,
+    chat_fn: Any,
+    trace_id: str,
+) -> tuple[list[dict], list[str], str]:
+    """确定本次检索使用的 topic 列表与状态。
+
+    注入列表（缓存/后台标注结果）直接采用、整体视为 ``ok``；否则在 ``db`` 与
+    ``chat_fn`` 都存在时带 2s 预算调用 tagger。tagger 超时/异常只降级为
+    ``missing``，绝不阻塞引导，也不编造 topic。
+    """
+    if topics is not None:
+        items = [_topic_to_dict(topic) for topic in topics if topic]
+        items = [item for item in items if item.get("code")]
+        return items, [], "ok" if items else "empty"
+
+    if db is None:
+        return [], [], "missing"
+
+    if chat_fn is None:
+        return [], [], ""
+
+    try:
+        from app.services.curriculum_topic_linker import (
+            DEFAULT_TAXONOMY_VERSION,
+            tag_problem,
+        )
+
+        result = await asyncio.wait_for(
+            tag_problem(
+                db,
+                chat_fn,
+                problem_text,
+                taxonomy_version=DEFAULT_TAXONOMY_VERSION,
+            ),
+            timeout=_TAG_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001 - tagger 只影响检索扩展，失败必须降级
+        logger.info(
+            "guided_v4.knowledge.topic_tag_failed",
+            trace_id=trace_id,
+            error=str(exc)[:160],
+        )
+        return [], [], "missing"
+
+    items = [_topic_to_dict(topic) for topic in (getattr(result, "topics", None) or [])]
+    items = [item for item in items if item.get("code")]
+    queries = [
+        str(query).strip()
+        for query in (getattr(result, "queries", None) or [])
+        if str(query or "").strip()
+    ]
+    status = str(getattr(result, "status", "") or "")
+    return items, queries, status
+
+
+async def _call_rag(
+    retrieve_fn: Any,
+    query: str,
+    *,
+    db: Any,
+    kp_codes: list[str] | None,
+    topic_codes: list[str] | None,
+    trace_id: str = "",
+) -> tuple[Any, str]:
+    """单次 RAG 调用；provider 级失败返回 ``(None, "retrieval_error")``，不抛出。"""
+    try:
+        result = await retrieve_fn(
+            query,
+            db=db,
+            kp_codes=kp_codes,
+            content_type="textbook",
+            scope="student",
+            topic_codes=topic_codes,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "guided_v4.knowledge.retrieve_failed",
+            trace_id=trace_id,
+            error=str(exc)[:200],
+            topic_filter=topic_codes is not None,
+        )
+        return None, "retrieval_error"
+    return result, _rag_degraded(result)
+
+
 async def retrieve(
     db: Any,
     rag: Any,
@@ -168,47 +361,85 @@ async def retrieve(
     goal_text: str,
     student_text: str,
     kp_codes: list[str] | None = None,
+    *,
+    topics: list[Any] | None = None,
+    chat_fn: Any = None,
 ) -> KnowledgeContext:
     """构造一次知识动作的 ``KnowledgeContext``。
 
     只用传入的 ``rag.retrieve``（``kernel.rag.RAGPipeline`` 的标准入口）；
     provider 级失败按 ``degraded`` 返回，不把故障伪装成“教材没写”。
+
+    topic 层：注入的 ``topics`` 优先（缓存/后台标注结果）；没有注入且 ``chat_fn``
+    存在时以 2s 预算调用 tagger。仅当 topics 非空且状态为 ``ok`` 时，用
+    「概念名 定义 性质 教材」与最多 2 条 tagger queries 扩展检索；高置信 topic
+    （≥0.6）才以 ``topic_codes`` 收窄召回。被过滤收窄的 query 若返回空，自动用
+    ``topic_codes=None`` 重试同一 query；只有最终融合结果仍为空且曾应用过滤时，
+    才标记 ``degraded="topic_filter_empty"``。
     """
     query = _compose_query(problem_text, goal_text, student_text)
     trace_id = uuid.uuid4().hex
-    raw_chunks: list[Any] = []
-    degraded_reason = ""
+
+    resolved_topics, tagger_queries, topic_status = await _resolve_topics(
+        db, problem_text, topics, chat_fn, trace_id
+    )
+    queries = _build_queries(query, resolved_topics, tagger_queries, topic_status)
+    topic_codes = _topic_filter_codes(resolved_topics)
 
     retrieve_fn = getattr(rag, "retrieve", None)
     if retrieve_fn is None and callable(rag):
         retrieve_fn = rag
+
+    raw_results: list[list[Any]] = []
+    degraded_reason = ""
+    filter_empty_seen = False
+
     if retrieve_fn is None:
         degraded_reason = "rag_unavailable"
     else:
-        try:
-            result = await retrieve_fn(
-                query,
+        # 共享 AsyncSession 并发不安全：逐 query 串行调用。
+        kp_filter = list(kp_codes) if kp_codes else None
+        for item in queries:
+            result, reason = await _call_rag(
+                retrieve_fn,
+                item,
                 db=db,
-                kp_codes=list(kp_codes) if kp_codes else None,
-                content_type="textbook",
-                scope="student",
-            )
-            raw_chunks = list(_field(result, "chunks", None) or [])
-            degraded_reason = _rag_degraded(result)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "guided_v4.knowledge.retrieve_failed",
+                kp_codes=kp_filter,
+                topic_codes=topic_codes,
                 trace_id=trace_id,
-                error=str(exc)[:200],
             )
-            degraded_reason = "retrieval_error"
+            degraded_reason = degraded_reason or reason
+            if result is None:
+                continue
+            raw_chunks = list(_field(result, "chunks", None) or [])
+            if topic_codes is not None and not raw_chunks:
+                # 过滤过窄 ≠ 教材没有：同一 query 放宽过滤再取一次。
+                filter_empty_seen = True
+                result, reason = await _call_rag(
+                    retrieve_fn,
+                    item,
+                    db=db,
+                    kp_codes=kp_filter,
+                    topic_codes=None,
+                    trace_id=trace_id,
+                )
+                degraded_reason = degraded_reason or reason
+                if result is None:
+                    continue
+                raw_chunks = list(_field(result, "chunks", None) or [])
+            raw_results.append(raw_chunks)
 
-    chunks = _normalize_chunks(raw_chunks)
+    chunks = _rrf_chunks([_normalize_chunks(raw) for raw in raw_results])[:MAX_CHUNKS]
     kg_path = await _retrieve_kg(db, kp_codes, chunks)
     coverage = _coverage(chunks, kg_path)
 
     if not chunks:
-        degraded = degraded_reason or "no_hit"
+        if degraded_reason:
+            degraded = degraded_reason
+        elif filter_empty_seen:
+            degraded = "topic_filter_empty"
+        else:
+            degraded = "no_hit"
     elif degraded_reason:
         degraded = degraded_reason
     elif coverage < LOW_COVERAGE_THRESHOLD:
@@ -223,6 +454,9 @@ async def retrieve(
         kg_edges=len(kg_path),
         coverage=coverage,
         degraded=degraded,
+        queries=len(queries),
+        topics=len(resolved_topics),
+        topic_status=topic_status,
     )
     return KnowledgeContext(
         query=query,
@@ -231,6 +465,9 @@ async def retrieve(
         coverage=coverage,
         trace_id=trace_id,
         degraded=degraded,
+        topics=resolved_topics,
+        topic_queries=queries[1:],
+        topic_status=topic_status,
     )
 
 
