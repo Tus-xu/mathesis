@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.chunk import Chunk
+from app.models.curriculum import ChunkTopicLink
 from app.models.database import async_session_factory
 from app.models.knowledge_doc import KnowledgeDoc
 from app.models.knowledge_point import KnowledgePoint
@@ -153,6 +154,7 @@ class RAGPipeline:
         kp_codes: list[str] | None = None,
         scope: str | None = None,
         source_kinds: str | None = None,
+        topic_codes: list[str] | None = None,
     ) -> RAGResult:
         """标准 RAG 流程：
         1. 改写：LLM 指代补全，temperature=0
@@ -168,6 +170,9 @@ class RAGPipeline:
         为空不过滤。student 端只可见 student，teacher 可见 student+teacher，researcher 全可见）。
         source_kinds 为切片级语料过滤（chunks.meta->>'source_kind'，逗号分隔多值；
         为空不过滤全量混检。用于学生对话排除非目标语料，如英文 ADVANCED_REFERENCE）。
+        topic_codes 为课标概念过滤（`cnm_*` 码列表，kb-problem-linking）：
+        仅当传入时，三路召回都只保留在 chunk_topic_links 中有 approved 关联的切片；
+        为 None 时 SQL/行为与旧版完全一致（既有调用点不受影响）。
         """
         log = logger.bind(request_id=request_id)
 
@@ -218,6 +223,7 @@ class RAGPipeline:
                     scope,
                     embedding_cfg,
                     source_kinds=source_kinds,
+                    topic_codes=topic_codes,
                 )
 
         async def _run_trgm_search():
@@ -229,6 +235,7 @@ class RAGPipeline:
                     filter_kp_ids,
                     scope,
                     source_kinds=source_kinds,
+                    topic_codes=topic_codes,
                 )
 
         async def _run_kp_search():
@@ -240,6 +247,7 @@ class RAGPipeline:
                     filter_kp_ids,
                     scope,
                     source_kinds=source_kinds,
+                    topic_codes=topic_codes,
                 )
 
         # 云知识库第 4 路（仅 hybrid 全开模式启用；单路调试不受影响）
@@ -502,12 +510,14 @@ class RAGPipeline:
         scope: str | None = None,
         embedding_cfg: EmbeddingConfig | None = None,
         source_kinds: str | None = None,
+        topic_codes: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """向量路召回（pgvector cosine）
 
         降级：Embedding 服务不可用，返回空列表。
         content_type/kp_ids 元数据过滤（SSOT §5.9 先过滤再匹配）。
         embedding_cfg 由 retrieve() 串行解析后传入（阶段 5b P0 修复）。
+        topic_codes：仅 approved 的 chunk_topic_links 关联切片可召回（None 不过滤）。
         """
         if not await self._embedding_available(embedding_cfg):
             return []
@@ -549,6 +559,17 @@ class RAGPipeline:
                 )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+            if topic_codes is not None:
+                # 课标概念过滤：仅信任 approved 关联（candidate 由 tagger 产生，未审核）；
+                # 显式空列表 = 空集过滤（绝不退化为不过滤）
+                stmt = stmt.where(
+                    Chunk.id.in_(
+                        select(ChunkTopicLink.chunk_id).where(
+                            ChunkTopicLink.topic_code.in_(topic_codes),
+                            ChunkTopicLink.status == "approved",
+                        )
+                    )
+                )
             result = await db.execute(stmt.order_by(distance).limit(RECALL_TOP_K))
             return [
                 self._to_scored_chunk(
@@ -572,12 +593,14 @@ class RAGPipeline:
         kp_ids: list[str] | None = None,
         scope: str | None = None,
         source_kinds: str | None = None,
+        topic_codes: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """全文路召回（pg_trgm word_similarity）
 
         短查询 vs 长文档必须用 word_similarity（similarity 在此场景
         得分量级过低，会被默认阈值全部过滤 —— M1 审查实测证实）。
         content_type/kp_ids 元数据过滤（SSOT §5.9）。
+        topic_codes：仅 approved 的 chunk_topic_links 关联切片可召回（None 不过滤）。
         """
         try:
             where_clauses = [
@@ -604,6 +627,16 @@ class RAGPipeline:
             if source_kinds:
                 where_clauses.append("c.meta->>'source_kind' = ANY(CAST(:source_kinds AS text[]))")
                 params["source_kinds"] = source_kinds.split(",")
+            if topic_codes is not None:
+                # 课标概念过滤：仅信任 approved 关联（candidate 未审核，不得当作事实）；
+                # 显式空列表 = 空集过滤（绝不退化为不过滤）
+                where_clauses.append(
+                    "EXISTS (SELECT 1 FROM chunk_topic_links l "
+                    "WHERE l.chunk_id = c.id "
+                    "AND l.topic_code = ANY(CAST(:topic_codes AS text[])) "
+                    "AND l.status = 'approved')"
+                )
+                params["topic_codes"] = topic_codes
             # 全文检索可降级，但其 SQL 错误不能把调用方的事务一并标记为 aborted。
             async with db.begin_nested():
                 result = await db.execute(
@@ -664,8 +697,15 @@ class RAGPipeline:
         kp_ids: list[str] | None = None,
         scope: str | None = None,
         source_kinds: str | None = None,
+        topic_codes: list[str] | None = None,
     ) -> list[ScoredChunk]:
-        """知识点标签路召回：查询文本包含知识点别名即命中；支持元数据过滤（SSOT §5.9）"""
+        """知识点标签路召回：查询文本包含知识点别名即命中；支持元数据过滤（SSOT §5.9）
+
+        topic_codes（课标概念）仅在传入时启用第二条匹配路径：
+        查询文本命中 CurriculumTopic.name/aliases 且 code ∈ topic_codes 时，
+        经 chunk_topic_links（status='approved'）解析切片；与旧 KnowledgePoint
+        别名路径取并集（按 chunk 去重）。topic_codes=None 时行为与旧版一致。
+        """
         try:
             alias_hit = text(
                 "EXISTS (SELECT 1 FROM unnest(aliases) AS a " "WHERE :query ILIKE '%' || a || '%')"
@@ -673,21 +713,47 @@ class RAGPipeline:
             kp_result = await db.execute(select(KnowledgePoint).where(alias_hit).limit(5))
             matched_kps = kp_result.scalars().all()
 
-            if not matched_kps:
-                return []
-
             # 通过 kp_ids 找关联的 chunks；元数据过滤时取交集
             hit_ids = [str(kp.id) for kp in matched_kps]
             if kp_ids is not None:
                 hit_ids = [i for i in hit_ids if i in set(kp_ids)]
-                if not hit_ids:
-                    return []
+
+            # 各命中路径取并集（旧 KP 别名路径保持增量，不替换）
+            conditions = []
+            if hit_ids:
+                conditions.append(Chunk.kp_ids.overlap(hit_ids))
+
+            if topic_codes is not None:
+                topic_rows = await db.execute(
+                    text(
+                        "SELECT code FROM curriculum_topics "
+                        "WHERE code = ANY(CAST(:topic_codes AS text[])) "
+                        "AND (:query ILIKE '%' || name || '%' "
+                        "OR EXISTS (SELECT 1 FROM unnest(aliases) AS a "
+                        "WHERE :query ILIKE '%' || a || '%'))"
+                    ),
+                    {"topic_codes": topic_codes, "query": query},
+                )
+                matched_topic_codes = [row[0] for row in topic_rows.fetchall()]
+                if matched_topic_codes:
+                    conditions.append(
+                        Chunk.id.in_(
+                            select(ChunkTopicLink.chunk_id).where(
+                                ChunkTopicLink.topic_code.in_(matched_topic_codes),
+                                ChunkTopicLink.status == "approved",
+                            )
+                        )
+                    )
+
+            if not conditions:
+                return []
+            chunk_filter = or_(*conditions) if len(conditions) > 1 else conditions[0]
             stmt = (
                 select(Chunk, KnowledgeDoc.title)
                 .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
                 .where(
                     Chunk.deleted_at.is_(None),
-                    Chunk.kp_ids.overlap(hit_ids),
+                    chunk_filter,
                 )
             )
             if content_type:
