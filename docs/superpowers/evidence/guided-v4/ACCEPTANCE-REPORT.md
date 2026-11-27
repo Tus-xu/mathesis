@@ -155,12 +155,14 @@
 ## 8. 课标知识链接 / 教材回溯（kb-problem-linking）
 
 - 独立验收报告：[KB-LINKING-ACCEPTANCE.md](./KB-LINKING-ACCEPTANCE.md)
-- 结论：**PASS（带 caveat）** — 概念层导入、chunk 链接、题目标注（实际集合
+- 结论：**PASS（带 caveat）** — 最终 HEAD `9432581`（F1–F8 修复波）。概念层导入、chunk
+  链接（251/271 高中 topic，92.6%）、aliases（569/870）、题目标注（实际集合
   `cnm_h250/h255/h256`，`expected_topic_set_hit=true`、`mean_topic_present=true`）、
-  topic 过滤检索、非首选项确定性回溯（3 层 + 真实教材引用）、固定问句 QA+resume、
-  知识点问句 backtrack+resume、`socratic_resume` 历史渲染均真实通过；
-  `assertion_failures=[]`、exit 0。caveat：高中 topic 覆盖率 250/271（92.3%，12 章节
-  无教材切片，已接受）、K-9 无 chunk 节点、CC BY-NC 4.0；后台标注竞态已在
-  Task 12（`4f496b6..9c0c3c7`）修复。详见该报告 §7。
+  topic 过滤检索（缓存 query 消费）、引用打分、非首选项确定性回溯（3 层 + 真实教材引用）、
+  固定问句 QA+resume、知识点问句 backtrack+resume、`socratic_resume` 历史渲染均真实通过；
+  `assertion_failures=[]`、exit 0。post-fix eval（n=200）：recall@1 0.590、recall@3/5 0.71、
+  MRR 0.6458、1.34s/题；**recall@3 目标 ≥0.80 仍未达到**。caveat：301/870 topic 无 alias、
+  `source_commit=null`、K-9 无 chunk 节点、CC BY-NC 4.0；后台标注竞态已在 Task 12 +
+  F5 修复。详见该报告 §7。
 
 
