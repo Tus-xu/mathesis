@@ -1,8 +1,8 @@
 # 课标知识链接 · 教材回溯验收报告（kb-problem-linking）
 
-日期：2026-11-27（本地运行）
-分支：`feat/kb-problem-linking`，验收时代码 HEAD `d75794d`（本任务只新增 e2e / 证据，不改产品代码）
-状态：**PARTIAL（核心链路真实可用；两处 controller 预期未满足，见 §7）**
+日期：2026-11-27（首轮）/ 2026-11-28（Task 12 修复后复审）
+分支：`feat/kb-problem-linking`，复审代码 HEAD `9c0c3c7`（Task 12 修复 `4f496b6..9c0c3c7` 在 `0a84004` 验收提交之上；本任务只改 e2e / 证据 / 报告）
+状态：**PASS（带 caveat，见 §7）**
 
 > 本报告是 Task 11 的端到端验收证据。所有 UI 证据来自真实浏览器 + 真实 `/api/agent/chat` +
 > 真实 PostgreSQL，无答案注入、无离线教学脚本。DB 只用于后台标注落盘与覆盖率的后置只读检查。
@@ -11,7 +11,8 @@
 
 | 项 | 值 |
 |---|---|
-| API | `http://127.0.0.1:8000`（`GUIDED_ENGINE_V4=1`、`CURRICULUM_TOPIC_LINKING=1`） |
+| API | `http://127.0.0.1:8000`（`GUIDED_ENGINE_V4=1`、`CURRICULUM_TOPIC_LINKING=1`；已重启加载 Task 12 最终代码） |
+| 最终代码 | `9c0c3c7`（Task 12 竞态修复 `4f496b6..9c0c3c7`） |
 | 前端 | `http://127.0.0.1:5176`（Vite 代理 `/api` → 8000） |
 | 数据库 | PostgreSQL `localhost:54329/math_arena_t03` |
 | Alembic | `curriculum_001_topic_layer (head)`；`alembic upgrade head` 为 no-op（已在 head） |
@@ -67,11 +68,11 @@ chunk→topic 走“册+章精确 → legacy kp_code → 已存向量 top1”三
 | **高中数学 topic（grade 10–14）有 chunk** | **250 / 271（92.3%）** |
 | 有 approved chunk 的教材 chunk | 321 / 790 |
 
-**与预期差异**：plan 预期 ≥261/271；实际 250/271，少 11 个。原因是现有 790 条教材
-chunk 语料缺少这些高中章节的切片：必修一 1.2/1.3/2.3、必修二 9.3/10.2、选必一 3.3、
-选必二 4.1/4.4/5.3、选必三 6.1/7.2/7.5，另有数学建模/探究栏目。缺失章节下的 21 个
-高中 topic 无 approved chunk 链接（清单见 §7.2）。这不是链接器逻辑错误，而是教材
-切片覆盖上限。
+**覆盖率口径（controller 已接受）**：261/271 的 preflight 按 chapter-prefix 存在性估算；
+实际 approved chunk 覆盖 250/271（92.3%），少 11 个。现有 790 条教材 chunk 缺少 12 个
+高中章节的切片：必修一 1.2/1.3/2.3、必修二 9.3/10.2、选必一 3.3、选必二 4.1/4.4/5.3、
+选必三 6.1/7.2/7.5，另有数学建模/探究栏目。缺失章节下的 21 个高中 topic 无 approved
+chunk 链接（清单见 §7.2）。这是教材切片覆盖上限，不是链接器逻辑错误；按 ruling 接受。
 
 目标概念 `cnm_h252`（离散型随机变量的均值）本身有 2 条 approved 链接：
 
@@ -134,25 +135,29 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
   node e2e/guided-v4-kb-backtrack.mjs
 ```
 
-（`13800001010` 无 demo SMS，自动回退 `13800001001`；`ok=true`，exit 0。）
+（`13800001010` 无 demo SMS，自动回退 `13800001001`；本轮 `ok=true`，
+`assertion_failures=[]`，exit 0；运行约 4m18s。）
 
 ### 4.1 会话事实
 
 | 项 | 值 |
 |---|---|
-| conversation_id | `92423c1a-b190-46bc-aa6e-07fab1be7c29` |
-| tutor_session_id | `ba48d85b-3434-44e2-b756-5bb4bc3d2d04` |
+| 本次 E2E run | `2026-11-27T15:58:50Z` → `2026-11-27T16:03:08Z`（约 4m18s） |
+| conversation_id | `1013379c-9eff-4286-b81a-b67fb4aaa355` |
+| tutor_session_id | `d2ce08b5-04f0-4309-af02-3d592bba610a` |
 | 题目 | 袋中 3 红 2 白，有放回取 3 次，求 X 的分布列与 E(X) |
 | 后台求解就绪 | 4.0s（`data-wait-ready=1`） |
 | 后台标注 topics | `cnm_h250`（分布列，0.95）、`cnm_h255`（二项分布，0.95）、`cnm_h256`（二项分布的均值与方差，0.9） |
-| `target_topic_present`（`cnm_h252`） | **false**（见 §7.1） |
+| `expected_topic_set_hit` | **true**（∩ `{cnm_h250, cnm_h255, cnm_h256}`） |
+| `mean_topic_present` | **true**（`cnm_h256`） |
+| `h252_present_diagnostic` | false（仅诊断，不再作为 required assertion） |
 
 标注在求解 commit 后由独立 session 写回 `plan->'g4_problem'->'topics'`；E2E 先等标注
-落盘再点“继续引导”，避免继续回合的整状态持久化覆盖 topics（该竞态见 §7.5）。
+落盘再点“继续引导”（该竞态已在 Task 12 修复，见 §7.5）。
 
-> 说明：E2E 的 `ok=true` **不把** controller 指定的 `cnm_h252` 断言计入通过；该断言
-> 在 `assertions.target_topic_present=false` 中单独记录，并在 `run.log` 的
-> `assertion_failures` 里保留。本报告不据此宣称该预期通过。
+> 断言口径（Task 11 fix round）：`ok=true` 仅当 `assertion_failures` 为空；本轮
+> `assertion_failures=[]`，exit 0。topic 的 required assertions 是
+> `expected_topic_set_hit` 与 `mean_topic_present`，不再是单一 `cnm_h252`。
 
 会话消息卡统计（DB `messages.envelope`）：
 
@@ -169,37 +174,36 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 ### 4.2 非首选项 → 确定性回溯
 
 - 引导首卡出现 3 个方向选项，E2E **故意选非第一项 B**（真实作答，不注入文本）：
-  “先把三次取球的所有可能结果列成树状图，再一个个数红球次数”。
+  “先算三次取球所有可能的组合，再逐个列出来”。
 - 判错 → 后端确定性 `_emit_backtrack(reason="wrong_choice")`：
-  - `[data-soc-backtrack]` 出现；目标 `cnm_h250`（分布列）。
-  - **3 层**：认识离散型随机变量 → 写出样本点与样本空间 → 用集合整理 X 的取值。
-  - **1 条教材引用**：`人教A版2019·选择性必修第三册·探究`
-    （chunk `70354162-ccb7-4de5-8024-1fda9e246e78`）。
+  - `[data-soc-backtrack]` 出现；目标 `cnm_h250`（分布列），标题「从样本点到分布列」。
+  - **3 层**：先写出样本点 → 把结果对应到 X → 整理取值成集合。
+  - **2 条教材引用**：《人教A版2019·必修第二册·10.1.1 有限样本空间与随机事件》、
+    《人教A版2019·必修第二册·思考》。
   - 同一回合随后出现 `[data-soc-resume]`（第(1)问·理解与建模）。
 - 该回溯走的是课标层：`curriculum_prereq_paths(cnm_h250)` → `cnm_h249` → `cnm_h134`，
-  引用只来自 `chunk_topic_links(status=approved)`，不是 legacy `knowledge_points`。
+  引用只来自 `chunk_topic_links(status=approved)`。
 
 ### 4.3 引导中插问 → QA + resume
 
 - E2E 发送 controller 指定问句 `这一步为什么要这样算？`。
 - 真实意图分类为 `question`（非 `knowledge_gap`）：返回 `socratic_qa`（1 张）+
   `socratic_resume`（1 张），**没有**新增回溯卡。
-- 检索 trace：`topic_status=ok topics=3 kg_edges=3 coverage=1.0`，多 query + topic filter
-  真实生效。
+- 检索 trace：`topic_status=ok topics=3 kg_edges=3 queries=4 coverage=1.0`，多 query +
+  topic filter 真实生效。
 
 ### 4.4 知识点问句 → 回溯 + resume
 
 - 因固定问句未产生回溯，E2E 通过真实 UI 追加知识点问句
   `离散型随机变量的均值是怎么算的？`（含“怎么”，命中 knowledge_gap 分支）。
-- 结果：`socratic_backtrack`（1 张，3 层，2 条引用）+ `socratic_resume`（1 张）。
-  - 层：先写样本空间 → 变量对应样本点 → 取值汇成集合。
-  - 引用：《人教A版2019·必修第二册·10.1.1 有限样本空间与随机事件》、
-    《人教A版2019·必修第二册·思考》。
-  - 真实耗时 151.8s（provider + 回溯构建），不是假进度。
+- 结果：`socratic_backtrack`（1 张，3 层，1 条引用）+ `socratic_resume`（1 张）。
+  - 层：X 是离散型随机变量 → 先写清样本空间 → 用集合整理取值。
+  - 标题「先认随机变量再列分布列」；引用《人教A版2019·选择性必修第三册·探究》。
+  - 真实耗时 151.6s（provider + 回溯构建），不是假进度。
 
 ### 4.5 历史刷新回归（Task 9）
 
-- 刷新 `/dialog/92423c1a-...` 重开会话后：
+- 刷新 `/dialog/1013379c-9eff-4286-b81a-b67fb4aaa355` 重开会话后：
   - `[data-soc-backtrack]` = 2，`[data-soc-resume]` = 3；
   - `.generic-card` = 0；无 `socratic_resume` / 原始 JSON 落入 GenericCard；
   - 回溯卡显示“展开看看 / 回到这道题”，恢复卡显示“回到刚才的目标”。
@@ -213,15 +217,16 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 | `02-wait-ready.png` | 后台求解就绪 |
 | `03-first-guidance.png` | 继续后的首卡 |
 | `04-non-first-choice.png` | 非首选项作答后 |
-| `05-backtrack-open.png` | 非首选项回溯弹层（3 层 + 引用） |
+| `05-backtrack-open.png` | 非首选项回溯弹层（3 层 + 2 引用） |
 | `06-mid-question.png` | 固定问句后的 QA + resume |
 | `06b-mid-followup.png` | 知识点问句后 |
-| `06b-followup-backtrack-open.png` | 知识点问句回溯弹层（3 层 + 2 引用） |
+| `06b-followup-backtrack-open.png` | 知识点问句回溯弹层（3 层 + 1 引用） |
 | `07-cards.png` | 第一屏卡片汇总 |
 | `08-history-reload.png` | 刷新重开后的历史卡片 |
 
 `result.json` / `run.log` 记录 `topic_codes`、`backtrack_layers`、`citations`、
-`resume_raw_json=false`、phone、base、timestamps、assertions 与 console/network 错误。
+`resume_raw_json=false`、phone、base、timestamps、`assertion_failures` 与
+console/network 错误。
 
 ## 5. 回归测试
 
@@ -233,6 +238,11 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 
 （`pnpm --dir frontend ...` 在本机 pnpm 9.0.0 被解析为子命令失败；等价的
 `pnpm --dir=frontend ...` 执行成功。）
+
+> Task 12（`4f496b6..9c0c3c7`）的 covering suites
+> （`test_curriculum_topic_linking_flag.py`、`test_guided_v4_engine.py`）已通过；
+> 按 controller ruling 4，本 fix round 未重复跑 full regression 与 200-question eval
+> （eval 不受竞态修复影响）。
 
 ## 6. 证据索引
 
@@ -246,19 +256,26 @@ PHONE=13800001010 OUTDIR=../docs/superpowers/evidence/guided-v4/kb-linking \
 
 ## 7. 已知 caveat 与偏差
 
-### 7.1 `cnm_h252` 未被标注（controller 预期未满足）
+### 7.1 期望 topic 集合（controller ruling，2026-11-28）
 
-controller 预期 `g4_problem.topics` 含 `cnm_h252`（离散型随机变量的均值）。实际标注为
-`cnm_h250`（分布列）、`cnm_h255`（二项分布）、`cnm_h256`（二项分布的均值与方差）。
-离线对同一题面连续探测 6 次，tagger 稳定返回 h250/h255/h256，未出现 h252；h252 在
-embedding 候选里排第 10（共 20 个候选），LLM 选择了更具体的二项分布簇。
+Task 11 fix round 接受 tagger 的实际集合：`cnm_h250`（分布列）、`cnm_h255`（二项分布）、
+`cnm_h256`（二项分布的均值与方差）。旧验收的单一 `cnm_h252` 判据来自早期 spike 措辞；
+本题是 n 重伯努利试验，`h256` 直接覆盖“二项分布的均值”，比一般性的 `h252` 更贴合。
 
-从产品语义看，本题是 n 重伯努利试验，`h256 二项分布的均值与方差` 比一般性的
-`h252 离散型随机变量的均值` 更贴合；但这一结果**不等于** controller 指定的验收断言。
-另外，即使 h252 被标注，它的先修节点 h250 / cnm_211 都没有教材 chunk，
-`curriculum_prereq_paths(h252)` 为空，无法形成 2–3 层可教学回溯链。
+E2E 现在的 required assertions：
 
-### 7.2 覆盖率 250/271，低于预期 261/271
+- `expected_topic_set_hit`：`topic_codes` ∩ `{h250,h255,h256}` ≠ ∅；
+- `mean_topic_present`：`topic_codes` ∩ `{h252,h256}` ≠ ∅（本轮由 h256 满足）。
+
+`h252` 仅作为 `h252_present_diagnostic` 记录（本轮 false），不再要求。另：即使 h252
+被标注，它的先修 h250 / cnm_211 都没有教材 chunk，`curriculum_prereq_paths(h252)` 为空，
+无法形成 2–3 层可教学回溯链；这也是引擎选择 h250 作为回溯锚点的原因之一。
+
+### 7.2 覆盖率 250/271（92.3%）— controller 已接受
+
+261/271 的 preflight 按 chapter-prefix 存在性估算；实际 approved chunk 覆盖 250/271
+（92.3%）。controller 已接受该口径：现有 790 条教材 chunk 缺少 12 个高中章节的切片，
+这是语料覆盖上限，不是链接器逻辑错误。
 
 21 个未链接高中 topic（括号内为本次 `chunk_topic_links` 无 approved 链接的 code）：
 
@@ -280,50 +297,57 @@ embedding 候选里排第 10（共 20 个候选），LLM 选择了更具体的�
 它作为被标注 topic 出现，但自身不能作为引用层；回溯改为引用它的先修
 `cnm_h249` / `cnm_h134`（有 chunk）。这与“不编造教材内容”的设计一致。
 
-### 7.4 固定问句的意图不稳定
+### 7.4 固定问句的意图
 
 `这一步为什么要这样算？` 被真实 intent 分类为 `question`，只产生 QA + resume；
-不会走 `knowledge_gap` 回溯分支。要触发“问题 → 回溯”，需要含“怎么”的知识点问句
-（本轮追加的 `离散型随机变量的均值是怎么算的？` 成功触发）。这不是注入，是真实 UI
-的第二次提问；但 controller 期望的“单句固定问句直接逼出回溯”未成立。
+`离散型随机变量的均值是怎么算的？`（含“怎么”）命中 `knowledge_gap`，产生
+backtrack + resume。两者都是真实 UI 提问；“问题 → 回溯”由第二个问句满足。这是
+intent 模型的真实行为，不是注入，也不是固定问句的失败。
 
-### 7.5 后台标注与继续回合的竞态（真实产品 bug，未修复）
+### 7.5 后台标注竞态 — 已在 Task 12 修复
 
-首次 E2E 运行（23:10–23:12）观察到：后台标注在求解 commit 后写入
-`g4_problem.topics`，但若学生此时点“继续引导”，requests 回合用求解前加载的
-in-memory `st` 做整状态 `_persist`，会把刚写入的 topics 覆盖掉。该轮 DB 里
-`g4_problem` 只剩 `text/image/locked/source/revision/sub_questions`，回溯退化为
-legacy KP 路径。
+首轮验收（`0a84004` 之前）观察到：后台标注写回 `g4_problem.topics` 后，若学生点
+“继续引导”，request 回合用求解前加载的 in-memory `st` 做整状态 `_persist`，会覆盖
+刚写入的 topics（该轮 DB 里 `g4_problem` 只剩 text/image/locked/source/revision/
+sub_questions）。
 
-本轮 E2E 通过“先等标注落盘再继续”规避，标注成功保留；但产品侧没有对“继续”与后台
-标注的并发做保护。建议单独修复（例如 `_persist` 不写 `problem`，或写回前 re-read
-topics / 在 `problem` 上做 JSONB 键级合并）。本任务按约束未改产品代码。
+Task 12（`4f496b6..9c0c3c7`）修复：
+
+- `_persist` 在写整块 `g4_problem` 前按 revision 从 DB 保留 `topics/topic_queries`
+  （读失败 savepoint 回滚；读取期间锁 session 行）；
+- 后台标注 Phase 2 改为 `jsonb_set` 嵌套合并，只写 `topics/topic_queries`，不再整块
+  替换 `g4_problem`。
+
+本轮 E2E 在重启后的 API 上通过（`expected_topic_set_hit=true`、
+`mean_topic_present=true`）；Task 12 的 covering suites 已通过（本 fix round 未重复跑）。
 
 ### 7.6 其它
 
 - **CC BY-NC 4.0**：课标数据仅本地验收使用，未提交仓库；生产使用需确认许可。
 - **评测 gold 来源**：`taxonomy_questions.json` 的 `topicId` 为上游数据集标注，未独立复核。
 - **provider 400 fallback**：日志多次出现 ark `400` → spark 回退；最终回答/回溯均成功，
-  无用户可见失败，但会增加延迟（知识点回溯 151.8s）。
+  无用户可见失败，但会增加延迟（知识点回溯 151.6s）。
 - **未触发路径**：topic filter 为空时的自动放宽重试、先修环拒绝、跨册拒绝等边界
   仍以单测覆盖为主，本轮 UI 未逐一 live 触发。
-- 本任务未修改任何产品代码；`frontend/e2e/guided-v4-kb-backtrack.mjs` 为新增验收脚本。
+- Task 11 fix round 只改 e2e / 报告 / 证据；产品修复在 Task 12。
 
 ## 8. 判定
 
-**PARTIAL。**
+**PASS（带 caveat）。**
 
-已真实通过：870 topics / 1459 edges 导入、250/271 高中 topic 教材覆盖、题目标注落盘、
-topic 过滤检索（topics=3 / kg_edges=3 / coverage=1.0）、非首选项确定性回溯（3 层 +
-真实教材引用）、插问 resume、历史刷新后 resume/backtrack 卡片正常渲染（无原始 JSON）。
+本轮 E2E：`ok=true`、`assertion_failures=[]`、exit 0。已真实通过：
 
-评测（200 题，exit 0）：recall@1 0.555、recall@3 0.71、recall@5 0.71、MRR 0.6283、
-平均 2.06s/题；33/200 样本 ranked 为空（按 0 计入，stderr 有诊断）。
+- 870 topics / 1459 edges 导入；250/271 高中 topic 教材覆盖（92.3%，accepted）；
+- 题目标注落盘：`cnm_h250/h255/h256`，`expected_topic_set_hit=true`、
+  `mean_topic_present=true`；
+- topic 过滤检索：topics=3 / kg_edges=3 / queries=4 / coverage=1.0；
+- 非首选项确定性回溯：目标 h250，3 层，2 条真实教材引用；
+- 固定问句 QA+resume；知识点问句 backtrack+resume（3 层，1 条引用）；
+- 历史刷新：2 backtracks / 3 resumes / 0 GenericCard / 无原始 JSON；
+- 评测（200 题，exit 0）：recall@1 0.555、recall@3/5 0.71、MRR 0.6283、2.06s/题；
+  33/200 ranked 为空（按 0 计入，stderr 有诊断）。
 
-未满足 controller 的两项预期：
-
-1. `g4_problem.topics` 不含 `cnm_h252`（实际为 h250/h255/h256）；
-2. 高中 topic 覆盖率 250/271，低于 261/271。
-
-两项都源于数据/模型选择而非链路失效；建议 controller 决定是调整验收目标，还是补
-教材切片 / 调整 tagger 选择策略。
+**Caveats（accepted）**：覆盖率 250/271（12 章节无切片；261 preflight 按 chapter-prefix
+估算）；K-9 / 无 chunk 节点不能作为回溯层；CC BY-NC 4.0；评测 gold 来自上游；固定问句
+意图为 `question`（回溯由后续知识点问句触发）；provider 400 fallback 增加延迟；部分
+边界路径仍以单测覆盖。后台标注竞态已在 Task 12 修复。

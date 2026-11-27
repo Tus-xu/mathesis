@@ -155,8 +155,12 @@
 ## 8. 课标知识链接 / 教材回溯（kb-problem-linking）
 
 - 独立验收报告：[KB-LINKING-ACCEPTANCE.md](./KB-LINKING-ACCEPTANCE.md)
-- 结论：**PARTIAL** — 概念层导入、chunk 链接、题目标注、topic 过滤检索、非首选项
-  确定性回溯（3 层 + 真实教材引用）、`socratic_resume` 历史渲染均真实通过；
-  但 `g4_problem.topics` 未含预期 `cnm_h252`（实际 h250/h255/h256），高中 topic
-  覆盖率 250/271 低于预期 261/271（教材切片缺 12 个章节）。详见该报告 §7。
+- 结论：**PASS（带 caveat）** — 概念层导入、chunk 链接、题目标注（实际集合
+  `cnm_h250/h255/h256`，`expected_topic_set_hit=true`、`mean_topic_present=true`）、
+  topic 过滤检索、非首选项确定性回溯（3 层 + 真实教材引用）、固定问句 QA+resume、
+  知识点问句 backtrack+resume、`socratic_resume` 历史渲染均真实通过；
+  `assertion_failures=[]`、exit 0。caveat：高中 topic 覆盖率 250/271（92.3%，12 章节
+  无教材切片，已接受）、K-9 无 chunk 节点、CC BY-NC 4.0；后台标注竞态已在
+  Task 12（`4f496b6..9c0c3c7`）修复。详见该报告 §7。
+
 

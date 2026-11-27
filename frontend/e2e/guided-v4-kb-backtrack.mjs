@@ -29,7 +29,13 @@ const QUESTION = process.env.QUESTION || (
 )
 const MID_QUESTION = process.env.MID_QUESTION || '这一步为什么要这样算？'
 const MID_FOLLOWUP = process.env.MID_FOLLOWUP || '离散型随机变量的均值是怎么算的？'
-const TARGET_TOPIC = process.env.TARGET_TOPIC || 'cnm_h252'
+// Controller ruling (Task 11 fix round): the tagger's actual set for this problem is
+// {cnm_h250 分布列, cnm_h255 二项分布, cnm_h256 二项分布的均值与方差}. h252 (general
+// discrete-RV mean) is not required; h256 is the direct binomial-mean topic.
+const EXPECTED_TOPIC_SET = (process.env.EXPECTED_TOPIC_SET || 'cnm_h250,cnm_h255,cnm_h256')
+  .split(',').map((s) => s.trim()).filter(Boolean)
+const MEAN_TOPIC_SET = (process.env.MEAN_TOPIC_SET || 'cnm_h252,cnm_h256')
+  .split(',').map((s) => s.trim()).filter(Boolean)
 const EXPECTED_TOPIC_NAME = process.env.EXPECTED_TOPIC_NAME || '离散型随机变量的均值'
 const WAIT_SOLVE_SEC = Number(process.env.WAIT_SOLVE_SEC || 240)
 const WAIT_TAG_SEC = Number(process.env.WAIT_TAG_SEC || 90)
@@ -521,7 +527,8 @@ const result = {
   question: QUESTION,
   mid_question: MID_QUESTION,
   mid_followup: followup ? MID_FOLLOWUP : null,
-  target_topic: TARGET_TOPIC,
+  expected_topic_set: EXPECTED_TOPIC_SET,
+  mean_topic_set: MEAN_TOPIC_SET,
   expected_topic_name: EXPECTED_TOPIC_NAME,
   conversation_id: conversationId || null,
   tutor_session_id: finalTag.session_id || tagInfo.session_id || null,
@@ -531,7 +538,7 @@ const result = {
   topic_codes: topicCodes,
   topic_tags: finalTopics,
   topic_queries: finalTag.topic_queries || tagInfo.topic_queries || [],
-  target_topic_present: topicCodes.includes(TARGET_TOPIC),
+  h252_present_diagnostic: topicCodes.includes('cnm_h252'),
   choice_pick: choicePick,
   mid: { ms: mid.ms, backtracks: mid.backtracks, resumes: mid.resumes, qa: mid.qa },
   followup: followup
@@ -572,13 +579,15 @@ const result = {
     mid_resume_emitted: mid.resumes > 0,
     mid_question_backtrack_emitted: mid.backtracks > 0 || (followup?.backtracks || 0) > 0,
     topic_tag_present: topicCodes.length > 0,
-    target_topic_present: topicCodes.includes(TARGET_TOPIC),
+    expected_topic_set_hit: topicCodes.some((code) => EXPECTED_TOPIC_SET.includes(code)),
+    mean_topic_present: topicCodes.some((code) => MEAN_TOPIC_SET.includes(code)),
   },
 }
 
-result.ok = Object.entries(result.assertions)
-  .filter(([k]) => k !== 'target_topic_present')
-  .every(([, v]) => v === true)
+result.assertion_failures = Object.entries(result.assertions)
+  .filter(([, v]) => v !== true)
+  .map(([k]) => k)
+result.ok = result.assertion_failures.length === 0
 
 fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2), 'utf-8')
 fs.writeFileSync(
@@ -589,7 +598,9 @@ fs.writeFileSync(
     conversation_id: conversationId,
     tutor_session_id: result.tutor_session_id,
     topic_codes: topicCodes,
-    assertion_failures: Object.entries(result.assertions).filter(([, v]) => !v).map(([k]) => k),
+    ok: result.ok,
+    exit_code: result.ok ? 0 : 1,
+    assertion_failures: result.assertion_failures,
     console_errors: consoleErrors,
     network_errors: networkErrors,
   }, null, 2)}\n`,
