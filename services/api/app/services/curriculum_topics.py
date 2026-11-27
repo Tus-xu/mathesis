@@ -105,17 +105,15 @@ def normalize_book(value: str) -> str:
 
 
 def first_two_numbers(value: str) -> str | None:
-    """取文本中的第一个两级章号：`7.3.1 ...` → `7.3`，`1. 周期性` → `1`。
+    """取文本中的第一个两级章号：`7.3.1 ...` → `7.3`。
 
-    优先返回带小数点的首个匹配（章节号）；没有小数时退回首个整数。章标题
-    里形如 `第7章 7.3` 的文本会正确取到 `7.3`。
+    只接受两级编号。列表项 / 例题编号（`2. 正弦定理`、`例2 …`、`6. 函数…`）
+    属于单级编号，不能当作章号，否则会跨册误命中；返回 None。
     """
-    integers: list[str] = []
     for major, minor in _NUMBER_RE.findall(str(value or "")):
         if minor:
             return f"{major}.{minor}"
-        integers.append(major)
-    return integers[0] if integers else None
+    return None
 
 
 def section_key(meta: dict) -> tuple[str, str] | None:
@@ -214,6 +212,22 @@ def _status_for(confidence: float, threshold: float) -> str:
     return "approved" if confidence >= threshold else "candidate"
 
 
+def _write_allowed(existing, new_status: str) -> bool:
+    """保护人工维护的 `rejected` / `approved` 状态不被重跑覆盖。
+
+    - `rejected`：永久跳过（人工否决）；
+    - 本次计算为 `candidate`、库中已是 `approved`：保留 approved（人工提升）；
+    - 其余情况由 linker 更新（含 candidate → approved 升级）。
+    """
+    if existing is None:
+        return True
+    if getattr(existing, "status", None) == "rejected":
+        return False
+    return not (
+        new_status == "candidate" and getattr(existing, "status", None) == "approved"
+    )
+
+
 # --------------------------------------------------------------------------- #
 # topic → legacy KP
 # --------------------------------------------------------------------------- #
@@ -295,6 +309,11 @@ async def link_topics_to_kps(
                 )
                 db.add(link)
                 existing[(topic.code, kp.code)] = link
+            elif not _write_allowed(link, status):
+                # 人工 rejected 不计数；人工 approved 保留并计入已链接。
+                if link.status == "approved":
+                    linked += 1
+                continue
             link.confidence = confidence
             link.method = "section_match"
             link.status = status
@@ -326,6 +345,8 @@ def _upsert_chunk_link(
         link = ChunkTopicLink(chunk_id=chunk_id, topic_code=topic_code)
         db.add(link)
         existing[(chunk_id, topic_code)] = link
+    elif not _write_allowed(link, status):
+        return link
     link.confidence = confidence
     link.method = method
     link.status = status
@@ -351,10 +372,12 @@ async def link_chunks_to_topics(
         (link.chunk_id, link.topic_code): link
         for link in await _load_all(db, ChunkTopicLink)
     }
+    existing_by_chunk: dict[Any, list[tuple[str, ChunkTopicLink]]] = defaultdict(list)
     approved_by_chunk: dict[Any, set[str]] = defaultdict(set)
-    for link in existing.values():
-        if link.status == "approved" and link.topic_code in topic_codes:
-            approved_by_chunk[link.chunk_id].add(link.topic_code)
+    for (chunk_id, topic_code), link in existing.items():
+        existing_by_chunk[chunk_id].append((topic_code, link))
+        if link.status == "approved" and topic_code in topic_codes:
+            approved_by_chunk[chunk_id].add(topic_code)
 
     by_section: dict[tuple[str, str], list[CurriculumTopic]] = defaultdict(list)
     by_book: dict[str, list[CurriculumTopic]] = defaultdict(list)
@@ -365,22 +388,33 @@ async def link_chunks_to_topics(
         by_section[key].append(topic)
         by_book[key[0]].append(topic)
 
+    # 向量只转换一次，避免 chunk 循环里反复 O(chunks × topics) 反序列化。
+    topic_vectors: dict[str, list[float] | None] = {
+        topic.code: _as_vector(topic.embedding) for topic in topics
+    }
+
     kp_to_topics: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for link in topic_links:
-        if link.status == "approved":
+        if link.status == "approved" and link.topic_code in topic_codes:
             kp_to_topics[link.kp_code].append(
-                (link.topic_code, link.confidence or LEGACY_KP_CONFIDENCE)
+                (
+                    link.topic_code,
+                    link.confidence
+                    if link.confidence is not None
+                    else LEGACY_KP_CONFIDENCE,
+                )
             )
 
     for chunk in chunks:
         meta = chunk.meta_ or {}
         chunk_approved = set(approved_by_chunk.get(chunk.id, set()))
+        produced: set[str] = set()
         handled = False
 
-        # 1) 册 + 章精确匹配
+        # 1) 册 + 章精确匹配（section_key 只接受两级章号）
         key = section_key(meta)
         for topic in by_section.get(key, []) if key else []:
-            _upsert_chunk_link(
+            link = _upsert_chunk_link(
                 db,
                 existing,
                 chunk_id=chunk.id,
@@ -389,7 +423,9 @@ async def link_chunks_to_topics(
                 method="section_match",
                 status=_status_for(CHUNK_SECTION_CONFIDENCE, threshold),
             )
-            chunk_approved.add(topic.code)
+            produced.add(topic.code)
+            if link.status == "approved":
+                chunk_approved.add(topic.code)
             handled = True
 
         # 2) legacy kp_code → 已批准的 topic-KP 链接
@@ -397,16 +433,18 @@ async def link_chunks_to_topics(
             for topic_code, confidence in kp_to_topics.get(
                 str(meta.get("kp_code") or ""), []
             ):
-                _upsert_chunk_link(
+                link = _upsert_chunk_link(
                     db,
                     existing,
                     chunk_id=chunk.id,
                     topic_code=topic_code,
                     confidence=confidence,
                     method="legacy_kp",
-                    status="approved",
+                    status=_status_for(confidence, threshold),
                 )
-                chunk_approved.add(topic_code)
+                produced.add(topic_code)
+                if link.status == "approved":
+                    chunk_approved.add(topic_code)
                 handled = True
 
         # 3) embedding top1（必须同册；跨册永不链接）
@@ -415,7 +453,7 @@ async def link_chunks_to_topics(
             candidates = [
                 topic
                 for topic in by_book.get(book, [])
-                if _as_vector(topic.embedding) is not None
+                if topic_vectors.get(topic.code) is not None
             ]
             chunk_vector = _as_vector(chunk.embedding)
             if candidates and chunk_vector is None and embed_fn is not None:
@@ -426,27 +464,31 @@ async def link_chunks_to_topics(
                 best_topic = None
                 best_score = -1.0
                 for topic in candidates:
-                    score = _cosine(chunk_vector, _as_vector(topic.embedding) or [])
+                    score = _cosine(chunk_vector, topic_vectors[topic.code] or [])
                     if score is not None and score > best_score:
                         best_topic, best_score = topic, score
                 if best_topic is not None:
                     confidence = max(0.0, min(1.0, best_score))
-                    status = _status_for(confidence, threshold)
-                    _upsert_chunk_link(
+                    link = _upsert_chunk_link(
                         db,
                         existing,
                         chunk_id=chunk.id,
                         topic_code=best_topic.code,
                         confidence=confidence,
                         method="embedding",
-                        status=status,
+                        status=_status_for(confidence, threshold),
                     )
-                    if status == "approved":
+                    produced.add(best_topic.code)
+                    if link.status == "approved":
                         chunk_approved.add(best_topic.code)
-                    else:
-                        # 阈值调高后已有的 approved 同对链接也会被降级，需同步移出。
-                        chunk_approved.discard(best_topic.code)
                     handled = True
+
+        # 4) 当前匹配集不再产生旧的 approved pair → 降级 candidate，
+        #    防止 coverage / RAG 继续使用过期链接。
+        for topic_code, link in existing_by_chunk.get(chunk.id, []):
+            if link.status == "approved" and topic_code not in produced:
+                link.status = "candidate"
+                chunk_approved.discard(topic_code)
 
         approved_by_chunk[chunk.id] = chunk_approved
 

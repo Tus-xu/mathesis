@@ -21,6 +21,7 @@ from app.models.curriculum import (
 from app.models.knowledge_point import KnowledgePoint
 from app.services.curriculum_topics import (
     coverage_report,
+    first_two_numbers,
     link_chunks_to_topics,
     link_topics_to_kps,
     normalize_book,
@@ -147,6 +148,7 @@ def _chunk(
     if kp_code is not None:
         meta["kp_code"] = kp_code
     return Chunk(
+        id=uuid.uuid4(),
         doc_id=uuid.uuid4(),
         content=content,
         embedding=embedding,
@@ -205,6 +207,14 @@ def test_section_key_needs_book_and_number():
     assert section_key({"section": "7.3.1 x"}) is None
     assert section_key({"volume": "必修第一册"}) is None
     assert section_key({"volume": "必修第一册", "section": "• • • •"}) is None
+
+
+def test_single_level_numbers_are_not_chapter_keys():
+    # 列表项/例题编号（"2."、"例2"、"6."）不是章号，不能跨册命中。
+    assert first_two_numbers("2. 正弦定理") is None
+    assert first_two_numbers("例2 求函数的值域") is None
+    assert first_two_numbers("6. 函数 $y=f(x)$ 的导数") is None
+    assert section_key({"volume": "必修第二册", "section": "2. 正弦定理"}) is None
 
 
 # --------------------------------------------------------------------------- #
@@ -279,6 +289,50 @@ async def test_topic_kp_linking_is_idempotent():
     assert len(db.topic_links) == 1
 
 
+async def test_topic_kp_link_does_not_downgrade_existing_approved():
+    book3 = uuid.uuid4()
+    existing = _topic_link(
+        "cnm_h232", "MATH-PEP-XBIXI3-AAA", status="approved", confidence=0.9
+    )
+    db = FakeDB(
+        topics=[_topic("cnm_h232", "分类与分步综合计数", "选必三 第六章 计数原理 6.1")],
+        kps=[
+            _kp("MATH-PEP-XBIXI3", XBIXI3_NAME, kp_id=book3),
+            _kp("MATH-PEP-XBIXI3-AAA", "6.1.1 分类加法计数原理", parent_id=book3),
+        ],
+        topic_links=[existing],
+    )
+
+    report = await link_topics_to_kps(db)
+
+    assert existing.status == "approved"  # 人工提升的 approved 不被降级
+    assert existing.confidence == 0.9
+    assert [o for o in db.added if isinstance(o, CurriculumTopicLink)] == []
+    assert report == {"linked": 1, "candidates": 0}
+
+
+async def test_rejected_topic_kp_link_is_not_overwritten():
+    book3 = uuid.uuid4()
+    rejected = _topic_link(
+        "cnm_h252", "MATH-PEP-XBIXI3-AAA", status="rejected", confidence=0.1
+    )
+    db = FakeDB(
+        topics=[_topic("cnm_h252", "离散型随机变量的均值", "选必三 第七章 随机变量及其分布 7.3")],
+        kps=[
+            _kp("MATH-PEP-XBIXI3", XBIXI3_NAME, kp_id=book3),
+            _kp("MATH-PEP-XBIXI3-AAA", "7.3.1 离散型随机变量的均值", parent_id=book3),
+        ],
+        topic_links=[rejected],
+    )
+
+    report = await link_topics_to_kps(db)
+
+    assert rejected.status == "rejected"
+    assert rejected.confidence == 0.1
+    assert [o for o in db.added if isinstance(o, CurriculumTopicLink)] == []
+    assert report == {"linked": 0, "candidates": 0}
+
+
 # --------------------------------------------------------------------------- #
 # chunk → topic
 # --------------------------------------------------------------------------- #
@@ -338,6 +392,96 @@ async def test_chunk_links_via_legacy_kp_code():
     assert links[0].topic_code == "cnm_h252"
     assert links[0].method == "legacy_kp"
     assert links[0].status == "approved"
+    assert report == {"linked": 1, "unmatched": 0}
+
+
+async def test_single_level_section_falls_back_to_legacy_kp():
+    chunk = _chunk(volume="必修第二册", section="2. 正弦定理", kp_code="MATH-PEP-BIXI2-AAA")
+    db = FakeDB(
+        topics=[_topic("cnm_h079", "平面向量的概念", "高二 第六章 平面向量及其应用 6.1")],
+        chunks=[chunk],
+        topic_links=[_topic_link("cnm_h079", "MATH-PEP-BIXI2-AAA")],
+    )
+
+    report = await link_chunks_to_topics(db)
+
+    links = [o for o in db.added if isinstance(o, ChunkTopicLink)]
+    assert len(links) == 1
+    assert links[0].method == "legacy_kp"
+    assert report == {"linked": 1, "unmatched": 0}
+
+
+async def test_legacy_kp_tier_respects_threshold():
+    chunk = _chunk(volume="选择性必修第三册", section="1. 周期性", kp_code="MATH-PEP-XBIXI3-AAA")
+    db = FakeDB(
+        topics=[_topic("cnm_h252", "离散型随机变量的均值", "选必三 第七章 随机变量及其分布 7.3")],
+        chunks=[chunk],
+        topic_links=[_topic_link("cnm_h252", "MATH-PEP-XBIXI3-AAA", confidence=0.5)],
+    )
+
+    report = await link_chunks_to_topics(db, threshold=0.72)
+
+    links = [o for o in db.added if isinstance(o, ChunkTopicLink)]
+    assert len(links) == 1
+    assert links[0].method == "legacy_kp"
+    assert links[0].status == "candidate"
+    assert report == {"linked": 0, "unmatched": 1}
+
+
+async def test_kp_to_topics_ignores_links_to_unknown_topics():
+    chunk = _chunk(volume="必修第一册", section="", kp_code="MATH-PEP-BIXI1-GONE")
+    db = FakeDB(
+        topics=[_topic("cnm_h001", "集合的含义", "高一 第一章 集合与常用逻辑用语 1.1")],
+        chunks=[chunk],
+        topic_links=[_topic_link("cnm_missing", "MATH-PEP-BIXI1-GONE")],
+    )
+
+    report = await link_chunks_to_topics(db)
+
+    assert [o for o in db.added if isinstance(o, ChunkTopicLink)] == []
+    assert report == {"linked": 0, "unmatched": 1}
+
+
+async def test_stale_approved_chunk_link_is_demoted():
+    chunk = _chunk(volume="必修第二册", section="6.1 平面向量的概念")
+    stale = _chunk_link(chunk.id, "cnm_old", status="approved")
+    db = FakeDB(
+        topics=[
+            _topic("cnm_h079", "平面向量的概念", "高二 第六章 平面向量及其应用 6.1"),
+            _topic("cnm_old", "旧概念", "高二 第五章 三角函数 5.1"),
+        ],
+        chunks=[chunk],
+        chunk_links=[stale],
+    )
+
+    report = await link_chunks_to_topics(db)
+
+    assert stale.status == "candidate"  # 当前匹配集已不再产生该 pair
+    links = [o for o in db.added if isinstance(o, ChunkTopicLink)]
+    assert [link.topic_code for link in links] == ["cnm_h079"]
+    assert report == {"linked": 1, "unmatched": 0}
+
+
+async def test_chunk_link_does_not_downgrade_existing_approved_to_candidate():
+    chunk = _chunk(volume="必修第一册", section="", embedding=[0.0, 1.0, 0.0])
+    existing = _chunk_link(chunk.id, "cnm_h001", status="approved", confidence=0.4)
+    db = FakeDB(
+        topics=[
+            _topic(
+                "cnm_h001",
+                "集合的含义",
+                "高一 第一章 集合与常用逻辑用语 1.1",
+                embedding=[1.0, 0.0, 0.0],
+            )
+        ],
+        chunks=[chunk],
+        chunk_links=[existing],
+    )
+
+    report = await link_chunks_to_topics(db)
+
+    assert existing.status == "approved"
+    assert existing.confidence == 0.4
     assert report == {"linked": 1, "unmatched": 0}
 
 
@@ -431,4 +575,29 @@ async def test_coverage_report_counts():
         "chunks_linked": 1,
         "topics_total": 3,
         "topics_with_chunk": 1,
+    }
+
+
+async def test_coverage_counts_distinct_chunks():
+    chunk_a = _chunk(volume="必修第一册", section="1.1 集合的概念")
+    chunk_b = _chunk(volume="必修第一册", section="1.2 集合间的基本关系")
+    db = FakeDB(
+        topics=[
+            _topic("cnm_a", "集合的含义", "高一 第一章 集合与常用逻辑用语 1.1"),
+            _topic("cnm_b", "子集与集合相等", "高一 第一章 集合与常用逻辑用语 1.2"),
+        ],
+        chunks=[chunk_a, chunk_b],
+        chunk_links=[
+            _chunk_link(chunk_a.id, "cnm_a", status="approved"),
+            _chunk_link(chunk_b.id, "cnm_b", status="approved"),
+        ],
+    )
+
+    report = await coverage_report(db)
+
+    assert report == {
+        "chunks_total": 2,
+        "chunks_linked": 2,
+        "topics_total": 2,
+        "topics_with_chunk": 2,
     }
