@@ -768,6 +768,10 @@ class SocraticSolverExecutor(SkillExecutor):
         标注是增强能力：非 guided_v4 会话 / 空题面直接跳过；空 / error 结果保留上一轮
         tags；provider 失败或 8s 超时只记日志（`socratic.topic_tag_failed`），绝不外抛
         ——后台求解写回不能因标注失败而失败或回滚。
+
+        整个标注体包在 `db.begin_nested()` SAVEPOINT 内：PostgreSQL 中任何语句错误
+        都会中止整条事务（Python catch 无法恢复），只有回滚到 savepoint 才能保证
+        前面已写入的求解 payload / belief 不被拖拽回滚。
         """
         from sqlalchemy import text
 
@@ -783,37 +787,38 @@ class SocraticSolverExecutor(SkillExecutor):
                 tag_fn = tag_fn or tag_problem
                 taxonomy_version = taxonomy_version or DEFAULT_TAXONOMY_VERSION
 
-            row = await db.execute(
-                text(
-                    "SELECT plan->>'engine' AS engine, plan->'g4_problem' AS problem "
-                    "FROM tutor_sessions WHERE id=:sid"
-                ),
-                {"sid": uuid.UUID(str(session_id))},
-            )
-            rec = row.first()
-            if not rec or str(rec.engine or "") != "guided_v4":
-                return
-            problem = rec.problem or {}
-            if isinstance(problem, str):
-                with contextlib.suppress(Exception):
-                    problem = json.loads(problem)
-            if not isinstance(problem, dict):
-                return
+            async with db.begin_nested():
+                row = await db.execute(
+                    text(
+                        "SELECT plan->>'engine' AS engine, plan->'g4_problem' AS problem "
+                        "FROM tutor_sessions WHERE id=:sid"
+                    ),
+                    {"sid": uuid.UUID(str(session_id))},
+                )
+                rec = row.first()
+                if not rec or str(rec.engine or "") != "guided_v4":
+                    return
+                problem = rec.problem or {}
+                if isinstance(problem, str):
+                    with contextlib.suppress(Exception):
+                        problem = json.loads(problem)
+                if not isinstance(problem, dict):
+                    return
 
-            result = await asyncio.wait_for(
-                tag_fn(db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
-                timeout=SocraticSolverExecutor._TOPIC_TAG_TIMEOUT_S,
-            )
-            # 只合并有 topic 的结果；empty / error 保持旧 tags 不动。
-            if result is None or not getattr(result, "topics", None):
-                return
+                result = await asyncio.wait_for(
+                    tag_fn(db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
+                    timeout=SocraticSolverExecutor._TOPIC_TAG_TIMEOUT_S,
+                )
+                # 只合并有 topic 的结果；empty / error 保持旧 tags 不动。
+                if result is None or not getattr(result, "topics", None):
+                    return
 
-            from app.services.curriculum_topic_linker import merge_topic_tags
+                from app.services.curriculum_topic_linker import merge_topic_tags
 
-            merged = merge_topic_tags({"g4_problem": problem}, result)
-            await SocraticSolverExecutor._write_plan_merge(
-                db, session_id, {"g4_problem": merged["g4_problem"]}
-            )
+                merged = merge_topic_tags({"g4_problem": problem}, result)
+                await SocraticSolverExecutor._write_plan_merge(
+                    db, session_id, {"g4_problem": merged["g4_problem"]}
+                )
         except Exception as exc:  # noqa: BLE001 - 标注失败不得影响求解写回
             logger.warning(
                 "socratic.topic_tag_failed",
