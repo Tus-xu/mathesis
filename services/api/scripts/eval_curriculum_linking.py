@@ -37,6 +37,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.services.curriculum_topic_linker import (
     DEFAULT_TAXONOMY_VERSION,
     MAX_CANDIDATES,
+    STATUS_EMPTY,
+    STATUS_ERROR,
     TopicTagResult,
     tag_problem,
 )
@@ -45,6 +47,13 @@ MATH_PREFIX = "cnm_"
 # 高中数学：课标 topics.json 里 10–14 为高中年级组（含高考复习层）。
 HIGH_SCHOOL_GRADES = frozenset({10, 11, 12, 13, 14})
 RECALL_KS = (1, 3, 5)
+# tagger 明确表示“没召回/调用失败”的状态：
+# 分数 0 不能当作真实评测结果。
+UNUSABLE_STATUSES = frozenset({STATUS_EMPTY, STATUS_ERROR})
+
+# main 退出码：0 = 可用评测；2 = 没有可用样本（报告仍会写出）。
+EXIT_OK = 0
+EXIT_UNUSABLE = 2
 
 _TEXT_FIELDS = ("prompt", "question", "stem", "text")
 _TOPIC_FIELDS = ("topicId", "topic_id")
@@ -69,11 +78,23 @@ class GoldQuestion:
 
 @dataclass
 class EvalSample:
-    """单题评测结果：排好序的候选、gold、耗时。"""
+    """单题评测结果：排好序的候选、gold、耗时、tagger 状态。"""
 
     ranked: list[str] = field(default_factory=list)
     gold: str = ""
     latency_ms: float = 0.0
+    status: str = ""
+
+
+@dataclass
+class EvalOutcome:
+    """JSON 报告 + 只用于 stderr 诊断的样本元信息（不写进报告）。"""
+
+    report: dict[str, Any]
+    n: int
+    status_counts: dict[str, int]
+    empty_ranked: int
+    unusable: int
 
 
 # --------------------------------------------------------------------------- #
@@ -234,6 +255,31 @@ def summarize(samples: list[EvalSample], *, taxonomy_version: str) -> dict[str, 
     return report
 
 
+def diagnose(samples: list[EvalSample]) -> dict[str, Any]:
+    """统计样本可用性。
+
+    空/error 状态或没有任何候选的题目不能当作真实失败。
+    返回 `{n, status_counts, empty_ranked, unusable}`；`unusable` 是
+    “status ∈ {empty, error} 或 ranked 为空”的样本数。
+    """
+    status_counts: dict[str, int] = {}
+    empty_ranked = 0
+    unusable = 0
+    for sample in samples:
+        status_counts[sample.status] = status_counts.get(sample.status, 0) + 1
+        ranked_empty = not sample.ranked
+        if ranked_empty:
+            empty_ranked += 1
+        if ranked_empty or sample.status in UNUSABLE_STATUSES:
+            unusable += 1
+    return {
+        "n": len(samples),
+        "status_counts": status_counts,
+        "empty_ranked": empty_ranked,
+        "unusable": unusable,
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 评测与 CLI
 # --------------------------------------------------------------------------- #
@@ -248,7 +294,7 @@ async def run_eval(
     chat_fn_factory: ChatFnFactory,
     session_factory: Callable[[], Any],
     tagger: Tagger | None = None,
-) -> dict[str, Any]:
+) -> EvalOutcome:
     """过滤高中题 → 逐题 tag → 排名计分。
 
     整个评测共用一个 session，finally 无条件回滚。
@@ -277,13 +323,17 @@ async def run_eval(
                         ranked=rank_topics(result, valid_codes),
                         gold=question.topic_id,
                         latency_ms=elapsed_ms,
+                        status=str(getattr(result, "status", "") or ""),
                     )
                 )
         finally:
             # 缓存写入只在 savepoint 内；统一回滚保证除输出文件外零持久化。
             await db.rollback()
 
-    return summarize(samples, taxonomy_version=taxonomy_version)
+    return EvalOutcome(
+        report=summarize(samples, taxonomy_version=taxonomy_version),
+        **diagnose(samples),
+    )
 
 
 def _default_chat_fn_factory() -> ChatFnFactory:
@@ -330,6 +380,8 @@ def main(
         help=f"taxonomy version used for tagging/cache (default: {DEFAULT_TAXONOMY_VERSION})",
     )
     args = parser.parse_args(argv)
+    if args.limit <= 0:
+        parser.error("--limit must be >= 1")
 
     valid_codes = high_school_codes(load_topics(args.topics))
     questions = load_questions(args.questions)
@@ -340,7 +392,7 @@ def main(
 
         session_factory = async_session_factory
 
-    report = asyncio.run(
+    outcome = asyncio.run(
         run_eval(
             questions,
             valid_codes=valid_codes,
@@ -354,9 +406,36 @@ def main(
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(report, ensure_ascii=False))
-    return 0
+    out_path.write_text(
+        json.dumps(outcome.report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(json.dumps(outcome.report, ensure_ascii=False))
+
+    if outcome.n == 0:
+        print(
+            "error: no high-school gold questions were evaluated "
+            "(check --questions, --topics and --limit); report is not meaningful",
+            file=sys.stderr,
+        )
+        return EXIT_UNUSABLE
+
+    if outcome.unusable:
+        print(
+            "warning: "
+            f"{outcome.unusable}/{outcome.n} samples had no usable candidates "
+            f"(status_counts={json.dumps(outcome.status_counts, ensure_ascii=False)}, "
+            f"empty_ranked={outcome.empty_ranked}); 0.0 may reflect missing taxonomy, "
+            "provider failure or empty recall, not a genuine tagger miss",
+            file=sys.stderr,
+        )
+        if outcome.unusable == outcome.n:
+            print(
+                "error: every evaluated sample was empty/error; report is not meaningful",
+                file=sys.stderr,
+            )
+            return EXIT_UNUSABLE
+
+    return EXIT_OK
 
 
 if __name__ == "__main__":

@@ -13,7 +13,15 @@
 import asyncio
 import json
 
-from app.services.curriculum_topic_linker import MAX_CANDIDATES, TopicTag, TopicTagResult
+import pytest
+
+from app.services.curriculum_topic_linker import (
+    MAX_CANDIDATES,
+    STATUS_EMPTY,
+    STATUS_ERROR,
+    TopicTag,
+    TopicTagResult,
+)
 from scripts.eval_curriculum_linking import (
     EvalSample,
     GoldQuestion,
@@ -258,12 +266,17 @@ def test_run_eval_filters_high_school_limits_and_rolls_back(tmp_path):
 
     async def fake_tagger(db, chat_fn, text, *, taxonomy_version, limit):
         calls.append((text, taxonomy_version, limit))
-        topics = (
-            [TopicTag("cnm_h1", "H1", 0.9, ""), TopicTag("cnm_h2", "H2", 0.8, "")]
-            if text == "Q1"
-            else []
+        if text == "Q1":
+            return TopicTagResult(
+                topics=[
+                    TopicTag("cnm_h1", "H1", 0.9, ""),
+                    TopicTag("cnm_h2", "H2", 0.8, ""),
+                ],
+                taxonomy_version=taxonomy_version,
+            )
+        return TopicTagResult(
+            topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version
         )
-        return TopicTagResult(topics=topics, taxonomy_version=taxonomy_version)
 
     factory_indexes: list[int] = []
 
@@ -293,15 +306,19 @@ def test_run_eval_filters_high_school_limits_and_rolls_back(tmp_path):
     assert all(call[2] == MAX_CANDIDATES for call in calls)
     assert factory_indexes == [0, 1]
 
-    assert report["n"] == 2
-    assert report["recall@1"] == 0.5
-    assert report["recall@3"] == 0.5
-    assert report["mrr"] == 0.5
+    assert report.report["n"] == 2
+    assert report.report["recall@1"] == 0.5
+    assert report.report["recall@3"] == 0.5
+    assert report.report["mrr"] == 0.5
+    # 诊断信息与 JSON 报告分离：Q2 空结果必须被如实统计。
+    assert report.status_counts == {"ok": 1, STATUS_EMPTY: 1}
+    assert report.empty_ranked == 1
+    assert report.unusable == 1
     assert session.rolled_back is True
     assert session.committed is False
 
 
-def test_main_writes_report_and_rolls_back(tmp_path):
+def test_main_writes_report_and_rolls_back(tmp_path, capsys):
     topics_path, questions_path = _write_inputs(tmp_path)
     out_path = tmp_path / "out" / "report.json"
     session = _FakeSession()
@@ -344,3 +361,142 @@ def test_main_writes_report_and_rolls_back(tmp_path):
     assert report["recall@1"] == 1.0
     assert session.rolled_back is True
     assert session.committed is False
+    assert "warning:" not in capsys.readouterr().err
+
+
+def _run_main(topics_path, questions_path, out_path, tagger, *, limit="2", session=None):
+    session = session if session is not None else _FakeSession()
+
+    def chat_fn_factory(index: int):
+        async def chat_fn(messages, *, temperature, max_tokens, thinking, scene):
+            return "{}"
+
+        return chat_fn
+
+    exit_code = main(
+        [
+            "--questions",
+            str(questions_path),
+            "--topics",
+            str(topics_path),
+            "--limit",
+            str(limit),
+            "--out",
+            str(out_path),
+            "--taxonomy-version",
+            "v-test",
+        ],
+        chat_fn_factory=chat_fn_factory,
+        session_factory=lambda: session,
+        tagger=tagger,
+    )
+    return exit_code, session
+
+
+def test_main_all_empty_or_error_exits_nonzero(tmp_path, capsys):
+    topics_path, questions_path = _write_inputs(tmp_path)
+    out_path = tmp_path / "report.json"
+
+    async def fake_tagger(db, chat_fn, text, *, taxonomy_version, limit):
+        return TopicTagResult(
+            topics=[],
+            status=STATUS_EMPTY if text == "Q1" else STATUS_ERROR,
+            taxonomy_version=taxonomy_version,
+        )
+
+    exit_code, session = _run_main(topics_path, questions_path, out_path, fake_tagger)
+
+    # 每个样本都是 empty/error：0.0 不是真实分数，必须非零退出并明确告警。
+    assert exit_code != 0
+    assert session.rolled_back is True
+    assert session.committed is False
+
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    assert set(report) == REPORT_KEYS
+    assert report["n"] == 2
+    assert report["recall@1"] == 0.0
+    assert report["mrr"] == 0.0
+
+    stderr = capsys.readouterr().err
+    assert "warning:" in stderr
+    assert "every evaluated sample was empty/error" in stderr
+
+
+def test_main_no_gold_questions_exits_nonzero(tmp_path, capsys):
+    topics_path, _ = _write_inputs(tmp_path)
+    questions_path = tmp_path / "elementary_only.json"
+    questions_path.write_text(
+        json.dumps([{"prompt": "1+1", "topicId": "cnm_e1"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    calls: list[str] = []
+
+    async def fake_tagger(db, chat_fn, text, *, taxonomy_version, limit):
+        calls.append(text)
+        return TopicTagResult(topics=[], taxonomy_version=taxonomy_version)
+
+    exit_code, session = _run_main(topics_path, questions_path, out_path, fake_tagger)
+
+    # 高中 gold 过滤后 n=0：不调用 tagger，也不允许把空报告当成功。
+    assert calls == []
+    assert exit_code != 0
+    assert session.rolled_back is True
+
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    assert set(report) == REPORT_KEYS
+    assert report["n"] == 0
+
+    stderr = capsys.readouterr().err
+    assert "error:" in stderr
+    assert "no high-school gold questions" in stderr
+
+
+def test_main_partial_empty_warns_but_succeeds(tmp_path, capsys):
+    topics_path, questions_path = _write_inputs(tmp_path)
+    out_path = tmp_path / "report.json"
+
+    async def fake_tagger(db, chat_fn, text, *, taxonomy_version, limit):
+        if text == "Q1":
+            return TopicTagResult(
+                topics=[TopicTag("cnm_h1", "H1", 0.9, "")],
+                taxonomy_version=taxonomy_version,
+            )
+        return TopicTagResult(
+            topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version
+        )
+
+    exit_code, _ = _run_main(topics_path, questions_path, out_path, fake_tagger)
+
+    # 部分样本不可用：保留 0.0 计入均值，但成功退出并给出 stderr 诊断。
+    assert exit_code == 0
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    assert set(report) == REPORT_KEYS
+    assert report["n"] == 2
+    assert report["recall@1"] == 0.5
+
+    stderr = capsys.readouterr().err
+    assert "warning:" in stderr
+    assert "1/2 samples had no usable candidates" in stderr
+    assert "every evaluated sample" not in stderr
+
+
+@pytest.mark.parametrize("limit", ["0", "-1"])
+def test_main_rejects_nonpositive_limit(tmp_path, limit):
+    topics_path, questions_path = _write_inputs(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main(
+            [
+                "--questions",
+                str(questions_path),
+                "--topics",
+                str(topics_path),
+                "--limit",
+                limit,
+                "--out",
+                str(tmp_path / "report.json"),
+            ]
+        )
+
+    assert exc_info.value.code != 0
