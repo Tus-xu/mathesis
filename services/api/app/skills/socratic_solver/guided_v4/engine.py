@@ -484,6 +484,12 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
     goal = _current_goal(st) or {}
     chat_fn = getattr(executor, "_material_chat", None)
     try:
+        topics = st["problem"].get("topics") or []
+        topic_codes = [
+            str(topic["code"])
+            for topic in topics
+            if isinstance(topic, dict) and topic.get("code")
+        ] or None
         chat_fn = chat_fn(ctx) if callable(chat_fn) else None
         return await build_backtrack(
             ctx.db,
@@ -493,6 +499,7 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
             kp_code=goal.get("kp_code"),
             rag=getattr(ctx, "rag", None),
             chat_fn=chat_fn,
+            topic_codes=topic_codes,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("guided_v4.backtrack_failed", error=str(exc)[:160])

@@ -6,6 +6,8 @@
   同章号但名称不匹配时只写 `candidate`）；
 - `link_chunks_to_topics`：教材 `chunks` → topic（册+章精确匹配 → legacy `kp_code`
   → embedding top1），任何路径都不允许跨册链接；
+- `curriculum_prereq_paths`：回溯用的课标先修连贯路径（只走 approved 边、只
+  保留有 approved 教材链接的可教学节点）；
 - `coverage_report`：只统计 `status="approved"` 的链接覆盖率。
 
 册别归一化是本模块的红线：`7.3` 在不同册重复，禁止只按章号跨册匹配。
@@ -27,6 +29,7 @@ from sqlalchemy import select
 from app.models.chunk import Chunk
 from app.models.curriculum import (
     ChunkTopicLink,
+    CurriculumPrerequisite,
     CurriculumTopic,
     CurriculumTopicLink,
 )
@@ -494,6 +497,110 @@ async def link_chunks_to_topics(
 
     linked = sum(1 for chunk in chunks if approved_by_chunk.get(chunk.id))
     return {"linked": linked, "unmatched": len(chunks) - linked}
+
+
+# --------------------------------------------------------------------------- #
+# 课标先修路径（回溯用）
+# --------------------------------------------------------------------------- #
+
+# approved 先修边的教学置信度：hard 边必讲，soft 边是补充。
+_PREREQ_CONFIDENCE = {"hard": 1.0, "soft": 0.6}
+
+
+def prereq_confidence(strength: str | None) -> float:
+    """先修边强度 → 回溯层置信度（未标注强度的 approved 边按 hard 处理）。"""
+    return _PREREQ_CONFIDENCE.get(str(strength or "").strip().lower(), 1.0)
+
+
+async def curriculum_prereq_paths(
+    db,
+    topic_code: str,
+    *,
+    max_depth: int = 3,
+    max_paths: int = 48,
+    branch: int = 4,
+) -> list[list[dict]]:
+    """从目标 topic 出发的**连贯**课标先修路径（逐跳相连，不跨层拼接）。
+
+    与 ``kp_graph.prereq_paths`` 同形同规则，只是换成外部概念层：
+    - 只消费 ``curriculum_prerequisites.status='approved'`` 的边；
+    - 可教学节点 = 至少有一条 ``chunk_topic_links.status='approved'`` 链接的
+      topic（没有教材切片的节点不能作为补课层）；
+    - 有界 DFS（每跳最多 ``branch`` 条、总路径 ``max_paths`` 条），带环保护；
+    - 返回项：depth/kp_code/kp_name/confidence/evidence/via/has_material。
+    """
+    edge_rows = (
+        await db.execute(
+            select(
+                CurriculumPrerequisite.topic_code,
+                CurriculumPrerequisite.prereq_code,
+                CurriculumPrerequisite.strength,
+                CurriculumPrerequisite.reason,
+            ).where(CurriculumPrerequisite.status == "approved")
+        )
+    ).all()
+    adj: dict[str, list[dict]] = {}
+    all_codes: set[str] = set()
+    for code, pre, strength, reason in edge_rows:
+        adj.setdefault(code, []).append(
+            {
+                "code": pre,
+                "confidence": prereq_confidence(strength),
+                "evidence": reason or "课标先修",
+            }
+        )
+        all_codes.add(code)
+        all_codes.add(pre)
+    if not adj:
+        return []
+
+    name_rows = (
+        await db.execute(
+            select(CurriculumTopic.code, CurriculumTopic.name).where(
+                CurriculumTopic.code.in_(list(all_codes))
+            )
+        )
+    ).all()
+    names = {str(code): str(name) for code, name in name_rows}
+    material_rows = (
+        await db.execute(
+            select(ChunkTopicLink.topic_code).where(ChunkTopicLink.status == "approved")
+        )
+    ).all()
+    material_codes = {str(row[0]) for row in material_rows}
+
+    paths: list[list[dict]] = []
+
+    def dfs(node: str, path: list[dict], seen: set[str]) -> None:
+        if path:
+            paths.append(list(path))
+            if len(paths) >= max_paths * 4:
+                return
+        if len(path) >= max_depth:
+            return
+        cands = [
+            edge
+            for edge in adj.get(node, [])
+            if edge["code"] not in seen
+            and edge["code"] != topic_code
+            and edge["code"] in material_codes
+        ]
+        cands.sort(key=lambda edge: (-edge["confidence"], edge["code"]))
+        for edge in cands[:branch]:
+            item = {
+                "depth": len(path) + 1,
+                "kp_code": edge["code"],
+                "kp_name": names.get(edge["code"]) or edge["code"],
+                "confidence": edge["confidence"],
+                "evidence": edge["evidence"],
+                "via": node,
+                "has_material": True,
+            }
+            dfs(edge["code"], [*path, item], {*seen, edge["code"]})
+
+    dfs(topic_code, [], {topic_code})
+    paths.sort(key=lambda p: (len(p), sum(float(x["confidence"]) for x in p)), reverse=True)
+    return paths[:max_paths]
 
 
 # --------------------------------------------------------------------------- #

@@ -536,13 +536,15 @@ async def build_backtrack(
     builder: Any = None,
     rag: Any = None,
     chat_fn: Any = None,
+    topic_codes: list[str] | None = None,
 ) -> dict | None:
     """复用回溯内核生成知识回溯卡；材料不足时返回带 ``degraded`` 的卡或 None。
 
     ``builder`` 默认是 ``backtrack.build_backtrack_plan``，测试可注入 fake；
-    其接口与内核一致：``(chat_fn, db, rag, question, step, judge)`` 关键字参数。
-    少于 3 个可教学节点（目标 + 至少两个连续前置）时不编造路径，保留已证层级
-    并标 ``degraded="insufficient_nodes"``；完全没有带引用层级时返回 None。
+    其接口与内核一致：``(chat_fn, db, rag, question, step, judge)`` 关键字参数
+    （``topic_codes`` 仅在非 None 时透传，旧 fake 不受影响）。少于 3 个可教学
+    节点（目标 + 至少两个连续前置）时不编造路径，保留已证层级并标
+    ``degraded="insufficient_nodes"``；完全没有带引用层级时返回 None。
     """
     step = {"assertion": str(goal_text or ""), "kp_code": str(kp_code or "")}
     judge = {"error_move": str(query or ""), "hypothesis_kp": ""}
@@ -553,14 +555,17 @@ async def build_backtrack(
             fn = build_backtrack_plan
         else:
             fn = builder
-        raw = fn(
-            chat_fn=chat_fn,
-            db=db,
-            rag=rag,
-            question=str(problem_text or ""),
-            step=step,
-            judge=judge,
-        )
+        kwargs: dict[str, Any] = {
+            "chat_fn": chat_fn,
+            "db": db,
+            "rag": rag,
+            "question": str(problem_text or ""),
+            "step": step,
+            "judge": judge,
+        }
+        if topic_codes:
+            kwargs["topic_codes"] = [str(code) for code in topic_codes if code]
+        raw = fn(**kwargs)
         if inspect.isawaitable(raw):
             raw = await raw
     except Exception as exc:  # noqa: BLE001

@@ -9,6 +9,10 @@
 4. LLM 只负责把“教材切片 + 图谱写成的层”组织成学生可读的 2-3 层讲解；
    校验失败则用教材切片做确定性兜底（仍然真实、不写死）。
 
+课标概念层（kb-problem-linking Task 7）：题目标注的 `cnm_*` topic 走外部
+`curriculum_prerequisites` 先修 DAG，引用只来自 approved `chunk_topic_links`
++ 教材切片；没有 topic 码时旧 `knowledge_points` 路径保持不变。
+
 输出契约见 evidence/guided-chain/CONTRACT.md。
 """
 
@@ -24,8 +28,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.chunk import Chunk
+from app.models.curriculum import ChunkTopicLink, CurriculumTopic
 from app.models.knowledge_doc import KnowledgeDoc
 from app.models.knowledge_point import KnowledgePoint
+from app.services.curriculum_topics import curriculum_prereq_paths
 from app.services.kp_graph import prereq_paths
 
 logger = structlog.get_logger(__name__)
@@ -33,6 +39,35 @@ logger = structlog.get_logger(__name__)
 MAX_LAYERS = 3
 _RETRIEVE_TIMEOUT_S = 2.5
 _LLM_TIMEOUT_S = 12.0
+
+# 外部课标概念层（cnm_*）与旧 knowledge_points 编码空间相互独立：
+# 带此前缀的节点只能走 curriculum_prerequisites / chunk_topic_links。
+_CURRICULUM_TOPIC_PREFIX = "cnm_"
+
+
+def is_curriculum_topic(code: Any) -> bool:
+    """code 是否属于外部课标概念层（``cnm_*``）。"""
+    return str(code or "").strip().startswith(_CURRICULUM_TOPIC_PREFIX)
+
+
+async def topic_name_map(db: AsyncSession, codes: list[str | None]) -> dict[str, str]:
+    """课标 topic code → 名称（与 ``kp_graph.kp_name_map`` 同职责）。"""
+    valid = [str(code) for code in codes if code]
+    if not valid:
+        return {}
+    try:
+        rows = (
+            await db.execute(
+                select(CurriculumTopic.code, CurriculumTopic.name).where(
+                    CurriculumTopic.code.in_(valid)
+                )
+            )
+        ).all()
+    except Exception as e:  # noqa: BLE001
+        logger.info("backtrack.topic_name_map_failed", error=str(e)[:120])
+        return {}
+    return {str(code): str(name) for code, name in rows}
+
 
 # 数学符号/口语 → 知识点名称的通用映射（只用于召回候选，不决定最终层）。
 _CONCEPT_HINTS: list[tuple[str, str | None, tuple[str, ...]]] = [
@@ -112,10 +147,54 @@ def _citation_from_chunk(chunk: Any, kp_code: str | None) -> dict:
     }
 
 
+async def _citations_for_topic(
+    *, db: AsyncSession, topic_code: str, limit: int = 2
+) -> list[dict]:
+    """课标 topic 的教材引用：只认 approved ``chunk_topic_links`` + 教材文档。
+
+    外部概念层没有 ``knowledge_points`` 行，不回落到旧 kp 引用路径。
+    """
+    try:
+        rows = (
+            await db.execute(
+                select(Chunk, KnowledgeDoc.title)
+                .join(ChunkTopicLink, ChunkTopicLink.chunk_id == Chunk.id)
+                .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
+                .where(
+                    ChunkTopicLink.topic_code == topic_code,
+                    ChunkTopicLink.status == "approved",
+                    Chunk.deleted_at.is_(None),
+                    KnowledgeDoc.deleted_at.is_(None),
+                    KnowledgeDoc.source_type == "textbook",
+                )
+                .order_by(Chunk.chunk_index)
+                .limit(limit)
+            )
+        ).all()
+        return [
+            {
+                "doc_title": str(title or "教材"),
+                "chunk_id": str(chunk.id),
+                "quote": _clean_quote(chunk.content),
+                "kp_codes": [topic_code],
+            }
+            for chunk, title in rows
+        ]
+    except Exception as e:  # noqa: BLE001
+        logger.info("backtrack.topic_chunk_failed", topic_code=topic_code, error=str(e)[:120])
+        return []
+
+
 async def _citations_for_kp(
     *, db: AsyncSession, rag: Any, kp_code: str, kp_name: str, limit: int = 2
 ) -> list[dict]:
-    """优先 RAG（按 kp_codes 过滤），失败/空则直接查教材切片。"""
+    """优先 RAG（按 kp_codes 过滤），失败/空则直接查教材切片。
+
+    ``cnm_*`` 课标 topic 没有 legacy kp 行，引用只来自 approved
+    ``chunk_topic_links``（绝不回落到 ``knowledge_points``）。
+    """
+    if is_curriculum_topic(kp_code):
+        return await _citations_for_topic(db=db, topic_code=kp_code, limit=limit)
     if rag is not None:
         try:
             res = await asyncio.wait_for(
@@ -220,13 +299,20 @@ async def _target_content_score(db: AsyncSession, code: str, context: str) -> fl
 
 
 async def _candidate_targets(
-    *, db: AsyncSession, rag: Any, step: dict, judge: dict, question: str
+    *,
+    db: AsyncSession,
+    rag: Any,
+    step: dict,
+    judge: dict,
+    question: str,
+    topic_codes: list[str] | None = None,
 ) -> tuple[list[tuple[str, str]], set[str]]:
     """收集候选目标知识点（code, 数据库里的真实名称）。
 
-    来源：RAG top 切片的 kp_code（可能 4 个，按排序）+ 当前步骤 kp + 判答
-    假设 kp。上游选择不再“取第一个命中”，因为 top1 可能是「练习/探究」
-    这类无前置边的栏目节点——必须逐个验证是否有可教学的 approved 前置链。
+    来源：题目标注的课标 topic（``cnm_*``，强候选）+ RAG top 切片的 kp_code
+    （可能 4 个，按排序）+ 当前步骤 kp + 判答假设 kp。上游选择不再“取第一个
+    命中”，因为 top1 可能是「练习/探究」这类无前置边的栏目节点——必须逐个
+    验证是否有可教学的 approved 前置链。
     """
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -239,6 +325,14 @@ async def _candidate_targets(
             out.append((c, str(name or "").strip()))
         if c and strong:
             priority.add(c)
+
+    # 题目标注的课标 topic 排在最前：它们和学生这一步的实际概念最贴近，
+    # 名称取自 curriculum_topics（缺失时退回 code）。
+    tagged = [str(code).strip() for code in (topic_codes or []) if str(code or "").strip()]
+    if tagged:
+        names = await topic_name_map(db, tagged)
+        for code in tagged:
+            add(code, names.get(code) or code, strong=True)
 
     if rag is not None:
         try:
@@ -398,10 +492,21 @@ async def build_backtrack_plan(
     step: dict,
     judge: dict,
     max_layers: int = MAX_LAYERS,
+    topic_codes: list[str] | None = None,
 ) -> dict | None:
-    """构建 2-3 层知识回溯计划；无法定位/无教材材料时返回 None（调用方诚实降级）。"""
+    """构建 2-3 层知识回溯计划；无法定位/无教材材料时返回 None（调用方诚实降级）。
+
+    ``topic_codes`` 是题目标注的课标概念（``cnm_*``）：这些候选走外部
+    ``curriculum_prerequisites`` DAG 与 ``chunk_topic_links`` 教材引用；没有
+    topic 码时旧 ``knowledge_points`` 路径完全不变。
+    """
     cands, priority_codes = await _candidate_targets(
-        db=db, rag=rag, step=step, judge=judge, question=question
+        db=db,
+        rag=rag,
+        step=step,
+        judge=judge,
+        question=question,
+        topic_codes=topic_codes,
     )
     if not cands:
         return None
@@ -413,6 +518,9 @@ async def build_backtrack_plan(
         )
     ).all()
     db_names = {str(code): str(name) for code, name in name_rows}
+    db_names.update(
+        await topic_name_map(db, [c for c, _ in cands if is_curriculum_topic(c)])
+    )
     context = f"{question} {step.get('assertion') or ''} {judge.get('error_move') or ''}"
 
     def _book(code: str) -> str:
@@ -423,7 +531,10 @@ async def build_backtrack_plan(
     step_book = _book(step_code)
     best: dict | None = None
     for code, hint_name in cands[:14]:
-        paths = await prereq_paths(db, code, max_depth=max_layers)
+        if is_curriculum_topic(code):
+            paths = await curriculum_prereq_paths(db, code, max_depth=max_layers)
+        else:
+            paths = await prereq_paths(db, code, max_depth=max_layers)
         if not paths:
             continue
         deep = [p for p in paths if len(p) >= 3]
@@ -436,7 +547,11 @@ async def build_backtrack_plan(
         )
         # 教材册次与关系词都是先验：关系词（题里明写“⊥平面/离心率/期望”）
         # 强于步骤 kp，强于册次；但只作为加分，最终仍要真有三级前置链。
-        book_adj = 0.35 if step_book and _book(code) == step_book else -0.4
+        # 课标 topic 的 chapter/book 不是旧 kp_code 的三段码，册次先验不适用。
+        if is_curriculum_topic(code):
+            book_adj = 0.0
+        else:
+            book_adj = 0.35 if step_book and _book(code) == step_book else -0.4
         prior = book_adj
         if code in priority_codes:
             prior += 0.9
