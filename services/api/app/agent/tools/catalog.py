@@ -15,9 +15,30 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from app.agent.tools.base import StudentTool, StudentToolRegistry
+from app.agent.tools.errors import ErrorSave
+from app.agent.tools.knowledge import KnowledgeRetrieve
+from app.agent.tools.learner import LearnerGetProfile
+from app.agent.tools.learning import LearningRecordEvidence
+from app.agent.tools.problem import ProblemInspect
+from app.agent.tools.tutor import TutorContinue, TutorStart
 
-#: 默认注册的工具实例。Task 5+ 在此追加真实实现（当前为空，无占位空壳）。
-DEFAULT_TOOLS: tuple[StudentTool, ...] = ()
+#: 默认注册的工具实例。
+#: Task 5 首批只读工具：learner.get_profile / knowledge.retrieve / problem.inspect；
+#: Task 6 写工具：error.save（需确认 + DB 幂等）；
+#: Task 7 internal 工具：learning.record_evidence（仅经 event_bus.emit 单一入口写，
+#: ``kind="internal"`` → 不进入 ``all_schemas()``，模型不可见）。
+#: Task 8 委托工具：tutor.start / tutor.continue（委托 socratic 轮次，只转交
+#: card/figure/action/status 事件，kind="read" 视角）。
+#: 后续 Task（tasks）继续追加；无占位空壳（§8 UI Reality Contract）。
+DEFAULT_TOOLS: tuple[StudentTool, ...] = (
+    LearnerGetProfile(),
+    KnowledgeRetrieve(),
+    ProblemInspect(),
+    ErrorSave(),
+    LearningRecordEvidence(),
+    TutorStart(),
+    TutorContinue(),
+)
 
 
 def build_default_registry(

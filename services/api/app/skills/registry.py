@@ -61,11 +61,16 @@ class SkillRegistry:
         logger.info("skill.synced_to_db", count=len(self._skills))
 
     def get_manifests_for_routing(self) -> list[dict]:
-        """获取所有 active skill 的 manifest（供路由 Function Calling 用）"""
+        """获取所有 active skill 的 manifest（供路由 Function Calling 用）
+
+        ``routing="engine_only"`` 的 skill（如 ``student_agent``）只由网关按会话
+        ``agent_engine`` 显式分流，绝不进入 legacy L2 Function Calling 候选（R5）。
+        """
         return [
             {"id": sid, "manifest": s.manifest}
             for sid, s in self._skills.items()
             if s.manifest.get("status", "active") != "disabled"
+            and s.manifest.get("routing") != "engine_only"
         ]
 
 
@@ -83,6 +88,7 @@ def get_skill_registry() -> SkillRegistry:
 
 def register_builtin_skills() -> None:
     """注册内置 skill（应用启动时调用）"""
+    from app.agent.orchestrator import StudentAgentExecutor
     from app.skills.chat.main import ChatSkill
     from app.skills.qa_rag.main import QaRagSkill
     from app.skills.smart_quiz.main import SmartQuizExecutor
@@ -93,3 +99,5 @@ def register_builtin_skills() -> None:
     registry.register(QaRagSkill())
     registry.register(SocraticSolverExecutor())
     registry.register(SmartQuizExecutor())
+    # 学生端单 Agent：manifest routing="engine_only"，不进 legacy L2 候选（R5）。
+    registry.register(StudentAgentExecutor())
