@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from unittest.mock import AsyncMock, patch
 
 from sqlalchemy import select
@@ -838,38 +839,65 @@ class TestFSameSessionFormDiversity:
             user = await _make_user(db)
             conv = await _make_conv(db, user)
             llm = MockLLM(
-                stream_by_scene={"socratic_solver": [SOL_FORMS] * 8},
-                stream_text="",
+                # 12 轮作答每轮都可能再调用求解器；队列耗尽后空文本会让流程
+                # 提前收束，导致全量套件下形式数不足（单文件跑不触发）。
+                stream_by_scene={"socratic_solver": [SOL_FORMS] * 24},
+                stream_text=SOL_FORMS,
             )
             ctx = _ctx(db, llm, user, conv)
             events = await _run({"question": wordy_question}, ctx)
-            assert _cards(events, "socratic_start"), "求解应成稿（新题入口）"
+            start_cards = _cards(events, "socratic_start")
+            assert start_cards, "求解应成稿（新题入口）"
+            # 固定首轮创建的会话 id，避免多会话/updated_at 并列时取错对象
+            session_id = uuid.UUID(str(start_cards[0]["session_id"]))
 
             forms_seen: set[str] = set()
-            for _ in range(12):
+            stop = "loop_exhausted"
+            last_phase = ""
+            last_stage = ""
+            trace: list[tuple] = []
+            for round_no in range(12):
+                # _run 用独立 session 提交；本 session 的 identity map 会缓存旧
+                # plan，必须过期后重读，否则会反复看到同一张交互卡。
+                db.expire_all()
                 ts = (
-                    await db.execute(
-                        select(TutorSession)
-                        .where(
-                            TutorSession.conversation_id == ctx.conversation_id,
-                            TutorSession.user_id == ctx.user_id,
-                        )
-                        .order_by(TutorSession.updated_at.desc())
-                        .limit(1)
-                    )
+                    await db.execute(select(TutorSession).where(TutorSession.id == session_id))
                 ).scalar_one()
                 plan = ts.plan or {}
+                last_phase = str(plan.get("phase") or "")
+                last_stage = str(plan.get("stage") or "")
                 forms_seen = {
                     str(h.get("form"))
                     for h in (plan.get("interaction_history") or [])
                     if isinstance(h, dict) and h.get("form")
                 }
-                if len(forms_seen) >= 4 or plan.get("phase") in ("wrapped", "detour"):
+                if len(forms_seen) >= 4:
+                    stop = "four_forms"
+                    break
+                if plan.get("phase") in ("wrapped", "detour"):
+                    stop = f"phase:{plan.get('phase')}"
                     break
                 inter = plan.get("interactions") or {}
                 if not inter:
+                    stop = f"no_interactions@round{round_no}"
                     break
-                iid, entry = list(inter.items())[-1]
+                # JSONB 读回后 key 顺序不是插入顺序；按 issued_at 取最新一张卡，
+                # 否则会重复作答旧交互，形式数卡在 3 并随 UUID 随机波动。
+                iid, entry = max(
+                    inter.items(),
+                    key=lambda kv: str((kv[1] or {}).get("issued_at") or ""),
+                )
+                trace.append(
+                    (
+                        round_no,
+                        entry["form"],
+                        last_phase,
+                        last_stage,
+                        len(forms_seen),
+                        len(plan.get("steps") or []),
+                        len((entry.get("spec") or {}).get("_truth") or {}),
+                    )
+                )
                 payload = _perfect_ix_payload(entry["form"], entry.get("spec") or {})
                 await _run(
                     {
@@ -885,7 +913,9 @@ class TestFSameSessionFormDiversity:
                     ctx,
                 )
             assert len(forms_seen) >= 4, (
-                f"同会话免打字形式不足 4 种，实际 {sorted(forms_seen)}——"
+                f"同会话免打字形式不足 4 种，实际 {sorted(forms_seen)}；"
+                f"stop={stop} phase={last_phase} stage={last_stage} "
+                f"trace={trace[-6:]}——"
                 "reading/planning/guiding 全程确定应答下决策表应至少切换 4 种形式"
             )
 
