@@ -41,14 +41,15 @@ SNAPSHOT_KEYS = {
 
 def _questions(count: int) -> list[dict]:
     return [
-        {"id": f"q{i}", "label": f"第({i})问", "text": f"小问 {i}"}
-        for i in range(1, count + 1)
+        {"id": f"q{i}", "label": f"第({i})问", "text": f"小问 {i}"} for i in range(1, count + 1)
     ]
 
 
 def _state(difficulty: str = "easy", count: int = 0) -> dict:
     questions = _questions(count)
-    return new_state({"text": "已知椭圆的离心率……", "sub_questions": questions}, difficulty, questions)
+    return new_state(
+        {"text": "已知椭圆的离心率……", "sub_questions": questions}, difficulty, questions
+    )
 
 
 def _move(move_id: str, kind: str = "elicit", goal_id: str = "g1", **extra) -> dict:

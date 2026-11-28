@@ -242,9 +242,7 @@ def _topic_filter_codes(topics: list[dict]) -> list[str] | None:
     return codes or None
 
 
-def _build_queries(
-    base_query: str, topics: list[dict], tagger_queries: list[str]
-) -> list[str]:
+def _build_queries(base_query: str, topics: list[dict], tagger_queries: list[str]) -> list[str]:
     """base query + 每个 topic 的概念 query + 最多 2 条 tagger query。
 
     扩展与 tagger status 无关：low_confidence / 空 topic 时 Task 4 会把候选名
@@ -295,9 +293,7 @@ async def _resolve_topics(
         best_confidence = max(_as_float(item.get("confidence")) for item in items)
         status = "ok" if best_confidence >= TOPIC_CONFIDENCE_THRESHOLD else "low_confidence"
         queries = [
-            str(query).strip()
-            for query in (topic_queries or [])
-            if str(query or "").strip()
+            str(query).strip() for query in (topic_queries or []) if str(query or "").strip()
         ][:2]
         return items, queries, status
 

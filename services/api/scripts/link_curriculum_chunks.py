@@ -44,12 +44,8 @@ async def _run(
 
     await init_db()
     async with async_session_factory() as db:
-        topic_report = await link_topics_to_kps(
-            db, confidence_threshold=confidence_threshold
-        )
-        chunk_report = await link_chunks_to_topics(
-            db, embed_fn=embed_fn, threshold=chunk_threshold
-        )
+        topic_report = await link_topics_to_kps(db, confidence_threshold=confidence_threshold)
+        chunk_report = await link_chunks_to_topics(db, embed_fn=embed_fn, threshold=chunk_threshold)
         await db.flush()
         coverage = await coverage_report(db)
         await db.commit()

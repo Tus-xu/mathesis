@@ -102,13 +102,16 @@ class TestExprInputSpec:
 
     def test_condition_fragment_does_not_build(self):
         # review M1：只写 f'(x)=0 这个条件不等于写出驻点结论
-        assert ix_materials.build_expr_input_spec(
-            {"assertion": "$f'(x)=0$ 的驻点为 -1 和 1"}
-        ) is None
-        assert ix_materials.build_cloze_spec(
-            {"assertion": "$f'(x)=0$ 的驻点为 -1 和 1", "reason": "令导数为零"},
-            blanks=2,
-        ) is None
+        assert (
+            ix_materials.build_expr_input_spec({"assertion": "$f'(x)=0$ 的驻点为 -1 和 1"}) is None
+        )
+        assert (
+            ix_materials.build_cloze_spec(
+                {"assertion": "$f'(x)=0$ 的驻点为 -1 和 1", "reason": "令导数为零"},
+                blanks=2,
+            )
+            is None
+        )
 
 
 class TestAssembleClozeDoNotSlice:
@@ -192,9 +195,7 @@ class TestSequenceCardText:
     def test_formula_heavy_steps_use_readable_method_text(self):
         # 三轮复审：整步断言都是公式时，卡面不能只剩 “□”/截断残句
         assert (
-            ix_materials._slice_card_text(
-                "$f'(x)=3x^2-3=3(x-1)(x+1)$", "多项式求导法则，逐项求导"
-            )
+            ix_materials._slice_card_text("$f'(x)=3x^2-3=3(x-1)(x+1)$", "多项式求导法则，逐项求导")
             == "多项式求导法则"
         )
         text = ix_materials._slice_card_text(

@@ -64,7 +64,9 @@ class CurriculumTopicLink(Base):
     topic_code: Mapped[str] = mapped_column(String(64), primary_key=True)
     kp_code: Mapped[str] = mapped_column(String(32), primary_key=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
-    method: Mapped[str | None] = mapped_column(String(32), nullable=True)  # section_match/embedding/llm
+    method: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )  # section_match/embedding/llm
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="candidate"
     )  # approved/candidate/rejected

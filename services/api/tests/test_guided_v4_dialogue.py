@@ -70,7 +70,7 @@ class TestParseIntent:
     @pytest.mark.parametrize("kind", INTENT_KINDS)
     def test_parse_intent_accepts_all_six_kinds(self, kind):
         intent = parse_intent(
-            '{"kind":"%s","has_attempt":false,"confidence":0.9,"reason":"r"}' % kind
+            f'{{"kind":"{kind}","has_attempt":false,"confidence":0.9,"reason":"r"}}'
         )
         assert intent.kind == kind
         assert intent.confidence == pytest.approx(0.9)
@@ -98,7 +98,9 @@ class TestParseIntent:
         assert intent.ambiguity == "unknown"
 
     def test_fenced_json_is_accepted_and_confidence_clamped(self):
-        intent = parse_intent('```json\n{"kind":"answer","has_attempt":"true","confidence":1.7}\n```')
+        intent = parse_intent(
+            '```json\n{"kind":"answer","has_attempt":"true","confidence":1.7}\n```'
+        )
         assert intent.kind == "answer"
         assert intent.has_attempt is True
         assert intent.confidence == 1.0

@@ -264,7 +264,6 @@ async def test_topic_citation_falls_back_to_chunk_index_when_no_chunk_scores():
     assert first[0]["chunk_id"] == "21"
 
 
-
 # --------------------------------------------------------------------------- #
 # F6：topic 层读取不能毒化请求事务
 # --------------------------------------------------------------------------- #
@@ -273,7 +272,7 @@ async def test_topic_citation_falls_back_to_chunk_index_when_no_chunk_scores():
 class _PoisonSavepoint:
     """真实 PostgreSQL SAVEPOINT 语义：只回滚 savepoint 内的 aborted 标记。"""
 
-    def __init__(self, db: "PoisonDB") -> None:
+    def __init__(self, db: PoisonDB) -> None:
         self.db = db
 
     async def __aenter__(self):

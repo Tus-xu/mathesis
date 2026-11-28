@@ -492,9 +492,7 @@ class TestStop:
         try:
             phone2 = f"139{str(uuid.uuid4().int)[:8]}"
             await client.post("/api/auth/sms-code", json={"phone": phone2})
-            login2 = await client.post(
-                "/api/auth/login", json={"phone": phone2, "code": "123456"}
-            )
+            login2 = await client.post("/api/auth/login", json={"phone": phone2, "code": "123456"})
             token2 = login2.json()["data"]["token"]
             resp = await client.post(
                 "/api/agent/chat/stop",
@@ -591,9 +589,7 @@ class TestStop:
         且 Message.id == envelope.msg_id，notice 为「回答中断」。"""
         client, token, user_id = auth_client
         async with _db() as s:
-            conv = Conversation(
-                user_id=uuid.UUID(user_id), active_role="student", title="cancel"
-            )
+            conv = Conversation(user_id=uuid.UUID(user_id), active_role="student", title="cancel")
             s.add(conv)
             await s.flush()
             um = Message(
@@ -668,9 +664,7 @@ class TestStop:
         """无进行中流 → stopped=0 / accepted=false / state=idle"""
         client, token, user_id = auth_client
         async with _db() as s:
-            conv = Conversation(
-                user_id=uuid.UUID(user_id), active_role="student", title="idle"
-            )
+            conv = Conversation(user_id=uuid.UUID(user_id), active_role="student", title="idle")
             s.add(conv)
             await s.commit()
             conv_id = str(conv.id)
@@ -1391,9 +1385,7 @@ class TestReplayProjection:
             s.add(am)
             await s.commit()
 
-        resp = await client.post(
-            "/api/agent/chat", json=_chat_body(cmid), headers=_headers(token)
-        )
+        resp = await client.post("/api/agent/chat", json=_chat_body(cmid), headers=_headers(token))
         assert resp.status_code == 200
         assert "event: action" in resp.text
         assert "open_page" in resp.text
@@ -1405,9 +1397,7 @@ class TestIdempotentResume:
         client, token, user_id = auth_client
         cmid = f"cmid_resume_{uuid.uuid4().hex[:8]}"
         async with _db() as s:
-            conv = Conversation(
-                user_id=uuid.UUID(user_id), active_role="student", title="resume"
-            )
+            conv = Conversation(user_id=uuid.UUID(user_id), active_role="student", title="resume")
             s.add(conv)
             await s.flush()
             s.add(
@@ -1443,7 +1433,5 @@ class TestCrossWorkerCancel:
 
         monkeypatch.setattr(ar, "get_redis", lambda: _FakeRedis())
         event = asyncio.Event()
-        await asyncio.wait_for(
-            ar._watch_cancel("conv-x", "cmid-x", event), timeout=2
-        )
+        await asyncio.wait_for(ar._watch_cancel("conv-x", "cmid-x", event), timeout=2)
         assert event.is_set()

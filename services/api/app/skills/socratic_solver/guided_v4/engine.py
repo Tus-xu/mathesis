@@ -66,22 +66,42 @@ def load_state(plan: dict | None) -> dict:
     if not st.get("solution_belief"):
         st["solution_belief"] = {"status": "pending", "version": 0, "claims": [], "goals": []}
     if not st.get("agenda"):
-        st["agenda"] = {"segments": [], "goals": [], "current_segment_id": None,
-                        "current_goal_id": None}
+        st["agenda"] = {
+            "segments": [],
+            "goals": [],
+            "current_segment_id": None,
+            "current_goal_id": None,
+        }
     if not st.get("dialogue"):
         st["dialogue"] = {
-            "state": "reading", "checkpoint": None, "resume_ticket": None,
-            "pending_input": None, "questions": [], "bridge_ticket": None,
+            "state": "reading",
+            "checkpoint": None,
+            "resume_ticket": None,
+            "pending_input": None,
+            "questions": [],
+            "bridge_ticket": None,
         }
     if not st.get("budget"):
         st["budget"] = {
-            "difficulty": "medium", "moves_used": 0, "moves_limit": 10,
-            "goal_moves": {}, "segment_moves": {}, "last_move_id": None,
+            "difficulty": "medium",
+            "moves_used": 0,
+            "moves_limit": 10,
+            "goal_moves": {},
+            "segment_moves": {},
+            "last_move_id": None,
         }
     if not st.get("job"):
-        st["job"] = {"id": None, "generation": 1, "status_seq": 0, "status": "pending",
-                     "stage_text": None, "started_at": None, "deadline_at": None,
-                     "error_code": None, "truncated": False}
+        st["job"] = {
+            "id": None,
+            "generation": 1,
+            "status_seq": 0,
+            "status": "pending",
+            "stage_text": None,
+            "started_at": None,
+            "deadline_at": None,
+            "error_code": None,
+            "truncated": False,
+        }
     if not st.get("evidence"):
         st["evidence"] = {"retrieval_trace": [], "citations": [], "figure_refs": []}
     if not isinstance(st.get("committed_moves"), list):
@@ -124,11 +144,7 @@ def _plan_confident_topics(st: dict, enabled: bool) -> list[dict] | None:
     topics = _plan_topics(st, enabled)
     if not topics:
         return None
-    strong = [
-        topic
-        for topic in topics
-        if _topic_confidence(topic) >= TOPIC_CONFIDENCE_THRESHOLD
-    ]
+    strong = [topic for topic in topics if _topic_confidence(topic) >= TOPIC_CONFIDENCE_THRESHOLD]
     return strong or None
 
 
@@ -154,9 +170,7 @@ def _plan_topic_queries(st: dict, enabled: bool, limit: int = 2) -> list[str] | 
     if not isinstance(raw, list):
         return None
     queries = [
-        str(query).strip()
-        for query in raw
-        if isinstance(query, str) and str(query).strip()
+        str(query).strip() for query in raw if isinstance(query, str) and str(query).strip()
     ][:limit]
     return queries or None
 
@@ -189,8 +203,13 @@ def initial_plan_payload(question: str, image_sha: str | None = None) -> dict:
     # 多小问 = 大题：按 hard 预算（10-15）并允许目标拆分，不依赖 solver 自报难度
     difficulty = "hard" if len(subqs) >= 2 else "medium"
     st = g4state.new_state(
-        {"revision": 1, "text": question, "source": "image" if image_sha else "text",
-         "sub_questions": subqs, "image_sha256": image_sha},
+        {
+            "revision": 1,
+            "text": question,
+            "source": "image" if image_sha else "text",
+            "sub_questions": subqs,
+            "image_sha256": image_sha,
+        },
         difficulty,
         subqs,
     )
@@ -267,13 +286,23 @@ def _ensure_goals(st: dict) -> None:
         _hydrate_goal_text(st, _goals(st))
         _repair_goal_segments(st, _goals(st))
         return
-    subs = st["problem"].get("sub_questions") or extract_sub_questions(st["problem"].get("text", ""))
+    subs = st["problem"].get("sub_questions") or extract_sub_questions(
+        st["problem"].get("text", "")
+    )
     if not subs:
         return
     segments = g4budget.plan_segments(subs, st["budget"].get("difficulty", "medium"))
     if not segments:
-        segments = [{"id": "seg1", "label": "本题", "goal_ids": [], "status": "active",
-                     "reserved_for_next": 0, "move_cap": 10}]
+        segments = [
+            {
+                "id": "seg1",
+                "label": "本题",
+                "goal_ids": [],
+                "status": "active",
+                "reserved_for_next": 0,
+                "move_cap": 10,
+            }
+        ]
     goals: list[dict] = []
     for idx, sub in enumerate(subs):
         if len(segments) >= 2:
@@ -281,18 +310,20 @@ def _ensure_goals(st: dict) -> None:
         else:
             seg = segments[0]
         goal_id = f"g{idx + 1}"
-        goals.append({
-            "id": goal_id,
-            "segment_id": seg["id"],
-            "kind": "derive",
-            "text": (sub.get("text") or sub.get("label") or "完成本题")[:240],
-            "label": sub.get("label") or f"第{idx + 1}部分",
-            "required_claim_ids": [],
-            "status": "pending",
-            "moves_used": 0,
-            "max_moves": g4budget.GOAL_MAX_MOVES,
-            "evidence": [],
-        })
+        goals.append(
+            {
+                "id": goal_id,
+                "segment_id": seg["id"],
+                "kind": "derive",
+                "text": (sub.get("text") or sub.get("label") or "完成本题")[:240],
+                "label": sub.get("label") or f"第{idx + 1}部分",
+                "required_claim_ids": [],
+                "status": "pending",
+                "moves_used": 0,
+                "max_moves": g4budget.GOAL_MAX_MOVES,
+                "evidence": [],
+            }
+        )
         seg.setdefault("goal_ids", []).append(goal_id)
     st["agenda"]["segments"] = segments
     st["agenda"]["goals"] = goals
@@ -311,8 +342,7 @@ def _maybe_split_hard_goals(st: dict) -> None:
     # 只允许在读题动作之后、首个教学动作之前拆分；wait 路径的“继续引导”
     # 可能先于任何教学动作发生，此时也必须拆分。
     teaching_moves = [
-        m for m in (st.get("committed_moves") or [])
-        if m.get("kind") not in ("reading",)
+        m for m in (st.get("committed_moves") or []) if m.get("kind") not in ("reading",)
     ]
     if teaching_moves:
         return
@@ -324,20 +354,31 @@ def _maybe_split_hard_goals(st: dict) -> None:
     for idx, goal in enumerate(goals):
         text = str(subs[idx].get("text") or goal.get("text") or "")[:200]
         base = {
-            k: v for k, v in goal.items()
-            if k not in ("id", "text", "status", "moves_used", "kind")
+            k: v for k, v in goal.items() if k not in ("id", "text", "status", "moves_used", "kind")
         }
         base_label = str(goal.get("label") or f"第{idx + 1}问")
-        split.append({
-            **base, "id": f"g{len(split) + 1}", "kind": "establish",
-            "label": f"{base_label}·理解与建模",
-            "text": f"理解与建模：{text}", "status": "pending", "moves_used": 0,
-        })
-        split.append({
-            **base, "id": f"g{len(split) + 1}", "kind": "derive",
-            "label": f"{base_label}·推导与结论",
-            "text": f"推导与结论：{text}", "status": "pending", "moves_used": 0,
-        })
+        split.append(
+            {
+                **base,
+                "id": f"g{len(split) + 1}",
+                "kind": "establish",
+                "label": f"{base_label}·理解与建模",
+                "text": f"理解与建模：{text}",
+                "status": "pending",
+                "moves_used": 0,
+            }
+        )
+        split.append(
+            {
+                **base,
+                "id": f"g{len(split) + 1}",
+                "kind": "derive",
+                "label": f"{base_label}·推导与结论",
+                "text": f"推导与结论：{text}",
+                "status": "pending",
+                "moves_used": 0,
+            }
+        )
     for seg in st["agenda"].get("segments") or []:
         seg["goal_ids"] = [g["id"] for g in split if g.get("segment_id") == seg.get("id")]
     st["agenda"]["goals"] = split
@@ -370,7 +411,9 @@ def _ensure_belief(st: dict, session: Any) -> bool:
             st["job"]["status"] = "failed"
         return False
     belief = build_belief(plan, st["problem"].get("sub_questions") or [])
-    belief["status"] = "ready" if all(c.get("verified") for c in belief.get("claims", [])) else "partial"
+    belief["status"] = (
+        "ready" if all(c.get("verified") for c in belief.get("claims", [])) else "partial"
+    )
     # 保留 local agenda 的 goals（含 segment_id/教学目标文本），只吸收 claim 归属
     original_goals = _goals(st)
     if original_goals:
@@ -406,9 +449,11 @@ def snapshot_payload(session: Any) -> dict:
     can_actions = (
         ["abandon_problem"]
         if terminal
-        else (["wait_continue", "share_thought", "ask_question"]
-              if ready
-              else ["wait_continue", "share_thought", "ask_question", "retry_belief"])
+        else (
+            ["wait_continue", "share_thought", "ask_question"]
+            if ready
+            else ["wait_continue", "share_thought", "ask_question", "retry_belief"]
+        )
     )
     return {
         "session_id": str(getattr(session, "id", "")),
@@ -434,10 +479,16 @@ def _spend_reading_once(st: dict) -> None:
     """读题动作只记一次账；wait 路径与直接引导路径都从这里进入。"""
     if any(m.get("kind") == "reading" for m in (st.get("committed_moves") or [])):
         return
-    g4budget.spend(st, {
-        "id": "m_reading", "kind": "reading", "goal_id": "__reading__",
-        "segment_id": "__reading__", "budget_cost": 1,
-    })
+    g4budget.spend(
+        st,
+        {
+            "id": "m_reading",
+            "kind": "reading",
+            "goal_id": "__reading__",
+            "segment_id": "__reading__",
+            "budget_cost": 1,
+        },
+    )
 
 
 def _mark_goal_done(st: dict, goal: dict) -> None:
@@ -459,7 +510,7 @@ def _next_goal_or_segment(st: dict) -> tuple[dict | None, bool]:
     """返回 (下一目标, 是否需要桥接)。"""
     goals = _goals(st)
     current_seg = st["agenda"].get("current_segment_id")
-    for idx, goal in enumerate(goals):
+    for goal in goals:
         if goal.get("segment_id") == current_seg and goal.get("status") not in ("done", "blocked"):
             st["agenda"]["current_goal_id"] = goal["id"]
             return goal, False
@@ -505,14 +556,16 @@ async def _emit_wait(
     job = st.get("job") or {}
     stage = job.get("stage_text") or "正在后台检索教材并核对这道题"
     yield _token(g4prompts.WAIT_TEXT)
-    yield _card({
-        "card_type": "socratic_wait",
-        "session_id": str(session.id),
-        "stage_text": stage,
-        "elapsed_ms": _elapsed_ms(job),
-        "can_continue": False,
-        "session_state": "waiting_for_belief",
-    })
+    yield _card(
+        {
+            "card_type": "socratic_wait",
+            "session_id": str(session.id),
+            "stage_text": stage,
+            "elapsed_ms": _elapsed_ms(job),
+            "can_continue": False,
+            "session_state": "waiting_for_belief",
+        }
+    )
     meta.update({"engine": "guided_v4", "session_id": str(session.id), "waiting": True})
 
 
@@ -538,24 +591,28 @@ async def _emit_choices(
             logger.warning("guided_v4.figure_render_failed", error=str(exc)[:160])
             yield _token("图形暂时没有渲染出来，我们先按文字继续。")
     yield _token(move.get("content") or "我们从这一步开始。")
-    yield _card({
-        "card_type": "socratic_step_choice",
-        "session_id": str(session.id),
-        "step_no": int((st.get("budget") or {}).get("moves_used") or 1),
-        # 题干已由上方 token 正文展示；卡片只给交互提示，避免同一句话渲染两遍
-        # （历史实现把完整题干塞进 lead，还以纯文本插值暴露裸 LaTeX）。
-        "lead": "选一个方向，或直接打字说你的想法 👇",
-        "options": move.get("options") or [],
-        "interaction_id": move.get("id"),
-        "kind": move.get("kind"),
-        "engine": "guided_v4",
-    })
-    meta.update({
-        "engine": "guided_v4",
-        "session_id": str(session.id),
-        "current_step": int((st.get("budget") or {}).get("moves_used") or 1),
-        "move_kind": move.get("kind"),
-    })
+    yield _card(
+        {
+            "card_type": "socratic_step_choice",
+            "session_id": str(session.id),
+            "step_no": int((st.get("budget") or {}).get("moves_used") or 1),
+            # 题干已由上方 token 正文展示；卡片只给交互提示，避免同一句话渲染两遍
+            # （历史实现把完整题干塞进 lead，还以纯文本插值暴露裸 LaTeX）。
+            "lead": "选一个方向，或直接打字说你的想法 👇",
+            "options": move.get("options") or [],
+            "interaction_id": move.get("id"),
+            "kind": move.get("kind"),
+            "engine": "guided_v4",
+        }
+    )
+    meta.update(
+        {
+            "engine": "guided_v4",
+            "session_id": str(session.id),
+            "current_step": int((st.get("budget") or {}).get("moves_used") or 1),
+            "move_kind": move.get("kind"),
+        }
+    )
 
 
 async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -> dict | None:
@@ -566,9 +623,7 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
 
         topics = _plan_confident_topics(st, _settings.curriculum_topic_linking) or []
         topic_codes = [
-            str(topic["code"])
-            for topic in topics
-            if isinstance(topic, dict) and topic.get("code")
+            str(topic["code"]) for topic in topics if isinstance(topic, dict) and topic.get("code")
         ] or None
         chat_fn = chat_fn(ctx) if callable(chat_fn) else None
         return await build_backtrack(
@@ -608,37 +663,44 @@ async def _emit_backtrack(
     }
     ticket = g4dialogue.answer_completed(st)["resume_ticket"]["id"]
     if card:
-        yield _card({
-            "card_type": "socratic_backtrack",
-            "session_id": str(session.id),
-            "plan": card,
-            "resume_ticket": ticket,
-        })
+        yield _card(
+            {
+                "card_type": "socratic_backtrack",
+                "session_id": str(session.id),
+                "plan": card,
+                "resume_ticket": ticket,
+            }
+        )
     else:
         yield _token("这一步背后的知识点，教材里暂时没有可核对的完整链路。")
-        yield _card({
-            "card_type": "socratic_backtrack",
-            "session_id": str(session.id),
-            "plan": {
-                "degraded": True,
-                "degraded_reason": "kg_path_insufficient",
-                "layers": [],
-                "title": query or "相关知识",
-            },
-            "resume_ticket": ticket,
-        })
+        yield _card(
+            {
+                "card_type": "socratic_backtrack",
+                "session_id": str(session.id),
+                "plan": {
+                    "degraded": True,
+                    "degraded_reason": "kg_path_insufficient",
+                    "layers": [],
+                    "title": query or "相关知识",
+                },
+                "resume_ticket": ticket,
+            }
+        )
     goal_label = goal.get("label") or "这道题"
     yield _token(g4prompts.RESUME_TEXT.format(goal=goal_label))
-    yield _card({
-        "card_type": "socratic_resume",
-        "session_id": str(session.id),
-        "goal_label": goal_label,
-        "goal_hint": (goal.get("text") or "")[:120],
-        "resume_ticket": ticket,
-    })
+    yield _card(
+        {
+            "card_type": "socratic_resume",
+            "session_id": str(session.id),
+            "goal_label": goal_label,
+            "goal_hint": (goal.get("text") or "")[:120],
+            "resume_ticket": ticket,
+        }
+    )
     await _persist(executor, session, ctx, st, ("dialogue",))
-    meta.update({"engine": "guided_v4", "session_id": str(session.id), "paused": True,
-                 "reason": reason})
+    meta.update(
+        {"engine": "guided_v4", "session_id": str(session.id), "paused": True, "reason": reason}
+    )
 
 
 async def _emit_bridge(
@@ -675,8 +737,13 @@ async def _emit_bridge(
         else "self_consistency"
     )
     ticket = uuid.uuid4().hex
-    move = {"id": f"m_{uuid.uuid4().hex[:8]}", "kind": "bridge", "goal_id": goal.get("id"),
-            "budget_cost": 1, "segment_id": current}
+    move = {
+        "id": f"m_{uuid.uuid4().hex[:8]}",
+        "kind": "bridge",
+        "goal_id": goal.get("id"),
+        "budget_cost": 1,
+        "segment_id": current,
+    }
     g4budget.spend(st, move)
     segments[pos]["status"] = "done"
     nxt["status"] = "active"
@@ -685,23 +752,29 @@ async def _emit_bridge(
     st["dialogue"]["state"] = "bridge_pending"
     st["dialogue"]["bridge_ticket"] = ticket
     await _persist(
-        executor, session, ctx, st,
+        executor,
+        session,
+        ctx,
+        st,
         ("agenda", "budget", "dialogue", "committed_moves", "solution_belief"),
     )
     yield _token(g4prompts.BRIDGE_TEXT.format(to=nxt.get("label") or "下一段"))
-    yield _card({
-        "card_type": "socratic_bridge",
-        "session_id": str(session.id),
-        "from_label": segments[pos].get("label") or "上段",
-        "to_label": nxt.get("label") or "下段",
-        "claims": claims,
-        "verification_level": verification_level,
-        "remaining_goals": [
-            {"id": g.get("id"), "label": g.get("label"), "text": g.get("text")}
-            for g in _goals(st) if g.get("segment_id") == nxt["id"]
-        ],
-        "bridge_ticket": ticket,
-    })
+    yield _card(
+        {
+            "card_type": "socratic_bridge",
+            "session_id": str(session.id),
+            "from_label": segments[pos].get("label") or "上段",
+            "to_label": nxt.get("label") or "下段",
+            "claims": claims,
+            "verification_level": verification_level,
+            "remaining_goals": [
+                {"id": g.get("id"), "label": g.get("label"), "text": g.get("text")}
+                for g in _goals(st)
+                if g.get("segment_id") == nxt["id"]
+            ],
+            "bridge_ticket": ticket,
+        }
+    )
     meta.update({"engine": "guided_v4", "session_id": str(session.id), "bridge": True})
 
 
@@ -724,38 +797,52 @@ async def _emit_complete(
             pass
     yield _token(g4prompts.COMPLETE_TEXT if all_done else g4prompts.PARTIAL_COMPLETE_TEXT)
     plan = getattr(session, "plan", None) or {}
-    yield _card({
-        "card_type": "socratic_complete",
-        "session_id": str(session.id),
-        "engine": "guided_v4",
-        "completed": all_done,
-        "reason": reason,
-        "moves_used": st["budget"].get("moves_used", 0),
-        "moves_limit": st["budget"].get("moves_limit", 10),
-        "final_answer": plan.get("final_answer") or "",
-        "goals": [
-            {"id": g.get("id"), "label": g.get("label"), "status": g.get("status"),
-             "text": str(g.get("text") or "")[:160]}
-            for g in goals
-        ],
-        "pending_goals": [
-            {"id": g.get("id"), "label": g.get("label"),
-             "text": str(g.get("text") or "")[:160]}
-            for g in pending
-        ],
-        "conclusions": [
-            {"statement": str(c.get("statement") or "")[:220],
-             "verification": str(c.get("verification") or "unresolved")}
-            for c in (st["solution_belief"].get("claims") or [])
-            if c.get("verified")
-        ][:5],
-        "unverified": [
-            c.get("statement") for c in (st["solution_belief"].get("claims") or [])
-            if not c.get("verified")
-        ][:5],
-    })
-    meta.update({"engine": "guided_v4", "session_id": str(session.id),
-                 "completed": all_done, "reason": reason})
+    yield _card(
+        {
+            "card_type": "socratic_complete",
+            "session_id": str(session.id),
+            "engine": "guided_v4",
+            "completed": all_done,
+            "reason": reason,
+            "moves_used": st["budget"].get("moves_used", 0),
+            "moves_limit": st["budget"].get("moves_limit", 10),
+            "final_answer": plan.get("final_answer") or "",
+            "goals": [
+                {
+                    "id": g.get("id"),
+                    "label": g.get("label"),
+                    "status": g.get("status"),
+                    "text": str(g.get("text") or "")[:160],
+                }
+                for g in goals
+            ],
+            "pending_goals": [
+                {"id": g.get("id"), "label": g.get("label"), "text": str(g.get("text") or "")[:160]}
+                for g in pending
+            ],
+            "conclusions": [
+                {
+                    "statement": str(c.get("statement") or "")[:220],
+                    "verification": str(c.get("verification") or "unresolved"),
+                }
+                for c in (st["solution_belief"].get("claims") or [])
+                if c.get("verified")
+            ][:5],
+            "unverified": [
+                c.get("statement")
+                for c in (st["solution_belief"].get("claims") or [])
+                if not c.get("verified")
+            ][:5],
+        }
+    )
+    meta.update(
+        {
+            "engine": "guided_v4",
+            "session_id": str(session.id),
+            "completed": all_done,
+            "reason": reason,
+        }
+    )
 
 
 class _session_status:
@@ -780,7 +867,9 @@ class _session_status:
 # --------------------------------------------------------------------------- #
 
 
-async def _chat_json(executor: Any, ctx: Any, prompt: str, scene: str, max_tokens: int = 700) -> dict | None:
+async def _chat_json(
+    executor: Any, ctx: Any, prompt: str, scene: str, max_tokens: int = 700
+) -> dict | None:
     raw = await executor._chat(
         ctx,
         [{"role": "user", "content": prompt}],
@@ -799,7 +888,9 @@ async def _chat_json(executor: Any, ctx: Any, prompt: str, scene: str, max_token
         return None
 
 
-async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_text: str = "") -> dict:
+async def _decide_move(
+    executor: Any, session: Any, ctx: Any, st: dict, student_text: str = ""
+) -> dict:
     goal = _current_goal(st)
     if goal is None:
         return {"move": "close", "reason_code": "no_goal"}
@@ -811,50 +902,71 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
         from app.config import settings as _settings
 
         kctx = await retrieve(
-            ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
-            goal.get("text") or "", student_text, kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
+            ctx.db,
+            ctx.rag,
+            st["problem"].get("text") or session.question_text,
+            goal.get("text") or "",
+            student_text,
+            kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
             # F4：检索用**全部**缓存 topics（低置信仍扩展 name/alias query）；
             # 只有 ≥0.6 的 topics 会在 knowledge 内以 topic_codes 收窄召回。
             topics=_plan_topics(st, _settings.curriculum_topic_linking),
             topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
-        st["evidence"]["retrieval_trace"].append({
-            "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,
-            "degraded": kctx.degraded, "chunk_ids": [c.get("chunk_id") for c in kctx.chunks],
-        })
+        st["evidence"]["retrieval_trace"].append(
+            {
+                "trace_id": kctx.trace_id,
+                "query": kctx.query,
+                "coverage": kctx.coverage,
+                "degraded": kctx.degraded,
+                "chunk_ids": [c.get("chunk_id") for c in kctx.chunks],
+            }
+        )
         st["evidence"]["retrieval_trace"] = st["evidence"]["retrieval_trace"][-20:]
         citations = kctx.chunks or []
     except Exception as exc:  # noqa: BLE001
         logger.warning("guided_v4.retrieve_failed", error=str(exc)[:160])
         kctx = None
-    citations_text = "\n".join(
-        f"- [{c.get('chunk_id')}] {str(c.get('quote') or '')[:120]}" for c in citations[:4]
-    ) or "（无可用教材片段）"
-    recent_moves = "\n".join(
-        f"- {m.get('kind')}: {str(m.get('content') or '')[:90]}"
-        for m in (st.get("committed_moves") or [])[-3:]
-        if m.get("kind") != "reading"
-    ) or "（暂无）"
-    move_data = await _chat_json(
-        executor, ctx,
-        g4prompts.MOVE_PROMPT.format(
-            problem=(st["problem"].get("text") or session.question_text)[:900],
-            goal=goal.get("text") or "",
-            claims="\n".join(
-                f"- {c.get('statement')}" for c in (st["solution_belief"].get("claims") or [])
-                if c.get("verified")
-            )[:800] or "（暂无可引用证据）",
-            recent_moves=recent_moves,
-            student_last=(student_text or "（无）")[:200],
-            student_text=(student_text or "")[:300],
-            moves_used=st["budget"].get("moves_used", 0),
-            moves_limit=st["budget"].get("moves_limit", 10),
-            goal_moves=goal.get("moves_used", 0),
-            citations=citations_text,
-        ),
-        "guided_v4_move",
-        max_tokens=420,
-    ) or {}
+    citations_text = (
+        "\n".join(
+            f"- [{c.get('chunk_id')}] {str(c.get('quote') or '')[:120]}" for c in citations[:4]
+        )
+        or "（无可用教材片段）"
+    )
+    recent_moves = (
+        "\n".join(
+            f"- {m.get('kind')}: {str(m.get('content') or '')[:90]}"
+            for m in (st.get("committed_moves") or [])[-3:]
+            if m.get("kind") != "reading"
+        )
+        or "（暂无）"
+    )
+    move_data = (
+        await _chat_json(
+            executor,
+            ctx,
+            g4prompts.MOVE_PROMPT.format(
+                problem=(st["problem"].get("text") or session.question_text)[:900],
+                goal=goal.get("text") or "",
+                claims="\n".join(
+                    f"- {c.get('statement')}"
+                    for c in (st["solution_belief"].get("claims") or [])
+                    if c.get("verified")
+                )[:800]
+                or "（暂无可引用证据）",
+                recent_moves=recent_moves,
+                student_last=(student_text or "（无）")[:200],
+                student_text=(student_text or "")[:300],
+                moves_used=st["budget"].get("moves_used", 0),
+                moves_limit=st["budget"].get("moves_limit", 10),
+                goal_moves=goal.get("moves_used", 0),
+                citations=citations_text,
+            ),
+            "guided_v4_move",
+            max_tokens=420,
+        )
+        or {}
+    )
     kind = str(move_data.get("move") or "elicit")
     if kind not in ("elicit", "hint", "explain", "figure", "close"):
         kind = "elicit"
@@ -864,7 +976,11 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
     content, _trimmed = g4long.trim_to_sentences(content, 2)
     if kind == "explain":
         try:
-            require_citations(kctx) if kctx is not None else (_ for _ in ()).throw(MissingCitations())
+            (
+                require_citations(kctx)
+                if kctx is not None
+                else (_ for _ in ()).throw(MissingCitations())
+            )
         except MissingCitations:
             kind = "hint"
             content = "我先不展开讲——先看这一步你会从哪个条件入手？"
@@ -932,10 +1048,16 @@ def _maybe_figure(st: dict) -> dict | None:
         # 里说明，避免学生把示例读数当成题目真值。
         "sample": not explicit_params,
         "params": {
-            "curve": "ellipse", "axis": "x", "a": a, "b": b, "cx": 0, "cy": 0,
+            "curve": "ellipse",
+            "axis": "x",
+            "a": a,
+            "b": b,
+            "cx": 0,
+            "cy": 0,
             "focal": max(0.0, a * a - b * b) ** 0.5,
             "points": [{"x": a * 0.7906, "y": b * 0.6124, "label": "P", "_t": t_deg}],
-            "show_aux": False, "show_focal_radii": False,
+            "show_aux": False,
+            "show_focal_radii": False,
             "tangent": {"enabled": True, "label": "l"},
             "normal_through_origin": {"enabled": True, "label": "l1"},
             "distance": {"enabled": True, "label": "d", "show_readout": True, "show_max": True},
@@ -947,7 +1069,8 @@ def _maybe_figure(st: dict) -> dict | None:
 async def _interpret(executor: Any, session: Any, ctx: Any, st: dict, message: str) -> Any:
     goal = _current_goal(st) or {}
     data = await _chat_json(
-        executor, ctx,
+        executor,
+        ctx,
         g4prompts.INTERPRET_PROMPT.format(
             problem=(st["problem"].get("text") or session.question_text)[:700],
             goal=(goal.get("text") or "")[:200],
@@ -964,12 +1087,19 @@ async def _interpret(executor: Any, session: Any, ctx: Any, st: dict, message: s
             pass
     kind = "question" if _QUESTION_HINT_RE.search(message or "") else "answer"
     return g4dialogue.TurnIntent(
-        kind=kind, has_attempt=kind == "answer", question_focus=None, kp_hint=None,
-        confidence=0.6, ambiguity=None, reason="fallback",
+        kind=kind,
+        has_attempt=kind == "answer",
+        question_focus=None,
+        kp_hint=None,
+        confidence=0.6,
+        ambiguity=None,
+        reason="fallback",
     )
 
 
-async def _judge_answer(executor: Any, session: Any, ctx: Any, st: dict, message: str) -> tuple[str, str]:
+async def _judge_answer(
+    executor: Any, session: Any, ctx: Any, st: dict, message: str
+) -> tuple[str, str]:
     move = (st.get("committed_moves") or [{}])[-1]
     options = move.get("options") or []
     if options:
@@ -980,17 +1110,21 @@ async def _judge_answer(executor: Any, session: Any, ctx: Any, st: dict, message
         if any(got == _norm(o) for o in options):
             return "wrong", "这个方向还差一点。"
     goal = _current_goal(st) or {}
-    data = await _chat_json(
-        executor, ctx,
-        g4prompts.JUDGE_PROMPT.format(
-            problem=(st["problem"].get("text") or session.question_text)[:700],
-            goal=goal.get("text") or "",
-            expected=goal.get("text") or "",
-            answer=message[:400],
-        ),
-        "guided_v4_judge",
-        max_tokens=260,
-    ) or {}
+    data = (
+        await _chat_json(
+            executor,
+            ctx,
+            g4prompts.JUDGE_PROMPT.format(
+                problem=(st["problem"].get("text") or session.question_text)[:700],
+                goal=goal.get("text") or "",
+                expected=goal.get("text") or "",
+                answer=message[:400],
+            ),
+            "guided_v4_judge",
+            max_tokens=260,
+        )
+        or {}
+    )
     verdict = str(data.get("verdict") or "partial")
     if verdict not in ("correct", "partial", "wrong"):
         verdict = "partial"
@@ -1050,8 +1184,13 @@ async def enter_guiding(
         ):
             yield ev
         return
-    await _persist(executor, session, ctx, st, ("agenda", "budget", "dialogue", "evidence",
-                                                "committed_moves", "solution_belief", "job"))
+    await _persist(
+        executor,
+        session,
+        ctx,
+        st,
+        ("agenda", "budget", "dialogue", "evidence", "committed_moves", "solution_belief", "job"),
+    )
     async for ev in _emit_choices(executor, session, ctx, meta, st, move):
         yield ev
 
@@ -1086,16 +1225,19 @@ async def handle_followup(
             )
             g4dialogue.answer_completed(st)
             goal = _current_goal(st) or {}
-            yield _card({
-                "card_type": "socratic_resume",
-                "session_id": str(session.id),
-                "goal_label": goal.get("label") or "当前题",
-                "goal_hint": (goal.get("text") or "")[:120],
-                "resume_ticket": st["dialogue"]["resume_ticket"]["id"],
-            })
+            yield _card(
+                {
+                    "card_type": "socratic_resume",
+                    "session_id": str(session.id),
+                    "goal_label": goal.get("label") or "当前题",
+                    "goal_hint": (goal.get("text") or "")[:120],
+                    "resume_ticket": st["dialogue"]["resume_ticket"]["id"],
+                }
+            )
             await _persist(executor, session, ctx, st, ("dialogue",))
-            meta.update({"engine": "guided_v4", "session_id": str(session.id),
-                         "image_clarified": True})
+            meta.update(
+                {"engine": "guided_v4", "session_id": str(session.id), "image_clarified": True}
+            )
             return
 
     action = str(tutor_action or "")
@@ -1104,7 +1246,7 @@ async def handle_followup(
         ticket = _ticket_from(tutor_interaction, message)
         if not g4dialogue.consume_resume_ticket(st, ticket):
             yield _token("这个恢复入口已经失效了，我们重新回到当前目标。")
-        checkpoint = g4dialogue.restore_checkpoint(st)
+        g4dialogue.restore_checkpoint(st)
         st["dialogue"]["state"] = "guiding"
         move = (st.get("committed_moves") or [{}])[-1]
         if move.get("options"):
@@ -1135,16 +1277,24 @@ async def handle_followup(
         if action == "retry_belief" and not (st.get("solution_belief") or {}).get("claims"):
             job = st.get("job") or {}
             launcher = getattr(executor, "_launch_background_solve", None)
-            if callable(launcher) and str(job.get("status") or "") in ("failed", "queued", "solving"):
-                st["job"].update({
-                    "status": "solving",
-                    "generation": int(job.get("generation") or 1) + 1,
-                    "status_seq": int(job.get("status_seq") or 0) + 1,
-                    "stage_text": "重新开始后台求解",
-                    "error_code": None,
-                })
+            if callable(launcher) and str(job.get("status") or "") in (
+                "failed",
+                "queued",
+                "solving",
+            ):
+                st["job"].update(
+                    {
+                        "status": "solving",
+                        "generation": int(job.get("generation") or 1) + 1,
+                        "status_seq": int(job.get("status_seq") or 0) + 1,
+                        "stage_text": "重新开始后台求解",
+                        "error_code": None,
+                    }
+                )
                 session.plan = {
-                    **(session.plan or {}), "solve_pending": True, "solve_failed": False
+                    **(session.plan or {}),
+                    "solve_pending": True,
+                    "solve_failed": False,
                 }
                 await _persist(executor, session, ctx, st, ("job",))
                 await executor._write_plan_merge(
@@ -1153,8 +1303,12 @@ async def handle_followup(
                 await ctx.db.commit()
                 image_ids = list((session.plan or {}).get("image_file_ids") or [])
                 launcher(
-                    session, session.question_text, None, ctx,
-                    thinking=False, image_file_ids=image_ids,
+                    session,
+                    session.question_text,
+                    None,
+                    ctx,
+                    thinking=False,
+                    image_file_ids=image_ids,
                 )
                 async for ev in _emit_wait(executor, session, ctx, meta, st):
                     yield ev
@@ -1176,7 +1330,13 @@ async def handle_followup(
     if action == "backtrack":
         goal = _current_goal(st) or {}
         async for ev in _emit_backtrack(
-            executor, session, ctx, meta, st, goal.get("text") or message or "当前知识点", "student_requested"
+            executor,
+            session,
+            ctx,
+            meta,
+            st,
+            goal.get("text") or message or "当前知识点",
+            "student_requested",
         ):
             yield ev
         return
@@ -1184,8 +1344,13 @@ async def handle_followup(
     # 结构化选项点选是协议动作，必须先判答，不能被文本意图分类当成提问
     if action == "attempt" and _matches_current_option(st, message):
         intent = g4dialogue.TurnIntent(
-            kind="answer", has_attempt=True, question_focus=None, kp_hint=None,
-            confidence=1.0, ambiguity=None, reason="structured_option",
+            kind="answer",
+            has_attempt=True,
+            question_focus=None,
+            kp_hint=None,
+            confidence=1.0,
+            ambiguity=None,
+            reason="structured_option",
         )
         async for ev in _handle_answer(executor, session, ctx, meta, st, message, intent):
             yield ev
@@ -1197,14 +1362,18 @@ async def handle_followup(
             yield ev
         return
     if intent.kind == "new_problem":
-        yield _token("我们先做完这道题，再换新题。如果你想换题，点下面的“回到这道题”或直接说“换一道”。")
-        yield _card({
-            "card_type": "socratic_resume",
-            "session_id": str(session.id),
-            "goal_label": (_current_goal(st) or {}).get("label") or "当前题",
-            "goal_hint": (_current_goal(st) or {}).get("text") or "",
-            "resume_ticket": g4dialogue.answer_completed(st)["resume_ticket"]["id"],
-        })
+        yield _token(
+            "我们先做完这道题，再换新题。如果你想换题，点下面的“回到这道题”或直接说“换一道”。"
+        )
+        yield _card(
+            {
+                "card_type": "socratic_resume",
+                "session_id": str(session.id),
+                "goal_label": (_current_goal(st) or {}).get("label") or "当前题",
+                "goal_hint": (_current_goal(st) or {}).get("text") or "",
+                "resume_ticket": g4dialogue.answer_completed(st)["resume_ticket"]["id"],
+            }
+        )
         await _persist(executor, session, ctx, st, ("dialogue",))
         return
 
@@ -1216,24 +1385,35 @@ async def _handle_question(
     executor: Any, session: Any, ctx: Any, meta: dict, st: dict, message: str, intent: Any
 ) -> AsyncGenerator[dict, None]:
     goal = _current_goal(st) or {}
-    checkpoint = {"state": st["dialogue"].get("state") or "guiding",
-                  "goal_id": goal.get("id"), "pending_input": None}
+    checkpoint = {
+        "state": st["dialogue"].get("state") or "guiding",
+        "goal_id": goal.get("id"),
+        "pending_input": None,
+    }
     g4dialogue.pause_for_question(st, intent, checkpoint)
     kctx = None
     try:
         from app.config import settings as _settings
 
         kctx = await retrieve(
-            ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
-            goal.get("text") or "", message,
+            ctx.db,
+            ctx.rag,
+            st["problem"].get("text") or session.question_text,
+            goal.get("text") or "",
+            message,
             # F4：同 _decide_move——检索拿全部缓存 topics，低置信只扩展 query。
             topics=_plan_topics(st, _settings.curriculum_topic_linking),
             topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
-        st["evidence"]["retrieval_trace"].append({
-            "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,
-            "degraded": kctx.degraded, "chunk_ids": [c.get("chunk_id") for c in kctx.chunks],
-        })
+        st["evidence"]["retrieval_trace"].append(
+            {
+                "trace_id": kctx.trace_id,
+                "query": kctx.query,
+                "coverage": kctx.coverage,
+                "degraded": kctx.degraded,
+                "chunk_ids": [c.get("chunk_id") for c in kctx.chunks],
+            }
+        )
         st["evidence"]["retrieval_trace"] = st["evidence"]["retrieval_trace"][-20:]
     except Exception as exc:  # noqa: BLE001
         logger.warning("guided_v4.qa_retrieve_failed", error=str(exc)[:160])
@@ -1249,50 +1429,72 @@ async def _handle_question(
             return
         # 回溯材料不足时，先用教材片段回答学生的问题，再给恢复按钮
 
-
     citations = (kctx.chunks if kctx else []) or []
-    citations_text = "\n".join(
-        f"- [{c.get('chunk_id')}] {str(c.get('quote') or '')[:140]}" for c in citations[:4]
-    ) or "（无可用教材片段）"
-    data = await _chat_json(
-        executor, ctx,
-        g4prompts.QA_PROMPT.format(
-            problem=(st["problem"].get("text") or session.question_text)[:800],
-            goal=(goal.get("text") or "")[:200],
-            question=message[:400],
-            citations=citations_text,
-        ),
-        "guided_v4_qa",
-        max_tokens=520,
-    ) or {}
+    citations_text = (
+        "\n".join(
+            f"- [{c.get('chunk_id')}] {str(c.get('quote') or '')[:140]}" for c in citations[:4]
+        )
+        or "（无可用教材片段）"
+    )
+    data = (
+        await _chat_json(
+            executor,
+            ctx,
+            g4prompts.QA_PROMPT.format(
+                problem=(st["problem"].get("text") or session.question_text)[:800],
+                goal=(goal.get("text") or "")[:200],
+                question=message[:400],
+                citations=citations_text,
+            ),
+            "guided_v4_qa",
+            max_tokens=520,
+        )
+        or {}
+    )
     answer = g4long.trim_to_sentences(
-        str(data.get("answer") or "我先不直接给这一步的结论。你问的这个点，我们先从定义和条件看起。"), 4
+        str(
+            data.get("answer") or "我先不直接给这一步的结论。你问的这个点，我们先从定义和条件看起。"
+        ),
+        4,
     )[0]
     ticket = g4dialogue.answer_completed(st)["resume_ticket"]["id"]
-    yield _card({
-        "card_type": "socratic_qa",
-        "session_id": str(session.id),
-        "question": message,
-        "answer": answer,
-        "citations": [
-            {"chunk_id": c.get("chunk_id"), "doc_title": c.get("doc_title"),
-             "quote": str(c.get("quote") or "")[:200]}
-            for c in citations[:3]
-        ],
-        "resume_ticket": ticket,
-    })
+    yield _card(
+        {
+            "card_type": "socratic_qa",
+            "session_id": str(session.id),
+            "question": message,
+            "answer": answer,
+            "citations": [
+                {
+                    "chunk_id": c.get("chunk_id"),
+                    "doc_title": c.get("doc_title"),
+                    "quote": str(c.get("quote") or "")[:200],
+                }
+                for c in citations[:3]
+            ],
+            "resume_ticket": ticket,
+        }
+    )
     goal_label = goal.get("label") or "这道题"
     yield _token(g4prompts.RESUME_TEXT.format(goal=goal_label))
-    yield _card({
-        "card_type": "socratic_resume",
-        "session_id": str(session.id),
-        "goal_label": goal_label,
-        "goal_hint": (goal.get("text") or "")[:120],
-        "resume_ticket": ticket,
-    })
+    yield _card(
+        {
+            "card_type": "socratic_resume",
+            "session_id": str(session.id),
+            "goal_label": goal_label,
+            "goal_hint": (goal.get("text") or "")[:120],
+            "resume_ticket": ticket,
+        }
+    )
     await _persist(executor, session, ctx, st, ("dialogue", "evidence"))
-    meta.update({"engine": "guided_v4", "session_id": str(session.id), "paused": True,
-                 "intent": intent.kind})
+    meta.update(
+        {
+            "engine": "guided_v4",
+            "session_id": str(session.id),
+            "paused": True,
+            "intent": intent.kind,
+        }
+    )
 
 
 async def _advance_or_complete(
@@ -1321,15 +1523,15 @@ async def _advance_or_complete(
             # 段上限/下段预留触发：本段剩余目标无法再花动作，标 blocked 后
             # 必须走上段→下段桥接，而不是把整题误判为完成。
             for other in _goals(st):
-                if (
-                    other.get("segment_id") == current_seg
-                    and other.get("status") != "done"
-                ):
+                if other.get("segment_id") == current_seg and other.get("status") != "done":
                     other["status"] = "blocked"
         nxt, need_bridge = _next_goal_or_segment(st)
         if need_bridge:
             await _persist(
-                executor, session, ctx, st,
+                executor,
+                session,
+                ctx,
+                st,
                 ("agenda", "dialogue", "committed_moves", "budget", "solution_belief"),
             )
             async for ev in _emit_bridge(executor, session, ctx, meta, st):
@@ -1351,13 +1553,15 @@ async def _handle_answer(
 ) -> AsyncGenerator[dict, None]:
     if intent.needs_clarification:
         yield _token("我先确认一下：你是在回答这一步，还是想问一个问题？")
-        yield _card({
-            "card_type": "socratic_resume",
-            "session_id": str(session.id),
-            "goal_label": (_current_goal(st) or {}).get("label") or "当前题",
-            "goal_hint": "点“回到这道题”继续作答；或者直接打字说明你想问什么。",
-            "resume_ticket": g4dialogue.answer_completed(st)["resume_ticket"]["id"],
-        })
+        yield _card(
+            {
+                "card_type": "socratic_resume",
+                "session_id": str(session.id),
+                "goal_label": (_current_goal(st) or {}).get("label") or "当前题",
+                "goal_hint": "点“回到这道题”继续作答；或者直接打字说明你想问什么。",
+                "resume_ticket": g4dialogue.answer_completed(st)["resume_ticket"]["id"],
+            }
+        )
         await _persist(executor, session, ctx, st, ("dialogue",))
         return
 
@@ -1377,8 +1581,13 @@ async def _handle_answer(
             next_move = await _decide_move(executor, session, ctx, st, student_text=message)
             if next_move.get("move") == "close":
                 async for ev in _advance_or_complete(
-                    executor, session, ctx, meta, st,
-                    next_move.get("reason_code", "close"), student_text=message,
+                    executor,
+                    session,
+                    ctx,
+                    meta,
+                    st,
+                    next_move.get("reason_code", "close"),
+                    student_text=message,
                 ):
                     yield ev
                 return
@@ -1392,7 +1601,10 @@ async def _handle_answer(
         nxt, need_bridge = _next_goal_or_segment(st)
         if need_bridge:
             await _persist(
-                executor, session, ctx, st,
+                executor,
+                session,
+                ctx,
+                st,
                 ("agenda", "dialogue", "committed_moves", "budget", "solution_belief"),
             )
             async for ev in _emit_bridge(executor, session, ctx, meta, st):
@@ -1405,8 +1617,13 @@ async def _handle_answer(
         move = await _decide_move(executor, session, ctx, st, student_text=message)
         if move.get("move") == "close":
             async for ev in _advance_or_complete(
-                executor, session, ctx, meta, st,
-                move.get("reason_code", "close"), student_text=message,
+                executor,
+                session,
+                ctx,
+                meta,
+                st,
+                move.get("reason_code", "close"),
+                student_text=message,
             ):
                 yield ev
             return
@@ -1431,5 +1648,7 @@ async def _handle_answer(
     # wrong：先反馈，再确定性回溯（不依赖模型是否选择调用工具）
     yield _token(feedback or "这个方向还差一点。先看一个相关知识点。")
     query = goal.get("kp_code") or goal.get("kp_name") or goal.get("text") or message
-    async for ev in _emit_backtrack(executor, session, ctx, meta, st, str(query)[:120], "wrong_choice"):
+    async for ev in _emit_backtrack(
+        executor, session, ctx, meta, st, str(query)[:120], "wrong_choice"
+    ):
         yield ev

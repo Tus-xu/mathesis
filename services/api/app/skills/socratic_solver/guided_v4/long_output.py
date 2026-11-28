@@ -8,11 +8,8 @@ v4 §6：``finish_reason in {length, max_tokens}`` 且结构化输出不完整 �
 from __future__ import annotations
 
 import json
-from typing import Any
 
-TRUNCATION_REASONS = frozenset(
-    {"length", "max_tokens", "max_output_tokens", "token_limit"}
-)
+TRUNCATION_REASONS = frozenset({"length", "max_tokens", "max_output_tokens", "token_limit"})
 SENTENCE_ENDS = "。！？!?"
 
 

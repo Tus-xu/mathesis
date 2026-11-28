@@ -157,9 +157,7 @@ def _grounded(problem_text: str, sources: list[str]) -> bool:
         return True
     p_bg = _cn_bigrams(problem_text)
     s_bg = _cn_bigrams(src_text)
-    if p_bg and len(p_bg & s_bg) / len(p_bg) >= 0.6:
-        return True
-    return False
+    return bool(p_bg and len(p_bg & s_bg) / len(p_bg) >= 0.6)
 
 
 def _normalize(data: dict, sources: list[str]) -> dict | None:
@@ -248,9 +246,7 @@ async def resolve_problem(
         if not isinstance(data, dict):
             last_error = "不是 JSON 对象"
             continue
-        normalized = _normalize(
-            data, [attachment_text, question_text, student_message]
-        )
+        normalized = _normalize(data, [attachment_text, question_text, student_message])
         if normalized is not None:
             logger.info(
                 "problem_resolver.ok",

@@ -33,9 +33,10 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterable
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -154,9 +155,7 @@ def _reject_duplicate_codes(math_topics: Iterable[dict]) -> None:
         seen.add(code)
 
 
-def _select_edges(
-    raw_dependencies: Iterable[Any], imported_ids: set[str]
-) -> list[dict]:
+def _select_edges(raw_dependencies: Iterable[Any], imported_ids: set[str]) -> list[dict]:
     """只保留两侧端点都已导入的边；同一 (topic, prereq) 去重。"""
     selected: dict[tuple[str, str], dict] = {}
     for entry in raw_dependencies:
@@ -165,9 +164,7 @@ def _select_edges(
         topic_id = entry.get("topicId")
         prereq_id = entry.get("prerequisiteId")
         if not isinstance(topic_id, str) or not isinstance(prereq_id, str):
-            raise ValueError(
-                "dependency entries require string topicId / prerequisiteId"
-            )
+            raise ValueError("dependency entries require string topicId / prerequisiteId")
         if topic_id not in imported_ids or prereq_id not in imported_ids:
             continue
         selected.setdefault((topic_id, prereq_id), entry)
@@ -181,16 +178,14 @@ def _assert_dag(nodes: set[str], edges: Iterable[dict]) -> None:
         adjacency.setdefault(edge["topicId"], []).append(edge["prerequisiteId"])
 
     white, gray, black = 0, 1, 2
-    color = {node: white for node in nodes}
+    color = dict.fromkeys(nodes, white)
 
     for start in sorted(nodes):
         if color[start] != white:
             continue
         color[start] = gray
         path = [start]
-        stack: list[tuple[str, Iterable[str]]] = [
-            (start, iter(adjacency.get(start, ())))
-        ]
+        stack: list[tuple[str, Iterable[str]]] = [(start, iter(adjacency.get(start, ())))]
         while stack:
             node, children = stack[-1]
             advanced = False
@@ -198,9 +193,7 @@ def _assert_dag(nodes: set[str], edges: Iterable[dict]) -> None:
                 state = color.get(child, white)
                 if state == gray:
                     cycle = path[path.index(child) :] + [child]
-                    raise ValueError(
-                        "prerequisite cycle detected: " + " -> ".join(cycle)
-                    )
+                    raise ValueError("prerequisite cycle detected: " + " -> ".join(cycle))
                 if state == white:
                     color[child] = gray
                     path.append(child)
@@ -227,8 +220,7 @@ def _prepare(
 
     existing_pairs = list(known_edges)
     validation_edges = list(edges) + [
-        {"topicId": topic_id, "prerequisiteId": prereq_id}
-        for topic_id, prereq_id in existing_pairs
+        {"topicId": topic_id, "prerequisiteId": prereq_id} for topic_id, prereq_id in existing_pairs
     ]
     validation_nodes = imported_ids | {topic_id for topic_id, _ in existing_pairs}
     validation_nodes |= {prereq_id for _, prereq_id in existing_pairs}
@@ -338,9 +330,7 @@ def _derive_aliases(raw: dict) -> list[str]:
 
 def _aliases(raw: dict) -> list[str]:
     """完整别名 = 上游/人工 aliases ∪ 派生别名（去重、去名称本身）。"""
-    return _dedupe_aliases(
-        [*_raw_aliases(raw), *_derive_aliases(raw)], str(raw.get("name") or "")
-    )
+    return _dedupe_aliases([*_raw_aliases(raw), *_derive_aliases(raw)], str(raw.get("name") or ""))
 
 
 def _meta(raw: dict) -> dict:
@@ -381,8 +371,7 @@ async def _embed_topic_texts(
     for start in range(0, len(math_topics), EMBED_BATCH):
         batch = math_topics[start : start + EMBED_BATCH]
         texts = [
-            _embedding_text(topic, alias_map.get(str(topic.get("id") or "")))
-            for topic in batch
+            _embedding_text(topic, alias_map.get(str(topic.get("id") or ""))) for topic in batch
         ]
         try:
             result = embed_fn(texts)
@@ -524,7 +513,7 @@ async def import_taxonomy(
     embed_targets = new_topics + stale_topics
     vectors = await _embed_topic_texts(embed_targets, embed_fn, aliases_by_code)
     vector_by_code = {
-        topic["id"]: vector for topic, vector in zip(embed_targets, vectors)
+        topic["id"]: vector for topic, vector in zip(embed_targets, vectors, strict=False)
     }
 
     for topic in math_topics:
@@ -537,18 +526,14 @@ async def import_taxonomy(
                 [*(existing_topic.aliases or []), *aliases_by_code[code]],
                 str(topic.get("name") or ""),
             )
-            _apply_topic_fields(
-                existing_topic, topic, version, aliases=merged_aliases
-            )
+            _apply_topic_fields(existing_topic, topic, version, aliases=merged_aliases)
             if vector is not None:
                 existing_topic.embedding = vector
         else:
             db.add(_to_topic(topic, version, vector))
 
     new_edges = [
-        edge
-        for edge in edges
-        if (edge["topicId"], edge["prerequisiteId"]) not in existing_edges
+        edge for edge in edges if (edge["topicId"], edge["prerequisiteId"]) not in existing_edges
     ]
     for edge in new_edges:
         db.add(_to_prerequisite(edge))
@@ -633,13 +618,9 @@ def main(argv: list[str] | None = None) -> int:
         description="Import cn-math-taxonomy (CC BY-NC 4.0) into curriculum tables"
     )
     parser.add_argument("--topics", required=True, help="path to topics.json")
-    parser.add_argument(
-        "--dependencies", required=True, help="path to dependencies.json"
-    )
+    parser.add_argument("--dependencies", required=True, help="path to dependencies.json")
     parser.add_argument("--version", required=True, help="taxonomy source version")
-    parser.add_argument(
-        "--dry-run", action="store_true", help="validate only; do not touch the DB"
-    )
+    parser.add_argument("--dry-run", action="store_true", help="validate only; do not touch the DB")
     parser.add_argument(
         "--no-embed", action="store_true", help="skip embedding; store NULL vectors"
     )

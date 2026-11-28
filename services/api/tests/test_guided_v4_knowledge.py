@@ -121,9 +121,7 @@ async def test_require_citations_returns_real_chunks_only():
 
     citations = require_citations(ctx)
 
-    assert citations == [
-        {"chunk_id": "c1", "doc_title": "必修一", "quote": "函数的定义"}
-    ]
+    assert citations == [{"chunk_id": "c1", "doc_title": "必修一", "quote": "函数的定义"}]
 
 
 @pytest.mark.asyncio
@@ -140,9 +138,7 @@ async def test_backtrack_below_three_nodes_degrades():
                     "kp_code": "KP-1",
                     "kp_name": "唯一前置",
                     "body_md": "教材里的定义。",
-                    "citations": [
-                        {"chunk_id": "c9", "doc_title": "教材", "quote": "前置定义"}
-                    ],
+                    "citations": [{"chunk_id": "c9", "doc_title": "教材", "quote": "前置定义"}],
                 }
             ],
             "kg_path": [{"kp_code": "KP-1", "depth": 1, "confidence": 0.9}],
@@ -185,9 +181,7 @@ async def test_backtrack_with_three_cited_nodes_is_not_degraded():
             ],
         }
 
-    card = await build_backtrack(
-        None, "原题", "目标", "问题", builder=fake_three_node_builder
-    )
+    card = await build_backtrack(None, "原题", "目标", "问题", builder=fake_three_node_builder)
 
     assert card is not None
     assert card["degraded"] is None

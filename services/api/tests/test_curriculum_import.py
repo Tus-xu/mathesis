@@ -81,10 +81,7 @@ class FakeDB:
         tables = {table.name for table in stmt.get_final_froms()}
         if "curriculum_topics" in tables:
             descriptions = stmt.column_descriptions
-            if any(
-                description.get("expr") is CurriculumTopic
-                for description in descriptions
-            ):
+            if any(description.get("expr") is CurriculumTopic for description in descriptions):
                 return _FakeResult(list(self.existing_topics.values()))
             return _FakeResult(sorted(self.existing_topics))
         if "curriculum_prerequisites" in tables:
@@ -118,9 +115,7 @@ def _split_fixture(tmp_path: Path) -> tuple[Path, Path]:
     topics_path = tmp_path / "topics.json"
     deps_path = tmp_path / "dependencies.json"
     topics_path.write_text(json.dumps(data["topics"], ensure_ascii=False), encoding="utf-8")
-    deps_path.write_text(
-        json.dumps(data["dependencies"], ensure_ascii=False), encoding="utf-8"
-    )
+    deps_path.write_text(json.dumps(data["dependencies"], ensure_ascii=False), encoding="utf-8")
     return topics_path, deps_path
 
 
@@ -137,9 +132,7 @@ async def test_imports_math_topics_and_edges_and_skips_other_subjects(tmp_path):
 
     topics_path, deps_path = _split_fixture(tmp_path)
     # cnm_h250 已在前序导入中存在；cnm_h252 是本次新增，两者共同构成边端点。
-    db = FakeDB(
-        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
-    )
+    db = FakeDB({"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)})
     embed = FakeEmbedder()
 
     report = await import_taxonomy(
@@ -179,17 +172,21 @@ async def test_second_run_is_idempotent(tmp_path):
     from scripts.import_curriculum_taxonomy import import_taxonomy
 
     topics_path, deps_path = _split_fixture(tmp_path)
-    db = FakeDB(
-        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
-    )
+    db = FakeDB({"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)})
     embed = FakeEmbedder()
 
     first = await import_taxonomy(
-        db, topics_path=str(topics_path), deps_path=str(deps_path), version="test-v1",
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
         embed_fn=embed,
     )
     second = await import_taxonomy(
-        db, topics_path=str(topics_path), deps_path=str(deps_path), version="test-v1",
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
         embed_fn=embed,
     )
 
@@ -293,14 +290,21 @@ async def test_force_reembeds_existing_topics(tmp_path):
     embed = FakeEmbedder()
 
     await import_taxonomy(
-        db, topics_path=str(topics_path), deps_path=str(deps_path), version="test-v1",
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
         embed_fn=embed,
     )
     assert embed.calls == []  # 无 --force，不重嵌
 
     report = await import_taxonomy(
-        db, topics_path=str(topics_path), deps_path=str(deps_path), version="test-v1",
-        embed_fn=embed, force=True,
+        db,
+        topics_path=str(topics_path),
+        deps_path=str(deps_path),
+        version="test-v1",
+        embed_fn=embed,
+        force=True,
     )
     assert report.topics == 0
     assert len(embed.calls) == 1 and len(embed.calls[0]) == 1
@@ -468,9 +472,7 @@ async def test_manifest_records_hashes_counts_and_license(tmp_path):
         ),
         encoding="utf-8",
     )
-    db = FakeDB(
-        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
-    )
+    db = FakeDB({"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)})
 
     report = await import_taxonomy(
         db,
@@ -504,9 +506,7 @@ async def test_manifest_question_count_is_optional(tmp_path):
     from scripts.import_curriculum_taxonomy import import_taxonomy
 
     topics_path, deps_path = _split_fixture(tmp_path)
-    db = FakeDB(
-        {"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)}
-    )
+    db = FakeDB({"cnm_h250": _make_topic("cnm_h250", name="分布列", embedding=[0.0] * 1024)})
 
     report = await import_taxonomy(
         db,

@@ -91,9 +91,7 @@ class _FakeSession:
             if "jsonb_build_object" in sql:
                 # 嵌套标注合并：只把 topics/topic_queries 并入**当前** DB 行，
                 # 模拟 jsonb_set(g4_problem, 当前 || {topics, queries})。
-                current = dict(
-                    self.store.committed.get("g4_problem") or self.store.problem or {}
-                )
+                current = dict(self.store.committed.get("g4_problem") or self.store.problem or {})
                 current["topics"] = json.loads((params or {}).get("topics") or "null")
                 current["topic_queries"] = json.loads((params or {}).get("queries") or "null")
                 self.pending["g4_problem"] = current
@@ -106,9 +104,7 @@ class _FakeSession:
         # SELECT 返回反序列化副本：模拟 DB 读隔离（标注期间的并发写入不会
         # 变成 Phase 1 读到的同一个对象）。
         problem = (
-            dict(self.store.problem)
-            if isinstance(self.store.problem, dict)
-            else self.store.problem
+            dict(self.store.problem) if isinstance(self.store.problem, dict) else self.store.problem
         )
         return _FakeResult(_FakeRow(self.store.engine_name, problem))
 
@@ -133,7 +129,7 @@ class _FakeSession:
     async def close(self) -> None:
         self.closed = True
 
-    async def __aenter__(self) -> "_FakeSession":
+    async def __aenter__(self) -> _FakeSession:
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> bool:
@@ -310,9 +306,7 @@ async def test_merge_phase_failure_does_not_poison_solve_writeback():
             taxonomy_version=taxonomy_version,
         )
 
-    _solve_db, factory = await _run_solve_write_then_tag(
-        store, ok_tag, commit_error=True
-    )
+    _solve_db, factory = await _run_solve_write_then_tag(store, ok_tag, commit_error=True)
 
     # 写回 session commit 失败只丢弃标注；求解 belief 仍落库。
     assert store.committed["g4_belief"] == {"status": "ready"}
@@ -535,11 +529,7 @@ class _RecordingDB:
 
     @property
     def updates(self) -> list[tuple[str, dict]]:
-        return [
-            (sql, params)
-            for sql, params in self.statements
-            if "UPDATE tutor_sessions" in sql
-        ]
+        return [(sql, params) for sql, params in self.statements if "UPDATE tutor_sessions" in sql]
 
 
 class _PersistCtx:
@@ -581,17 +571,13 @@ async def _ok_tag(tag_db, chat_fn_, problem_text, *, taxonomy_version):
 @pytest.mark.asyncio
 async def test_bg_tag_phase2_merges_only_annotation_keys():
     """Phase 2 只合并 topics/topic_queries：并发写入的 focus 必须存活。"""
-    store = _FakeStore(
-        problem={"text": "求最小值", "revision": 1, "sub_questions": []}
-    )
+    store = _FakeStore(problem={"text": "求最小值", "revision": 1, "sub_questions": []})
     factory = FakeSessionFactory(store)
 
     async def tag_after_concurrent_edit(tag_db, chat_fn_, problem_text, *, taxonomy_version):
         # 标注进行中，请求侧在同一行写入了 focus。
         store.problem["focus"] = "先配方"
-        return await _ok_tag(
-            tag_db, chat_fn_, problem_text, taxonomy_version=taxonomy_version
-        )
+        return await _ok_tag(tag_db, chat_fn_, problem_text, taxonomy_version=taxonomy_version)
 
     await SocraticSolverExecutor._tag_and_merge_plan(
         factory, SESSION_ID, "求最小值", chat_fn=_noop_chat, tag_fn=tag_after_concurrent_edit
@@ -779,9 +765,7 @@ async def test_commit_plan_safely_marks_orm_plan_committed():
     from sqlalchemy import inspect as sa_inspect
 
     db = _RecordingDB()
-    session = await _run_commit_safely(
-        db, {"g4_problem": {"revision": 1, "text": "题面"}}
-    )
+    session = await _run_commit_safely(db, {"g4_problem": {"revision": 1, "text": "题面"}})
 
     history = sa_inspect(session).attrs.plan.history
     assert history.added == () and history.deleted == ()

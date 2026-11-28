@@ -251,8 +251,6 @@ def readiness(belief: dict, goal: dict) -> bool:
     if not required:
         return False
     claims = {
-        c.get("id"): c
-        for c in (belief.get("claims") or [])
-        if isinstance(c, dict) and c.get("id")
+        c.get("id"): c for c in (belief.get("claims") or []) if isinstance(c, dict) and c.get("id")
     }
     return all(bool(claims.get(cid, {}).get("verified")) for cid in required)

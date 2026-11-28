@@ -408,4 +408,3 @@ async def test_kp_tag_search_topic_path_respects_kp_ids_restriction():
     returned = {r.chunk_id for r in rows}
     assert str(inside.id) in returned
     assert str(outside.id) not in returned
-

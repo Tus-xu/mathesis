@@ -1132,9 +1132,7 @@ def _conic_extra_svg(
     distance = p.get("distance") or {}
 
     if tangent.get("enabled"):
-        (ax, ay), (bx, by) = _extend_world_line(
-            (px, py), (-ny, nx), left, bottom, view_w, view_h
-        )
+        (ax, ay), (bx, by) = _extend_world_line((px, py), (-ny, nx), left, bottom, view_w, view_h)
         body.append(_line(sx(ax), sy(ay), sx(bx), sy(by), "#c01c28", 1.5))
         body.append(
             _text(
@@ -1376,10 +1374,14 @@ def _conic_svg(fig: dict) -> str:
                 )
 
     # v4 动态图要素（静态帧同款数学）：切点 P 处切线 l、过心垂线 l1、垂足/距离/读数
-    if curve == "ellipse" and p["points"] and (
-        (p.get("tangent") or {}).get("enabled")
-        or (p.get("normal_through_origin") or {}).get("enabled")
-        or (p.get("distance") or {}).get("enabled")
+    if (
+        curve == "ellipse"
+        and p["points"]
+        and (
+            (p.get("tangent") or {}).get("enabled")
+            or (p.get("normal_through_origin") or {}).get("enabled")
+            or (p.get("distance") or {}).get("enabled")
+        )
     ):
         _conic_extra_svg(p, p["points"][0], body, sx, sy, left, bottom, view_w, view_h)
 
@@ -1686,9 +1688,7 @@ def conic_ellipse_geometry(
     # d=|det(P-C,n)|/‖n‖（独立于垂足差向量的公式，测试做交叉验证）
     dist = abs((px - cx) * ny - (py - cy) * nx) / math.sqrt(nn)
     max_t = math.degrees(
-        math.asin(math.sqrt(b / (a + b)))
-        if axis == "x"
-        else math.acos(math.sqrt(b / (a + b)))
+        math.asin(math.sqrt(b / (a + b))) if axis == "x" else math.acos(math.sqrt(b / (a + b)))
     )
     return {
         "point": (px, py),

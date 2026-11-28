@@ -116,9 +116,7 @@ async def _acquire_run_lease(user_id: str, client_msg_id: str, request_id: str) 
         )
         return bool(acquired)
     except Exception as exc:  # noqa: BLE001 - fail-open, 只记录
-        logger.warning(
-            "chat.lease.unavailable", error=str(exc)[:160], client_msg_id=client_msg_id
-        )
+        logger.warning("chat.lease.unavailable", error=str(exc)[:160], client_msg_id=client_msg_id)
         return True
 
 
@@ -151,10 +149,8 @@ async def _mark_active(conversation_id: str, client_msg_id: str) -> None:
 
 
 async def _unmark_active(conversation_id: str, client_msg_id: str) -> None:
-    try:
+    with contextlib.suppress(Exception):
         await get_redis().srem(_active_set_key(conversation_id), client_msg_id)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 async def _active_members(conversation_id: str) -> list[str]:
@@ -186,10 +182,8 @@ async def _cancel_requested(conversation_id: str, client_msg_id: str) -> bool:
 
 
 async def _clear_cancel(conversation_id: str, client_msg_id: str) -> None:
-    try:
+    with contextlib.suppress(Exception):
         await get_redis().delete(_cancel_msg_key(conversation_id, client_msg_id))
-    except Exception:  # noqa: BLE001
-        pass
 
 
 async def _watch_cancel(
@@ -205,6 +199,7 @@ async def _watch_cancel(
             cancel_event.set()
             return
         await asyncio.sleep(0.5)
+
 
 # ========== SSE 并发连接限制（ADR-000 A9：并发参数配置化） ==========
 _MAX_CONCURRENT = settings.sse_global_concurrency  # 全局最大并发SSE连接
@@ -587,9 +582,7 @@ async def _build_chat_stream(
     if len(user_rows) > 1:
         # D3：首条消息无会话定位且命中多行，不能猜；零写入返回冲突
         _release_sse_slot(user_id)
-        return _sse_error_response(
-            40901, "消息 ID 存在于多个会话，请刷新后重试", request_id
-        )
+        return _sse_error_response(40901, "消息 ID 存在于多个会话，请刷新后重试", request_id)
     existing_user_msg = user_rows[0] if user_rows else None
     reused_user_msg: Message | None = None
     supersede_msgs: list[Message] = []
@@ -1006,8 +999,7 @@ async def _build_chat_stream(
             ):
                 tutor_params["tutor_action"] = body.context.tutor_action
                 if (
-                    body.context.tutor_action
-                    in ("interact", "resume_goal", "enter_next_segment")
+                    body.context.tutor_action in ("interact", "resume_goal", "enter_next_segment")
                     and body.context.tutor_interaction
                 ):
                     tutor_params["tutor_interaction"] = body.context.tutor_interaction
@@ -2707,9 +2699,7 @@ async def chat_stop(
     conv_id = str(conv_uuid)
 
     prefix = f"{conv_id}:"
-    local_targets = [
-        key.split(":", 1)[1] for key in list(_ACTIVE) if key.startswith(prefix)
-    ]
+    local_targets = [key.split(":", 1)[1] for key in list(_ACTIVE) if key.startswith(prefix)]
     remote_targets = await _active_members(conv_id)
     known = list(dict.fromkeys([*local_targets, *remote_targets]))
 

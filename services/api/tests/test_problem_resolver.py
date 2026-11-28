@@ -11,10 +11,7 @@ from app.skills.socratic_solver.problem_resolver import (
     resolve_problem,
 )
 
-OCR = (
-    "3.若双曲线C的虚轴长为实轴长的√7倍，则C的离心率为\n"
-    "A.√2\nB.2\nC.√7\nD.2√2"
-)
+OCR = "3.若双曲线C的虚轴长为实轴长的√7倍，则C的离心率为\n" "A.√2\nB.2\nC.√7\nD.2√2"
 
 
 def _payload(**over):
@@ -46,8 +43,7 @@ def _chat_returning(*payloads):
 
 def test_grounding_accepts_ocr_typos_but_rejects_instruction() -> None:
     garbled = (
-        "9.在正三棱柱ABC-ABC中，D为BC中点，则\n"
-        "A.AD⊥4C\nB.BC1平面AAD\nC.AD//AB\nD.CC//平面AAD"
+        "9.在正三棱柱ABC-ABC中，D为BC中点，则\n" "A.AD⊥4C\nB.BC1平面AAD\nC.AD//AB\nD.CC//平面AAD"
     )
     cleaned = (
         "在正三棱柱 ABC-A1B1C1 中，D 为 BC 中点，则（ ）"
@@ -63,10 +59,7 @@ def test_grounding_normalizes_latex_units() -> None:
         "一个乒乓球从 $1\\mathrm{m}$ 高的高度自由落下，"
         "每次落下后反弹的高度都是原来高度的 0.61 倍。"
     )
-    cleaned = (
-        "一个乒乓球从 1m 高的高度自由落下，"
-        "每次落下后反弹的高度都是原来高度的 0.61 倍。"
-    )
+    cleaned = "一个乒乓球从 1m 高的高度自由落下，" "每次落下后反弹的高度都是原来高度的 0.61 倍。"
     assert _grounded(cleaned, [source])
 
 
@@ -92,9 +85,7 @@ def test_bare_request_without_problem_is_provide_problem() -> None:
                 reading_focus=[],
             )
         )
-        out = await resolve_problem(
-            chat, student_message="帮我求解这个题目", attachment_text=""
-        )
+        out = await resolve_problem(chat, student_message="帮我求解这个题目", attachment_text="")
         assert out is not None
         assert out["intent"] == "provide_problem"
         assert out["problem_text"] == ""
@@ -146,9 +137,7 @@ def test_retry_when_first_output_breaks_contract() -> None:
             _payload(problem_text="帮我求解这个题目", reading_lead=""),
             _payload(),
         )
-        out = await resolve_problem(
-            chat, student_message="帮我求解这个题目", attachment_text=OCR
-        )
+        out = await resolve_problem(chat, student_message="帮我求解这个题目", attachment_text=OCR)
         assert out is not None
         assert out["intent"] == "solve"
         assert "双曲线" in out["problem_text"]

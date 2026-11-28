@@ -267,9 +267,7 @@ class TestStepOutcomeIdempotency:
         p1, p2 = _outcome_patches(db)
         with p1, p2:
             # 不得抛出 IntegrityError（外层请求事务不能被一个重复事件拖垮）
-            await ex.record_step_outcome(
-                session, STEP, "wrong", {}, _ctx(db), client_msg_id="race"
-            )
+            await ex.record_step_outcome(session, STEP, "wrong", {}, _ctx(db), client_msg_id="race")
             assert db.savepoints_entered == 1
             assert db.savepoints_rolled_back == 1
             assert db.events == []

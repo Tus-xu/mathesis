@@ -68,36 +68,28 @@ FEWSHOT_EXAMPLES: tuple[dict[str, Any], ...] = (
     {
         "problem": "已知随机变量 X 的分布列，求 X 的数学期望 E(X)。",
         "output": {
-            "topics": [
-                {"code": "cnm_h252", "confidence": 0.93, "evidence": "数学期望 E(X)"}
-            ],
+            "topics": [{"code": "cnm_h252", "confidence": 0.93, "evidence": "数学期望 E(X)"}],
             "queries": ["离散型随机变量的均值 定义 性质 教材"],
         },
     },
     {
         "problem": "判断函数 f(x)=x^3+x 的奇偶性。",
         "output": {
-            "topics": [
-                {"code": "cnm_h035", "confidence": 0.92, "evidence": "判断奇偶性"}
-            ],
+            "topics": [{"code": "cnm_h035", "confidence": 0.92, "evidence": "判断奇偶性"}],
             "queries": ["函数的奇偶性 定义 性质 教材"],
         },
     },
     {
         "problem": "已知函数 f(x)=x^2-2x，求它的单调区间。",
         "output": {
-            "topics": [
-                {"code": "cnm_h224", "confidence": 0.9, "evidence": "求单调区间"}
-            ],
+            "topics": [{"code": "cnm_h224", "confidence": 0.9, "evidence": "求单调区间"}],
             "queries": ["导数与单调性 定义 性质 教材"],
         },
     },
     {
         "problem": "从 10 件产品（3 件次品）中不放回取 3 件，求次品数 X 的分布列。",
         "output": {
-            "topics": [
-                {"code": "cnm_h257", "confidence": 0.9, "evidence": "不放回抽取的分布列"}
-            ],
+            "topics": [{"code": "cnm_h257", "confidence": 0.9, "evidence": "不放回抽取的分布列"}],
             "queries": ["超几何分布 定义 性质 教材"],
         },
     },
@@ -108,9 +100,12 @@ FEWSHOT_TOPIC_CODES = frozenset(
 )
 
 # 示例放在 system prompt 里：体积小、每次都固定（不随候选变化），只示范输出契约。
-_FEWSHOT_PROMPT = "【示例】（只示范输出格式与判断粒度；实际输出只能用【候选知识点】里的 code）\n" + "\n".join(
-    f"题：{example['problem']}\n输出：{json.dumps(example['output'], ensure_ascii=False)}"
-    for example in FEWSHOT_EXAMPLES
+_FEWSHOT_PROMPT = (
+    "【示例】（只示范输出格式与判断粒度；实际输出只能用【候选知识点】里的 code）\n"
+    + "\n".join(
+        f"题：{example['problem']}\n输出：{json.dumps(example['output'], ensure_ascii=False)}"
+        for example in FEWSHOT_EXAMPLES
+    )
 )
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -400,9 +395,7 @@ async def recall_candidates(
                 .limit(EMBEDDING_TOP_K)
             )
             rows = (await db.execute(stmt)).all()
-            _merge_candidates(
-                [(topic, 1.0 - float(dist)) for topic, dist in rows], output, seen
-            )
+            _merge_candidates([(topic, 1.0 - float(dist)) for topic, dist in rows], output, seen)
 
     # 2) name/aliases pg_trgm：题面（长文本）匹配 topic 名称/别名（短文本），
     #    因此 query 用 topic 字段、document 用题面（word_similarity 的方向约定）。
@@ -495,8 +488,7 @@ async def _load_cached(db, problem_digest: str, taxonomy_version: str) -> TopicT
         (
             item
             for item in rows
-            if item.problem_hash == problem_digest
-            and item.taxonomy_version == taxonomy_version
+            if item.problem_hash == problem_digest and item.taxonomy_version == taxonomy_version
         ),
         None,
     )
@@ -579,9 +571,7 @@ async def tag_problem(
     if cached is not None:
         return cached
 
-    candidates = await recall_candidates(
-        db, problem_text, limit=limit, embed_fn=embed_fn
-    )
+    candidates = await recall_candidates(db, problem_text, limit=limit, embed_fn=embed_fn)
     if not candidates:
         return TopicTagResult(
             topics=[],
