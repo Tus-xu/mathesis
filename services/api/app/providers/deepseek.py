@@ -19,6 +19,7 @@ from app.providers.base import (
     ChatResult,
     NewlineCompressor,
     ThinkingFilter,
+    build_openai_messages,
     parse_tool_calls,
     strip_thinking,
 )
@@ -75,7 +76,7 @@ class DeepSeekProvider:
     ) -> dict:
         payload: dict = {
             "model": self._model,
-            "messages": messages,
+            "messages": build_openai_messages(messages),
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": stream,
