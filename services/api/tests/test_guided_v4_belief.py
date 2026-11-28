@@ -139,7 +139,7 @@ def test_job_update_rejects_unknown_status_and_reserved_override():
 
 
 def test_all_documented_job_statuses_are_accepted():
-    assert JOB_STATUSES == {
+    assert {
         "queued",
         "retrieving",
         "solving",
@@ -148,7 +148,7 @@ def test_all_documented_job_statuses_are_accepted():
         "failed",
         "partial",
         "stale",
-    }
+    } == JOB_STATUSES
     state = {"job": {}}
     for index, status in enumerate(sorted(JOB_STATUSES), start=1):
         job_update(state, status)

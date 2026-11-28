@@ -201,9 +201,7 @@ def _chunk_topic_score(chunk: Any, topic_name: str, tokens: list[str]) -> float:
     return score
 
 
-async def _citations_for_topic(
-    *, db: AsyncSession, topic_code: str, limit: int = 2
-) -> list[dict]:
+async def _citations_for_topic(*, db: AsyncSession, topic_code: str, limit: int = 2) -> list[dict]:
     """课标 topic 的教材引用：只认 approved ``chunk_topic_links`` + 教材文档。
 
     外部概念层没有 ``knowledge_points`` 行，不回落到旧 kp 引用路径。
@@ -543,7 +541,9 @@ def _fallback_plan(
                 "kp_name": item["kp_name"],
                 "title": item["kp_name"],
                 "body_md": (
-                    f"先把这一条接上：{quote}" if quote else f"回顾「{item['kp_name']}」的定义与关键关系。"
+                    f"先把这一条接上：{quote}"
+                    if quote
+                    else f"回顾「{item['kp_name']}」的定义与关键关系。"
                 ),
                 "citations": cites,
             }
@@ -594,9 +594,7 @@ async def build_backtrack_plan(
         )
     ).all()
     db_names = {str(code): str(name) for code, name in name_rows}
-    db_names.update(
-        await topic_name_map(db, [c for c, _ in cands if is_curriculum_topic(c)])
-    )
+    db_names.update(await topic_name_map(db, [c for c, _ in cands if is_curriculum_topic(c)]))
     context = f"{question} {step.get('assertion') or ''} {judge.get('error_move') or ''}"
 
     def _book(code: str) -> str:

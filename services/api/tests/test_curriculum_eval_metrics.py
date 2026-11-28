@@ -329,9 +329,7 @@ def test_run_eval_filters_high_school_limits_and_rolls_back(tmp_path):
                 ],
                 taxonomy_version=taxonomy_version,
             )
-        return TopicTagResult(
-            topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version
-        )
+        return TopicTagResult(topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version)
 
     factory_indexes: list[int] = []
 
@@ -517,9 +515,7 @@ def test_main_partial_empty_warns_but_succeeds(tmp_path, capsys):
                 topics=[TopicTag("cnm_h1", "H1", 0.9, "")],
                 taxonomy_version=taxonomy_version,
             )
-        return TopicTagResult(
-            topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version
-        )
+        return TopicTagResult(topics=[], status=STATUS_EMPTY, taxonomy_version=taxonomy_version)
 
     exit_code, _ = _run_main(topics_path, questions_path, out_path, fake_tagger)
 

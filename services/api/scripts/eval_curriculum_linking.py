@@ -28,9 +28,10 @@ import json
 import math
 import sys
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -213,9 +214,7 @@ def _confidence(topic: Any) -> float:
     return value
 
 
-def rank_topics(
-    result: TopicTagResult, valid_codes: set[str] | None = None
-) -> list[str]:
+def rank_topics(result: TopicTagResult, valid_codes: set[str] | None = None) -> list[str]:
     """按 confidence 降序排名，同分按 code 升序。
 
     空 code / valid_codes 之外的 code 丢弃；重复 code 只留最高置信度。
@@ -304,12 +303,10 @@ async def run_eval(
     ``fewshot_skipped``）。
     """
     eligible = [question for question in questions if question.topic_id in valid_codes]
-    fewshot_skipped = sum(
-        1 for question in eligible if question.topic_id in FEWSHOT_TOPIC_CODES
-    )
-    selected = [
-        question for question in eligible if question.topic_id not in FEWSHOT_TOPIC_CODES
-    ][: max(limit, 0)]
+    fewshot_skipped = sum(1 for question in eligible if question.topic_id in FEWSHOT_TOPIC_CODES)
+    selected = [question for question in eligible if question.topic_id not in FEWSHOT_TOPIC_CODES][
+        : max(limit, 0)
+    ]
     tag = tagger if tagger is not None else tag_problem
     samples: list[EvalSample] = []
 
@@ -415,9 +412,7 @@ def main(
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(outcome.report, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    out_path.write_text(json.dumps(outcome.report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(outcome.report, ensure_ascii=False))
 
     if outcome.fewshot_skipped:

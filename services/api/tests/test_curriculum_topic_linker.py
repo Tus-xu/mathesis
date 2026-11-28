@@ -362,9 +362,9 @@ def test_prompt_includes_fixed_fewshot_examples():
 
     assert 3 <= len(FEWSHOT_EXAMPLES) <= 5
     assert 3 <= len(FEWSHOT_TOPIC_CODES) <= 5
-    assert FEWSHOT_TOPIC_CODES == {
+    assert {
         example["output"]["topics"][0]["code"] for example in FEWSHOT_EXAMPLES
-    }
+    } == FEWSHOT_TOPIC_CODES
     for example in FEWSHOT_EXAMPLES:
         assert example["problem"] in system
         assert example["output"]["topics"][0]["code"] in system
@@ -378,9 +378,7 @@ async def test_tag_problem_empty_candidates_skips_llm(fake_recall):
     fake_recall([])
     chat_calls: list = []
     db = FakeDB()
-    result = await tag_problem(
-        db, _chat_returning("{}", chat_calls), "题", taxonomy_version="v1"
-    )
+    result = await tag_problem(db, _chat_returning("{}", chat_calls), "题", taxonomy_version="v1")
     assert result.status == "empty"
     assert result.topics == []
     assert chat_calls == []
@@ -419,9 +417,7 @@ async def test_tag_problem_unknown_only_is_low_confidence_and_not_cached(fake_re
 async def test_tag_problem_cache_version_isolation(fake_recall):
     recall_calls = fake_recall([TopicTag("cnm_h252", "离散型随机变量的均值", 0.4, "")])
     chat_calls: list = []
-    raw = json.dumps(
-        {"topics": [{"code": "cnm_h252", "confidence": 0.9, "evidence": "E(X)"}]}
-    )
+    raw = json.dumps({"topics": [{"code": "cnm_h252", "confidence": 0.9, "evidence": "E(X)"}]})
     db = FakeDB(topics=[_topic("cnm_h252", "离散型随机变量的均值")])
     chat = _chat_returning(raw, chat_calls)
 
@@ -441,9 +437,7 @@ async def test_tag_problem_cache_version_isolation(fake_recall):
 async def test_tag_problem_cache_unique_conflict_does_not_escape(fake_recall):
     """并发写入同一 (hash, version)：缓存冲突不能把异常留给调用方 commit。"""
     fake_recall(CANDIDATES)
-    raw = json.dumps(
-        {"topics": [{"code": "cnm_h252", "confidence": 0.9, "evidence": "E(X)"}]}
-    )
+    raw = json.dumps({"topics": [{"code": "cnm_h252", "confidence": 0.9, "evidence": "E(X)"}]})
     db = FakeDB(topics=[_topic("cnm_h252", "离散型随机变量的均值")])
     db.flush_conflict = True
 

@@ -69,8 +69,6 @@ def tokenize_question(question: str) -> list[str]:
     return _TOKEN_RE.findall((question or "").strip())
 
 
-
-
 def _leak_check(text: str, plan: dict, current_step: int) -> bool:
     """学生可见文本泄题检查（True=干净可发）"""
     return find_leak(text or "", plan, current_step) is None
@@ -176,9 +174,7 @@ async def build_annotate_tokens_spec(
         )
         if not isinstance(data, dict):
             continue
-        candidate_tokens = [
-            str(x) for x in (data.get("tokens") or []) if str(x).strip()
-        ]
+        candidate_tokens = [str(x) for x in (data.get("tokens") or []) if str(x).strip()]
         if not candidate_tokens:
             continue
         if _compact_reading_text("".join(candidate_tokens)) != _compact_reading_text(question):
@@ -426,6 +422,7 @@ def _slice_card_text(assertion: str, reason: str) -> str:
     多个公式或剥掉公式后几乎为空时，改用 reason 首分句（方法名/动作），
     既保留“排步骤”的学习动作，又不展示本步答案式。
     """
+
     def _mask_formulas(s: str) -> str:
         # 公式→“式”：保留“做什么”的语法，不展示系数/结论（planning 卡不泄题）
         return re.sub(r"\s*\$[^$]*\$\s*", "式", s or "")
@@ -661,10 +658,7 @@ def build_cloze_spec(
         return None
     # T05 P1：answer_kind 必须跟条目走。只有 reason 条目时 b1 是 word，
     # 不能按位置硬判 relation（前端会错误渲染关系面板）。
-    blank_defs = [
-        {"id": f"b{i + 1}", "answer_kind": c[3]}
-        for i, c in enumerate(cloze_items)
-    ]
+    blank_defs = [{"id": f"b{i + 1}", "answer_kind": c[3]} for i, c in enumerate(cloze_items)]
     answers = {f"b{i + 1}": c[1] for i, c in enumerate(cloze_items)}
     # 面板：正确项 + 干扰项（去重）
     palette_by_blank = {

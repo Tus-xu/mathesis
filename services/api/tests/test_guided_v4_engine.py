@@ -216,9 +216,16 @@ async def test_blank_image_mid_guide_clarifies_and_keeps_original_problem():
     _ = [e async for e in engine.enter_guiding(FakeExecutor(), session, ctx, {})]
     original = plan["g4_problem"]["text"]
     events = [
-        e async for e in engine.handle_followup(
-            FakeExecutor(), session, "这道题怎么做", "attempt", ctx, {},
-            attachment_text="第 1 页", image_file_ids=["file-blank"],
+        e
+        async for e in engine.handle_followup(
+            FakeExecutor(),
+            session,
+            "这道题怎么做",
+            "attempt",
+            ctx,
+            {},
+            attachment_text="第 1 页",
+            image_file_ids=["file-blank"],
         )
     ]
     texts = [e["data"].get("text", "") for e in events if e["type"] == "token"]
@@ -286,8 +293,11 @@ async def test_correct_first_segment_emits_bridge():
             break
     assert "socratic_bridge" in types
     assert plan["g4_dialogue"]["state"] == "bridge_pending"
-    bridge = next(e["data"] for e in events
-                  if e["type"] == "card" and e["data"].get("card_type") == "socratic_bridge")
+    bridge = next(
+        e["data"]
+        for e in events
+        if e["type"] == "card" and e["data"].get("card_type") == "socratic_bridge"
+    )
     assert bridge["verification_level"] == "self_consistency"
     assert all(c["verification"] == "self_consistency" for c in bridge["claims"])
 
@@ -328,8 +338,12 @@ async def test_last_segment_move_attaches_dynamic_figure():
     events = [
         e
         async for e in engine.handle_followup(
-            FakeExecutor(intent_kind="answer"), session, plan["g4_moves"][-1]["options"][0],
-            "enter_next_segment", ctx, {},
+            FakeExecutor(intent_kind="answer"),
+            session,
+            plan["g4_moves"][-1]["options"][0],
+            "enter_next_segment",
+            ctx,
+            {},
             tutor_interaction={"ticket": ticket},
         )
     ]
@@ -347,8 +361,11 @@ async def test_budget_exhaustion_closes_honestly():
     events = [e async for e in engine.enter_guiding(FakeExecutor(), session, FakeCtx(), {})]
     types = [e["data"].get("card_type") for e in events if e["type"] == "card"]
     assert "socratic_complete" in types
-    card = next(e["data"] for e in events
-                if e["type"] == "card" and e["data"].get("card_type") == "socratic_complete")
+    card = next(
+        e["data"]
+        for e in events
+        if e["type"] == "card" and e["data"].get("card_type") == "socratic_complete"
+    )
     assert card["completed"] is False
     assert card["pending_goals"]
 
@@ -370,7 +387,8 @@ async def test_wait_continue_splits_hard_goals_and_counts_reading_once():
         {"assertion": "最小值是 -1", "verified": True},
     ]
     events = [
-        e async for e in engine.handle_followup(
+        e
+        async for e in engine.handle_followup(
             FakeExecutor(), session, "继续", "wait_continue", ctx, {}
         )
     ]
@@ -412,12 +430,16 @@ async def test_complete_card_lists_pending_goals_and_marks_partial():
     goals[1]["status"] = "pending"
     st = engine.load_state(session.plan)
     events = [
-        e async for e in engine._emit_complete(
+        e
+        async for e in engine._emit_complete(
             FakeExecutor(), session, ctx, {}, st, "budget_exhausted"
         )
     ]
-    card = next(e["data"] for e in events
-                if e["type"] == "card" and e["data"].get("card_type") == "socratic_complete")
+    card = next(
+        e["data"]
+        for e in events
+        if e["type"] == "card" and e["data"].get("card_type") == "socratic_complete"
+    )
     assert card["completed"] is False
     assert card["pending_goals"]
     assert session.status == "active"
@@ -451,8 +473,15 @@ async def test_engine_retrieval_receives_all_cached_topics(monkeypatch):
     seen: dict = {}
 
     async def fake_retrieve(
-        db, rag, problem_text, goal_text, student_text,
-        kp_codes=None, *, topics=None, topic_queries=None,
+        db,
+        rag,
+        problem_text,
+        goal_text,
+        student_text,
+        kp_codes=None,
+        *,
+        topics=None,
+        topic_queries=None,
     ):
         seen["topics"] = topics
         seen["topic_queries"] = topic_queries

@@ -7,10 +7,10 @@
 
 from __future__ import annotations
 
-from app.skills.socratic_solver.backtrack import _parse_first_json
 import asyncio
 import json
 
+from app.skills.socratic_solver.backtrack import _parse_first_json
 from app.skills.socratic_solver.ix_materials import (
     _conic_term_conflict,
     _quote_to_token_span,
@@ -43,7 +43,7 @@ def test_any_visible_math_character_survives_tokenization() -> None:
 def test_parse_first_json_ignores_trailing_model_text() -> None:
     # 模型真实输出：一个完整对象后面又跟了一段 JSON/说明；贪婪正则会报 Extra data
     assert _parse_first_json('{"title":"t"}\n{"extra":1}') == {"title": "t"}
-    assert _parse_first_json('说明 [1, 2] 结束') == [1, 2]
+    assert _parse_first_json("说明 [1, 2] 结束") == [1, 2]
     assert _parse_first_json("没有 JSON") is None
 
 

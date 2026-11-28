@@ -230,9 +230,7 @@ def _write_allowed(existing, new_status: str) -> bool:
         return True
     if getattr(existing, "status", None) == "rejected":
         return False
-    return not (
-        new_status == "candidate" and getattr(existing, "status", None) == "approved"
-    )
+    return not (new_status == "candidate" and getattr(existing, "status", None) == "approved")
 
 
 # --------------------------------------------------------------------------- #
@@ -257,9 +255,7 @@ def _topic_names(topic: CurriculumTopic) -> set[str]:
     return names
 
 
-async def link_topics_to_kps(
-    db, *, confidence_threshold: float = 0.75
-) -> dict[str, int]:
+async def link_topics_to_kps(db, *, confidence_threshold: float = 0.75) -> dict[str, int]:
     """把 topic 链到旧 section KP（同册；精确名称优先，章号兜底 candidate）。
 
     返回本次处理的链接数：`{"linked": approved 数, "candidates": candidate 数}`。
@@ -268,8 +264,7 @@ async def link_topics_to_kps(
     topics = await _load_all(db, CurriculumTopic)
     kps = await _load_all(db, KnowledgePoint)
     existing = {
-        (link.topic_code, link.kp_code): link
-        for link in await _load_all(db, CurriculumTopicLink)
+        (link.topic_code, link.kp_code): link for link in await _load_all(db, CurriculumTopicLink)
     }
     kp_by_id = {kp.id: kp for kp in kps if kp.id is not None}
 
@@ -376,8 +371,7 @@ async def link_chunks_to_topics(
     topic_codes = {topic.code for topic in topics}
 
     existing = {
-        (link.chunk_id, link.topic_code): link
-        for link in await _load_all(db, ChunkTopicLink)
+        (link.chunk_id, link.topic_code): link for link in await _load_all(db, ChunkTopicLink)
     }
     existing_by_chunk: dict[Any, list[tuple[str, ChunkTopicLink]]] = defaultdict(list)
     approved_by_chunk: dict[Any, set[str]] = defaultdict(set)
@@ -406,9 +400,7 @@ async def link_chunks_to_topics(
             kp_to_topics[link.kp_code].append(
                 (
                     link.topic_code,
-                    link.confidence
-                    if link.confidence is not None
-                    else LEGACY_KP_CONFIDENCE,
+                    link.confidence if link.confidence is not None else LEGACY_KP_CONFIDENCE,
                 )
             )
 
@@ -437,9 +429,7 @@ async def link_chunks_to_topics(
 
         # 2) legacy kp_code → 已批准的 topic-KP 链接
         if not handled:
-            for topic_code, confidence in kp_to_topics.get(
-                str(meta.get("kp_code") or ""), []
-            ):
+            for topic_code, confidence in kp_to_topics.get(str(meta.get("kp_code") or ""), []):
                 link = _upsert_chunk_link(
                     db,
                     existing,
@@ -552,23 +542,15 @@ async def curriculum_prereq_paths(
                 await db.execute(
                     select(CurriculumTopic.code, CurriculumTopic.name).where(
                         CurriculumTopic.code.in_(
-                            {
-                                str(code)
-                                for code, *_rest in edge_rows
-                            }
-                            | {
-                                str(pre)
-                                for _code, pre, *_rest in edge_rows
-                            }
+                            {str(code) for code, *_rest in edge_rows}
+                            | {str(pre) for _code, pre, *_rest in edge_rows}
                         )
                     )
                 )
             ).all()
             material_rows = (
                 await db.execute(
-                    select(ChunkTopicLink.topic_code).where(
-                        ChunkTopicLink.status == "approved"
-                    )
+                    select(ChunkTopicLink.topic_code).where(ChunkTopicLink.status == "approved")
                 )
             ).all()
     except Exception as exc:  # noqa: BLE001 - 读失败只让回溯降级

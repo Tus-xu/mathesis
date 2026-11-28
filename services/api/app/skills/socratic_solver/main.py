@@ -66,7 +66,6 @@ from app.skills.socratic_solver.figures import (
     should_plan_figures,
 )
 from app.skills.socratic_solver.interactions import FormDecision
-from app.skills.socratic_solver.problem_resolver import resolve_problem
 from app.skills.socratic_solver.parsing import (
     GENERATE_INTENT_RE,
     extract_code_blocks,
@@ -74,6 +73,7 @@ from app.skills.socratic_solver.parsing import (
     parse_solver_output,
     problem_gate_score,
 )
+from app.skills.socratic_solver.problem_resolver import resolve_problem
 
 logger = structlog.get_logger(__name__)
 
@@ -295,8 +295,10 @@ class SocraticSolverExecutor(SkillExecutor):
             ):
                 question_hint = question
             # 指代既有题：只查最近题卡作种子（不是题目判定，最终仍由 LLM 解析）
-            if not question_hint and not attachment_text and re.search(
-                r"刚才|刚刚|这道|这题|那道|原题|上述|该题|错题", student_message
+            if (
+                not question_hint
+                and not attachment_text
+                and re.search(r"刚才|刚刚|这道|这题|那道|原题|上述|该题|错题", student_message)
             ):
                 from app.skills.smart_quiz.main import recent_seed_question
 
@@ -784,8 +786,10 @@ class SocraticSolverExecutor(SkillExecutor):
             job = dict(job) if isinstance(job, dict) else {}
             truncated = bool(
                 merged
-                and any("截断" in str(s)[:80] or "续写" in str(s)[:80]
-                        for s in (merged.get("solve_status_log") or []))
+                and any(
+                    "截断" in str(s)[:80] or "续写" in str(s)[:80]
+                    for s in (merged.get("solve_status_log") or [])
+                )
             )
             job.update(
                 {
@@ -945,7 +949,8 @@ class SocraticSolverExecutor(SkillExecutor):
                             annotated.get("topics") or [], ensure_ascii=False, default=str
                         ),
                         "queries": json.dumps(
-                            annotated.get("topic_queries") or [], ensure_ascii=False,
+                            annotated.get("topic_queries") or [],
+                            ensure_ascii=False,
                             default=str,
                         ),
                         "sid": uuid.UUID(str(session_id)),
@@ -1435,7 +1440,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 spec = {
                     "mode": "lasso",
                     "canvas": {"type": "image", "file_id": image_file_ids[0]},
-                    "targets_hint": reading_focus or ["题目告诉你的位置", "关键点/线", "要求的对象"],
+                    "targets_hint": reading_focus
+                    or ["题目告诉你的位置", "关键点/线", "要求的对象"],
                     "n_expected": reading_n,
                     "_targets": [],
                 }
@@ -2029,7 +2035,9 @@ class SocraticSolverExecutor(SkillExecutor):
                 history=plan.get("interaction_history"),
             )
             if policy.form_disabled(plan, decision.form):
-                async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
+                async for ev in self._issue_t18_fallback(
+                    session, step, step_no, decision, citations=citations
+                ):
                     yield ev
                 return
         spec = None
@@ -2106,7 +2114,9 @@ class SocraticSolverExecutor(SkillExecutor):
                     }
                 else:
                     # choice 物料失败 → 不落裸文本，走 T18 降级链出结构化卡
-                    async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
+                    async for ev in self._issue_t18_fallback(
+                        session, step, step_no, decision, citations=citations
+                    ):
                         yield ev
                 return
         except Exception as e:  # noqa: BLE001
@@ -2141,7 +2151,9 @@ class SocraticSolverExecutor(SkillExecutor):
                 }
                 return
             # V4 T18 降级链（§3.4）：自由文本直返已被 R1 废除
-            async for ev in self._issue_t18_fallback(session, step, step_no, decision, citations=citations):
+            async for ev in self._issue_t18_fallback(
+                session, step, step_no, decision, citations=citations
+            ):
                 yield ev
             return
         yield {
@@ -2978,7 +2990,11 @@ class SocraticSolverExecutor(SkillExecutor):
             draw = ImageDraw.Draw(image)
             norm_boxes: list[list[float]] = []
             for item in boxes:
-                bbox = (item.get("bbox") or item.get("bbox_norm") or []) if isinstance(item, dict) else []
+                bbox = (
+                    (item.get("bbox") or item.get("bbox_norm") or [])
+                    if isinstance(item, dict)
+                    else []
+                )
                 if len(bbox) != 4:
                     continue
                 try:
@@ -3659,7 +3675,10 @@ class SocraticSolverExecutor(SkillExecutor):
         steps = plan.get("steps") or []
         no = int(step_no or session.current_step or 1)
         if not 1 <= no <= len(steps):
-            yield {"type": "token", "data": {"text": "这一步没有可回溯的上下文，我们先回到当前步骤。"}}
+            yield {
+                "type": "token",
+                "data": {"text": "这一步没有可回溯的上下文，我们先回到当前步骤。"},
+            }
             return
         step = steps[no - 1]
         judge = {
@@ -3677,7 +3696,9 @@ class SocraticSolverExecutor(SkillExecutor):
         if not data:
             yield {
                 "type": "token",
-                "data": {"text": "这次没有在教材里找到可教学的前置链——我们先留在原题，换一种提示方式再试。"},
+                "data": {
+                    "text": "这次没有在教材里找到可教学的前置链——我们先留在原题，换一种提示方式再试。"
+                },
             }
             return
         updated = dict(plan)
@@ -5561,12 +5582,14 @@ class SocraticSolverExecutor(SkillExecutor):
                     {
                         "doc_title": getattr(c, "doc_title", "") or meta.get("book_name") or "教材",
                         "chunk_id": cid,
-                        "quote": re.sub(r"\s+", " ", str(getattr(c, "content", "") or "")).strip()[:220],
-                        "kp_codes": [
-                            str(meta.get("kp_code") or kp_code or "").strip()
-                        ]
-                        if (meta.get("kp_code") or kp_code)
-                        else [],
+                        "quote": re.sub(r"\s+", " ", str(getattr(c, "content", "") or "")).strip()[
+                            :220
+                        ],
+                        "kp_codes": (
+                            [str(meta.get("kp_code") or kp_code or "").strip()]
+                            if (meta.get("kp_code") or kp_code)
+                            else []
+                        ),
                     }
                 )
             updated = dict(plan)
@@ -5856,9 +5879,7 @@ class SocraticSolverExecutor(SkillExecutor):
                                     if node.get("p_known") is not None
                                     else None
                                 ),
-                                "routing_reason": (session.plan or {}).get(
-                                    "_last_routing_reason"
-                                ),
+                                "routing_reason": (session.plan or {}).get("_last_routing_reason"),
                             },
                             idempotency_key=idem,
                         )
@@ -8488,7 +8509,6 @@ class SocraticSolverExecutor(SkillExecutor):
         safe["figure_params"] = fp
         return safe
 
-
     async def _figure_events(
         self, session: TutorSession, step_no: int, *, frame_limit: int | None = None
     ) -> AsyncGenerator[dict, None]:
@@ -8933,9 +8953,7 @@ class SocraticSolverExecutor(SkillExecutor):
         """
         from sqlalchemy.orm.attributes import set_committed_value
 
-        payload = {
-            k: snapshot_plan.get(k) for k in RUNTIME_PLAN_KEYS if k in snapshot_plan
-        }
+        payload = {k: snapshot_plan.get(k) for k in RUNTIME_PLAN_KEYS if k in snapshot_plan}
         try:
             with ctx.db.no_autoflush:
                 await self._write_plan_merge(ctx.db, str(session.id), payload)

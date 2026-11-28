@@ -125,7 +125,9 @@ def _normalize_sub_questions(sub_questions: Any) -> list[dict]:
             if isinstance(depends_on, str):
                 depends_on = [depends_on]
             if isinstance(depends_on, (list, tuple)):
-                question["depends_on"] = [str(dep).strip() for dep in depends_on if str(dep).strip()]
+                question["depends_on"] = [
+                    str(dep).strip() for dep in depends_on if str(dep).strip()
+                ]
         if item.get("order") is not None:
             order = _as_int(item.get("order"), -1)
             if order >= 0:
@@ -145,10 +147,7 @@ def _dependency_depths(questions: list[dict]) -> dict[str, int]:
             return 0
         question = by_id[question_id]
         deps = [dep for dep in question.get("depends_on") or [] if dep in by_id]
-        if not deps:
-            value = 0
-        else:
-            value = 1 + max(depth(dep, seen | {question_id}) for dep in deps)
+        value = 0 if not deps else 1 + max(depth(dep, seen | {question_id}) for dep in deps)
         depths[question_id] = value
         return value
 
@@ -273,9 +272,11 @@ def new_state(problem: dict, difficulty: str, sub_questions: list[dict]) -> dict
         "text": _optional_str(problem_in.get("text")) or "",
         "source": _optional_str(problem_in.get("source")) or "text",
         "sub_questions": copy.deepcopy(questions),
-        "image": copy.deepcopy(problem_in["image"])
-        if isinstance(problem_in.get("image"), dict)
-        else None,
+        "image": (
+            copy.deepcopy(problem_in["image"])
+            if isinstance(problem_in.get("image"), dict)
+            else None
+        ),
         "locked": bool(problem_in.get("locked", True)),
     }
 
@@ -352,9 +353,7 @@ def _backfill_state(state: dict) -> None:
             target.setdefault(sub_key, sub_value)
 
     budget_state = state["budget"]
-    budget_state["difficulty"] = normalize_difficulty(
-        budget_state.get("difficulty") or difficulty
-    )
+    budget_state["difficulty"] = normalize_difficulty(budget_state.get("difficulty") or difficulty)
     if not budget_state.get("moves_limit"):
         budget_state["moves_limit"] = MOVES_LIMIT[budget_state["difficulty"]]
     if not isinstance(budget_state.get("goal_moves"), dict):
@@ -475,8 +474,7 @@ def _segment_bridge_ready(state: dict) -> bool:
         return False
 
     claims = {
-        claim.get("id"): claim
-        for claim in (state.get("solution_belief") or {}).get("claims") or []
+        claim.get("id"): claim for claim in (state.get("solution_belief") or {}).get("claims") or []
     }
     for goal_id in next_segment.get("goal_ids") or []:
         goal = goals_by_id.get(goal_id) or {}
@@ -538,7 +536,6 @@ def public_snapshot(plan: dict) -> dict:
     state = ensure_state(plan)
     problem = state.get("problem") or {}
     dialogue = state.get("dialogue") or {}
-    budget = state.get("budget") or {}
     job = state.get("job") or {}
     belief = state.get("solution_belief") or {}
     agenda = state.get("agenda") or {}

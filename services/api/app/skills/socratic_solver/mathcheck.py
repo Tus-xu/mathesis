@@ -107,9 +107,7 @@ async def judge_fastpath(
 
 # ========== 表达式结构比对（assemble 差异定位，确定性、零 IO） ==========
 
-_STRUCT_TOKEN_RE = re.compile(
-    r"\d+\.?\d*|[A-Za-z]+|['′]+|[+\-*/^=<>≤≥(){}]|\\frac|\\sqrt|\\pi"
-)
+_STRUCT_TOKEN_RE = re.compile(r"\d+\.?\d*|[A-Za-z]+|['′]+|[+\-*/^=<>≤≥(){}]|\\frac|\\sqrt|\\pi")
 
 
 def tokenize_expr(text: str) -> list[str]:

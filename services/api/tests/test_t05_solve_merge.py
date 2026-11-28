@@ -11,7 +11,6 @@
 本文件用真实 test DB 锁定：两种提交顺序最终都同时保留 steps 与运行键。
 """
 
-import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -214,9 +213,9 @@ async def test_enter_planning_commits_runtime_before_waiting_for_solve():
             # 等待发生前，运行键必须已经提交（否则请求持行锁等后台 → 锁环）
             async with _test_session_factory() as other:
                 row = await other.get(TutorSession, session.id)
-                assert (row.plan or {}).get("reading") == {"act": 3}, (
-                    "等待前必须先提交运行键（释放行锁）"
-                )
+                assert (row.plan or {}).get("reading") == {
+                    "act": 3
+                }, "等待前必须先提交运行键（释放行锁）"
                 await SocraticSolverExecutor._write_plan_merge(
                     other,
                     str(session.id),

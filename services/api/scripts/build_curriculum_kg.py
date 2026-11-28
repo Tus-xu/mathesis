@@ -119,14 +119,13 @@ def _build_edges(by_book: dict[str, list[dict]]) -> list[dict]:
                 "status": "approved",
             }
 
-    for book, rows in by_book.items():
+    for rows in by_book.values():
         multi_by_prefix: dict[str, dict] = {}
         for r in rows:
             m = re.match(r"^(\d+(?:\.\d+)+)", r["name"])
             if m:
                 multi_by_prefix[m.group(1)] = r
         current_parent: dict | None = None
-        prev_single: dict | None = None
         prev_multi: dict | None = None
         prev_multi_chapter: str | None = None
         for r in rows:
@@ -153,7 +152,6 @@ def _build_edges(by_book: dict[str, list[dict]]) -> list[dict]:
                             f"教材层级：{parent['name']} → {r['name']}",
                         )
                 current_parent = r
-                prev_single = None
                 prev_multi = r
                 prev_multi_chapter = chapter
             else:
@@ -167,7 +165,6 @@ def _build_edges(by_book: dict[str, list[dict]]) -> list[dict]:
                 # 不连“同节顺序”：同一节下的 1.范围 / 3.顶点 / 5.离心率 / 抛物线
                 # 是并列的性质条目，不是彼此的前置；按页面顺序连边会造出
                 # “二次函数抛物线 → 离心率”这类假前置。只保留“节 → 子节”层级。
-                prev_single = r
     # 课标主题衔接（少量、可审计）：只在真实学科依赖处跨章
     bridges = [
         ("xbixi1", "2.5.2", "3.1.2", 0.6, "课标主题衔接：平面解析几何 → 圆锥曲线"),
@@ -187,10 +184,13 @@ def _build_edges(by_book: dict[str, list[dict]]) -> list[dict]:
 
     return list(edges.values())
 
+
 async def _run(args) -> None:
     by_book = _load_sections(Path(args.package))
     edges = _build_edges(by_book)
-    print(f"books={len(by_book)} eligible_sections={sum(len(v) for v in by_book.values())} edges={len(edges)}")
+    print(
+        f"books={len(by_book)} eligible_sections={sum(len(v) for v in by_book.values())} edges={len(edges)}"
+    )
     for e in edges[:5]:
         print(" ", e)
 
@@ -201,8 +201,7 @@ async def _run(args) -> None:
         await db.execute(text("DELETE FROM kp_prerequisites WHERE source='curriculum'"))
         if edges:
             await db.execute(
-                text(
-                    """
+                text("""
                     INSERT INTO kp_prerequisites
                       (kp_code, prereq_code, source, confidence, evidence, status)
                     VALUES
@@ -212,20 +211,20 @@ async def _run(args) -> None:
                       confidence=EXCLUDED.confidence,
                       evidence=EXCLUDED.evidence,
                       status=EXCLUDED.status
-                    """
-                ),
+                    """),
                 edges,
             )
         await db.commit()
-        total = await db.scalar(text("SELECT count(*) FROM kp_prerequisites WHERE status='approved'"))
+        total = await db.scalar(
+            text("SELECT count(*) FROM kp_prerequisites WHERE status='approved'")
+        )
         print(f"done: curriculum_edges={len(edges)} approved_total={total}")
 
         # 验证三条验收题相关链路（真实 BFS，最多 4 层）
         async def chain(code: str, depth: int = 4):
             rows = (
                 await db.execute(
-                    text(
-                        """
+                    text("""
                         WITH RECURSIVE up(code, name, d, path) AS (
                           SELECT k.code, k.name, 0, ARRAY[k.code::text]
                           FROM knowledge_points k WHERE k.code=:code
@@ -237,8 +236,7 @@ async def _run(args) -> None:
                           WHERE u.d < :depth AND NOT k.code = ANY(u.path)
                         )
                         SELECT code,name,d FROM up WHERE d>0 ORDER BY d, code
-                        """
-                    ),
+                        """),
                     {"code": code, "depth": depth},
                 )
             ).all()

@@ -186,12 +186,14 @@ def _chunk_link(chunk_id, topic_code: str, *, status="approved", confidence=0.9)
 def test_normalize_book_and_section_key():
     assert normalize_book("选择性必修第三册") == "选必三"
     assert normalize_book("选必三") == "选必三"
-    assert section_key(
-        {"volume": "选择性必修第三册", "section": "7.3.1 离散型随机变量的均值"}
-    ) == ("选必三", "7.3")
-    assert section_key(
-        {"volume": "选择性必修第二册", "section": "7.3.1 离散型随机变量的均值"}
-    ) == ("选必二", "7.3")
+    assert section_key({"volume": "选择性必修第三册", "section": "7.3.1 离散型随机变量的均值"}) == (
+        "选必三",
+        "7.3",
+    )
+    assert section_key({"volume": "选择性必修第二册", "section": "7.3.1 离散型随机变量的均值"}) == (
+        "选必二",
+        "7.3",
+    )
 
 
 def test_normalize_book_grade_and_publisher_variants():
@@ -291,9 +293,7 @@ async def test_topic_kp_linking_is_idempotent():
 
 async def test_topic_kp_link_does_not_downgrade_existing_approved():
     book3 = uuid.uuid4()
-    existing = _topic_link(
-        "cnm_h232", "MATH-PEP-XBIXI3-AAA", status="approved", confidence=0.9
-    )
+    existing = _topic_link("cnm_h232", "MATH-PEP-XBIXI3-AAA", status="approved", confidence=0.9)
     db = FakeDB(
         topics=[_topic("cnm_h232", "分类与分步综合计数", "选必三 第六章 计数原理 6.1")],
         kps=[
@@ -313,9 +313,7 @@ async def test_topic_kp_link_does_not_downgrade_existing_approved():
 
 async def test_rejected_topic_kp_link_is_not_overwritten():
     book3 = uuid.uuid4()
-    rejected = _topic_link(
-        "cnm_h252", "MATH-PEP-XBIXI3-AAA", status="rejected", confidence=0.1
-    )
+    rejected = _topic_link("cnm_h252", "MATH-PEP-XBIXI3-AAA", status="rejected", confidence=0.1)
     db = FakeDB(
         topics=[_topic("cnm_h252", "离散型随机变量的均值", "选必三 第七章 随机变量及其分布 7.3")],
         kps=[
@@ -489,8 +487,18 @@ async def test_embedding_fallback_stays_within_book_and_skips_cross_book_match()
     chunk = _chunk(volume="必修第二册", section="", embedding=[1.0, 0.0, 0.0])
     db = FakeDB(
         topics=[
-            _topic("cnm_same_book", "平面向量", "高二 第六章 平面向量及其应用 6.1", embedding=[1.0, 0.0, 0.0]),
-            _topic("cnm_other_book", "空间向量", "选必一 第一章 空间向量与立体几何 1.1", embedding=[1.0, 0.0, 0.0]),
+            _topic(
+                "cnm_same_book",
+                "平面向量",
+                "高二 第六章 平面向量及其应用 6.1",
+                embedding=[1.0, 0.0, 0.0],
+            ),
+            _topic(
+                "cnm_other_book",
+                "空间向量",
+                "选必一 第一章 空间向量与立体几何 1.1",
+                embedding=[1.0, 0.0, 0.0],
+            ),
         ],
         chunks=[chunk],
     )
@@ -517,7 +525,12 @@ async def test_embedding_calls_injected_embedder_when_chunk_vector_missing():
 
     db = FakeDB(
         topics=[
-            _topic("cnm_h001", "集合的含义", "高一 第一章 集合与常用逻辑用语 1.1", embedding=[1.0, 0.0, 0.0])
+            _topic(
+                "cnm_h001",
+                "集合的含义",
+                "高一 第一章 集合与常用逻辑用语 1.1",
+                embedding=[1.0, 0.0, 0.0],
+            )
         ],
         chunks=[_chunk(volume="必修第一册", section="", embedding=None, content="集合 content")],
     )
@@ -534,7 +547,12 @@ async def test_embedding_calls_injected_embedder_when_chunk_vector_missing():
 async def test_below_threshold_embedding_link_is_candidate_and_counts_unmatched():
     db = FakeDB(
         topics=[
-            _topic("cnm_h001", "集合的含义", "高一 第一章 集合与常用逻辑用语 1.1", embedding=[0.0, 1.0, 0.0])
+            _topic(
+                "cnm_h001",
+                "集合的含义",
+                "高一 第一章 集合与常用逻辑用语 1.1",
+                embedding=[0.0, 1.0, 0.0],
+            )
         ],
         chunks=[_chunk(volume="必修第一册", section="", embedding=[1.0, 0.0, 0.0])],
     )

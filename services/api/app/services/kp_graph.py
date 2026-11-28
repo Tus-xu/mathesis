@@ -118,9 +118,7 @@ def _bounded_prereq_dfs(
         cands = [
             edge
             for edge in adj.get(node, [])
-            if edge["code"] not in seen
-            and edge["code"] != root
-            and edge["code"] in material_codes
+            if edge["code"] not in seen and edge["code"] != root and edge["code"] in material_codes
         ]
         cands.sort(key=lambda edge: (-edge["confidence"], edge["code"]))
         for edge in cands[:branch]:
@@ -355,9 +353,7 @@ async def assert_code_alignment(db: AsyncSession) -> dict:
     return {"total": len(edge_codes), "missing": missing, "coverage": round(coverage, 4)}
 
 
-async def prereq_layers(
-    db: AsyncSession, kp_code: str, *, max_depth: int = 3
-) -> list[dict]:
+async def prereq_layers(db: AsyncSession, kp_code: str, *, max_depth: int = 3) -> list[dict]:
     """分层前置链（供知识回溯弹层）：返回每个上游节点的深度/边置信度/是否有教材切片。
 
     与 `locate_gap` 共用 approved 边口径，但不做掌握度筛选——回溯是教学动作，
@@ -415,17 +411,13 @@ async def prereq_layers(
 
     name_rows = (
         await db.execute(
-            select(KnowledgePoint.code, KnowledgePoint.name).where(
-                KnowledgePoint.code.in_(codes)
-            )
+            select(KnowledgePoint.code, KnowledgePoint.name).where(KnowledgePoint.code.in_(codes))
         )
     ).all()
-    names = {c: n for c, n in name_rows}
+    names = dict(name_rows)
     kp_rows = (
         await db.execute(
-            select(KnowledgePoint.code, KnowledgePoint.id).where(
-                KnowledgePoint.code.in_(codes)
-            )
+            select(KnowledgePoint.code, KnowledgePoint.id).where(KnowledgePoint.code.in_(codes))
         )
     ).all()
     id_to_code = {pid: code for code, pid in kp_rows}

@@ -125,9 +125,7 @@ async def test_injected_low_confidence_queries_still_do_not_filter():
 async def test_cached_topics_add_queries_and_filter():
     fake = FakeRag([{"chunk_id": "c1", "quote": "离散型随机变量的均值"}])
 
-    ctx = await retrieve(
-        None, fake, "5个球 有放回 E(X)", "求期望", "", topics=[TOPIC]
-    )
+    ctx = await retrieve(None, fake, "5个球 有放回 E(X)", "求期望", "", topics=[TOPIC])
 
     assert len(fake.calls) >= 2
     assert fake.calls[0]["topic_codes"] == ["cnm_h252"]
@@ -135,9 +133,7 @@ async def test_cached_topics_add_queries_and_filter():
     assert ctx.topics[0]["code"] == "cnm_h252"
     assert ctx.chunks[0]["chunk_id"] == "c1"
     assert ctx.topic_status == "ok"
-    assert any(
-        call["query"] == "离散型随机变量的均值 定义 性质 教材" for call in fake.calls
-    )
+    assert any(call["query"] == "离散型随机变量的均值 定义 性质 教材" for call in fake.calls)
     assert ctx.topic_queries
 
 
@@ -169,9 +165,7 @@ async def test_injected_low_confidence_topics_skip_topic_filter():
 async def test_injected_topic_without_confidence_is_low_confidence():
     fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
 
-    ctx = await retrieve(
-        None, fake, "题", "目标", "", topics=[{"code": "cnm_x", "name": "概念X"}]
-    )
+    ctx = await retrieve(None, fake, "题", "目标", "", topics=[{"code": "cnm_x", "name": "概念X"}])
 
     assert ctx.topic_status == "low_confidence"
     assert all(call.get("topic_codes") is None for call in fake.calls)
@@ -203,9 +197,7 @@ async def test_tagger_ok_adds_definition_and_tagger_queries(monkeypatch):
         status="ok",
         taxonomy_version="v",
     )
-    monkeypatch.setattr(
-        curriculum_topic_linker, "tag_problem", _tagger_returning(result)
-    )
+    monkeypatch.setattr(curriculum_topic_linker, "tag_problem", _tagger_returning(result))
     fake = FakeRag([{"chunk_id": "c1", "quote": "均值"}])
 
     ctx = await retrieve(
@@ -232,14 +224,10 @@ async def test_low_confidence_uses_queries_without_topic_filter(monkeypatch):
         status="low_confidence",
         taxonomy_version="v",
     )
-    monkeypatch.setattr(
-        curriculum_topic_linker, "tag_problem", _tagger_returning(result)
-    )
+    monkeypatch.setattr(curriculum_topic_linker, "tag_problem", _tagger_returning(result))
     fake = FakeRag([{"chunk_id": "c1", "quote": "均值"}])
 
-    ctx = await retrieve(
-        object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}"
-    )
+    ctx = await retrieve(object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}")
 
     queries = [call["query"] for call in fake.calls]
     # low_confidence 仍保留“问题 + 别名/fallback queries”回退，只是不带过滤。
@@ -329,9 +317,7 @@ async def test_db_none_skips_tagging_even_with_chat_fn(monkeypatch):
     monkeypatch.setattr(curriculum_topic_linker, "tag_problem", must_not_run)
     fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
 
-    ctx = await retrieve(
-        None, fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}"
-    )
+    ctx = await retrieve(None, fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}")
 
     assert ctx.topic_status == "missing"
     assert len(fake.calls) == 1
@@ -351,9 +337,7 @@ async def test_tagger_timeout_marks_missing_and_uses_base_query_only(monkeypatch
     monkeypatch.setattr(knowledge, "_TAG_TIMEOUT_SECONDS", 0.01)
     fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
 
-    ctx = await retrieve(
-        object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}"
-    )
+    ctx = await retrieve(object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}")
 
     assert ctx.topic_status == "missing"
     assert ctx.topics == []
@@ -369,9 +353,7 @@ async def test_tagger_exception_marks_missing_without_raising(monkeypatch):
     monkeypatch.setattr(curriculum_topic_linker, "tag_problem", broken_tag_problem)
     fake = FakeRag([{"chunk_id": "c1", "quote": "教材"}])
 
-    ctx = await retrieve(
-        object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}"
-    )
+    ctx = await retrieve(object(), fake, "题", "目标", "问题", chat_fn=lambda *a, **k: "{}")
 
     assert ctx.topic_status == "missing"
     assert len(fake.calls) == 1

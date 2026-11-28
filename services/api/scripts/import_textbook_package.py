@@ -89,7 +89,10 @@ async def _run(args) -> None:
     if args.dry_run:
         sample = usable[0]
         print("sample doc:", _doc_title(sample))
-        print("sample keys:", {k: sample.get(k) for k in ("book_id", "section", "kp_code", "chunk_id", "char_count")})
+        print(
+            "sample keys:",
+            {k: sample.get(k) for k in ("book_id", "section", "kp_code", "chunk_id", "char_count")},
+        )
         print("embedding_dim:", len(sample["embedding_1024"]))
         return
 
@@ -99,9 +102,7 @@ async def _run(args) -> None:
     from app.models.knowledge_point import KnowledgePoint
 
     async with async_session_factory() as db:
-        kp_rows = (
-            await db.execute(select(KnowledgePoint.code, KnowledgePoint.id))
-        ).all()
+        kp_rows = (await db.execute(select(KnowledgePoint.code, KnowledgePoint.id))).all()
         kp_by_code = {str(code): pid for code, pid in kp_rows}
         print(f"knowledge_points={len(kp_by_code)}")
 
