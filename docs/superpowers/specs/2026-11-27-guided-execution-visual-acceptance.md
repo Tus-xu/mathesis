@@ -27,6 +27,7 @@
 
 - 学生契约与视觉基线从 `docs/design/student-guided-solving-v2/CONTRACT.md`、`docs/design/student-guided-solving-v4/DESIGN.md`、`docs/design/student-guided-solving-v4/evidence-v41/` 和 V5 的交互资产复查。现有 V4 bridge/detour 图片曾出现字节相同的证据，点击和持久化必须本轮重验。原 Golden 以单个状态为单位，按仓库规则查看原尺寸并放大，评审 new waiting、插问及桥接的状态基线。不得因新截图刚生成便自动更新 Golden。
 - 印刷和手写 smoke 起点为 `docs/design/student-guided-solving-v5/evidence/p5-printed-problem.png`、`p5-handwritten-problem.png`。再用获授权、去身份化的实拍低清题图区分 OCR、视觉校验和原图可视反馈。图片模型需支持实际 workspace 所配协议和图像输入，验能力、失败和降级。
+- [已归档的三道图片题](../plans/2026-11-21-guided-solving-cases.md)可作为 G2 真实回归候选。已逐张确认是双曲线离心率、正三棱柱和有放回抽球，图像指纹与档案登记一致。沿用另解与典型误答基准，可分别检验公式识别、图文推理和歧义处理。离线示例中的固定脚本不进入真实图题验收。
 - 旧 `frontend/e2e/sgv4-*.mjs` 可借定位与截图方式。`frontend/e2e/student-regression.spec.ts` 是白屏 smoke，无法证明新引擎。`services/api/eval/socratic_eval.py`、`problems_20.json` 可复用题面与真值，需新回合评测覆盖状态、判答与证据。
 - 同一 Chrome 版本、视口、DPR、主题、字体、时区和浏览器缩放。初始桌面视觉基线建议用 1500×980、DPR 1；增加现有支持范围的窄屏和移动布局检查。用语义定位与状态断言等待渲染/公式完成，禁固定 sleep 假造速度。
 
@@ -135,7 +136,7 @@ uv run --project services/api --locked --extra dev ruff check services/api/app/s
 
 ### 6.1 原题和执行
 
-历史稿指向 2014 浙江理科数学第 21 题，已定位公开归档作为公式对照。当前工作面中的两份历史稿只有摘要，未找到可归属到用户的完整原图/原题 fixture。G0 登记上述来源与用户提供的大题的差别。若用户资产能在本轮授权材料中确定，冻结原题文本、图、题面动域、题面公开目标和 SHA-256；否则用户原题 G3 标记 BLOCKED。可用注明出处的公共同题做诊断，公共题与预检数据不能代替经确认的最终用例。
+历史稿指向 2014 浙江理科数学第 21 题，已定位公开归档作为公式对照。两份历史稿只有摘要，归档的三张图片也已逐张核对。用户提交的这道大题原件目前缺少可核验的资产对应。G0 确定后冻结原题文本、图、题面动域、题面公开目标和 SHA-256；若仍不能确认，用户原题 G3 标记 BLOCKED。注明出处的公开题可用于诊断。
 
 1. 在其他关键场景通过、构建冻结后，新登录隔离测试用户。使用题目级冷缓存或新的隔离 run namespace，避免复用前次的求解结果。正常输入/上传用户原题，抓取草稿可圈选、锁题与正式可提交首卡的时间。图题优先使用未标注原图，服务端自然识别。创建任务后观察真实阶段。
 2. 完成第一步读题；若后台未到目标证据就绪，保留真实等待、输入一段个人理解并插问。若模型过快，故障/慢分支由 G2 负责，在 G3 记录实际无阻塞时间。图形与数学的终验应始终使用实际模型，曾测试过的延迟注入不计入本题成绩。
