@@ -208,8 +208,9 @@ async def test_loop_plans_tools_then_streams_final_answer():
 
     # 规划阶段必须带完整工具目录；最终流式不带 functions。
     assert len(llm.chat_calls) == 2
-    assert llm.chat_calls[0]["functions"] == registry.all_schemas()
-    assert llm.chat_calls[1]["functions"] == registry.all_schemas()
+    _inner = [s.get("function", s) for s in registry.all_schemas()]
+    assert llm.chat_calls[0]["functions"] == _inner
+    assert llm.chat_calls[1]["functions"] == _inner
     assert len(llm.stream_calls) == 1
 
     # 回灌：第二次规划必须看到 assistant.tool_calls 与两条 role=tool 消息。

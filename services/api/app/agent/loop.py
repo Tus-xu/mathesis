@@ -86,9 +86,12 @@ async def run_agent_loop(
     for step in range(max(0, int(max_steps))):
         steps = step + 1
         # 1) 非流式规划（工具目录完整暴露给模型）。
+        # provider 层会把传入的 functions 再包一层 {"type":"function","function": f}，
+        # 因此这里必须传内层 {name,description,parameters}，不能传完整 tools 包装
+        # （双重包装会被 OpenAI 兼容服务判 400）。
         result = await llm.chat(
             history,
-            functions=tools.all_schemas(),
+            functions=[s.get("function", s) for s in tools.all_schemas()],
             request_id=ctx.trace_id,
             scene=STUDENT_AGENT_SCENE,
         )
