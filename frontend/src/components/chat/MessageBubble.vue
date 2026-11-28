@@ -40,12 +40,12 @@
   </div>
 
   <!-- AI 左气泡 -->
-  <div v-else class="msg-row ai" :class="{ 'is-socratic': msg.skill === 'socratic_solver' }">
+  <div v-else class="msg-row ai" :class="{ 'is-socratic': isSocraticSkill }">
     <div class="ai-avatar">π</div>
     <div class="ai-col">
       <!-- v4：真实阶段提示（只显示阶段/耗时，不显示推理文本） -->
       <SocraticThinkingStatus
-        v-if="msg.status === 'streaming' && msg.skill === 'socratic_solver'"
+        v-if="msg.status === 'streaming' && isSocraticSkill"
         :stage-text="lastStatusText"
         :elapsed-ms="0"
         :active="true"
@@ -60,6 +60,22 @@
         <div class="sb-list">
           <div v-for="(s, i) in msg.statuses" :key="i" class="sb-item">
             <span v-if="s.stage" class="tag gray sb-stage">{{ stageName(s.stage) }}</span>{{ s.text }}
+          </div>
+        </div>
+      </details>
+      <!-- 工具进度（学生 Agent tool_call/tool_result/plan 事件，复用 statuses 折叠面板样式） -->
+      <details v-if="msg.toolCalls?.length" class="status-bar tool-bar" :open="msg.status === 'streaming'">
+        <summary>
+          <span v-if="msg.status === 'streaming'" class="spinner"></span>
+          工具进度
+          <span class="sb-count">{{ msg.toolCalls.length }} 项</span>
+        </summary>
+        <div class="sb-list">
+          <div v-for="(t, i) in msg.toolCalls" :key="t.id || i" class="sb-item tool-item">
+            <span class="tool-state" :data-state="t.status">{{ toolStateLabel(t.status) }}</span>
+            <span class="tool-name">{{ t.name }}</span>
+            <span v-if="t.argsSummary" class="tool-args">{{ t.argsSummary }}</span>
+            <span v-if="t.summary" class="tool-summary">{{ t.summary }}</span>
           </div>
         </div>
       </details>
@@ -396,7 +412,7 @@
         <!-- 引导技能专属操作（会话已结束则隐藏，防止结束后动作掉状态机）；
              sgv2（DESIGN §8.1/§3.5 触发器 3）：「我没思路」低评判固定求助入口——
              发文本 attempt 不改协议，后端按显式求助强信号直接触发 gap 门控 -->
-        <template v-if="msg.skill === 'socratic_solver' && !tutorDone">
+        <template v-if="isSocraticSkill && !tutorDone">
           <button class="act hint" title="这里的求助不计入任何评价" @click="$emit('tutorAction', 'stuck')">我没思路</button>
           <button class="act hint" @click="$emit('tutorAction', 'hint')">来点提示</button>
           <button class="act hint" @click="$emit('tutorAction', 'answer')">直接看答案</button>
@@ -459,6 +475,18 @@ const props = defineProps({
 })
 // P1-5：选项统一在 AI 消息卡片下方渲染（主题色、KaTeX）
 const clarifyOpts = computed(() => (props.msg?.clarify?.options || []))
+
+// R2（设计 §3.10）：student_agent 复用 socratic 兼容 UI——卡片本按 card_type 分发，
+// 仅“是否走引导式外壳/求助入口”的判定由单一 skill 放宽为两个叶子 id。
+const isSocraticSkill = computed(
+  () => ['socratic_solver', 'student_agent'].includes(String(props.msg?.skill || '')),
+)
+
+// 工具进度状态中文标签（真实后端 status：started/completed/failed/pending/unknown/cancelled）
+const TOOL_STATE_ZH = { started: '进行中', running: '进行中', completed: '完成', failed: '失败', pending: '待确认', unknown: '未知', cancelled: '已取消' }
+function toolStateLabel(status) {
+  return TOOL_STATE_ZH[status] || status || ''
+}
 const lastStatusText = computed(() => {
   const list = props.msg?.statuses || []
   return list.length ? (list[list.length - 1].text || '正在思考…') : '正在思考…'
@@ -858,6 +886,19 @@ function stageName(stage) {
 .sb-list { padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
 .sb-item { display: flex; align-items: center; gap: var(--space-2); }
 .sb-stage { font-size: 10px; }
+
+/* 学生 Agent 工具进度（复用 status-bar 面板样式） */
+.tool-item { flex-wrap: wrap; }
+.tool-state {
+  font-size: 10px; padding: 0 var(--space-1); border-radius: var(--radius-full);
+  background: var(--bg-white); border: 1px solid var(--border); color: var(--text-muted);
+}
+.tool-state[data-state="started"], .tool-state[data-state="running"] { color: var(--primary); border-color: var(--primary); }
+.tool-state[data-state="completed"] { color: var(--success, #16a34a); border-color: currentColor; }
+.tool-state[data-state="failed"] { color: var(--danger, #dc2626); border-color: currentColor; }
+.tool-name { font-weight: 600; }
+.tool-args, .tool-summary { color: var(--text-muted); }
+.tool-args::before { content: '·'; margin-right: var(--space-1); }
 
 /* M2 重构：模型思考过程面板 */
 .thinking-bar { margin-bottom: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }

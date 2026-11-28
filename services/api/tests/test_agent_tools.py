@@ -244,7 +244,8 @@ def test_default_registry_builder_accepts_tools_and_hides_internal():
 def test_default_registry_builder_without_tools_uses_default_catalog():
     # Task 5 起 DEFAULT_TOOLS 内置三个只读工具；Task 6 追加写工具 error.save；
     # Task 7 追加 internal 工具 learning.record_evidence（模型不可见）；
-    # Task 8 追加委托工具 tutor.start / tutor.continue（kind=read）。
+    # Task 8 追加委托工具 tutor.start / tutor.continue（kind=read）；
+    # Task 14 追加任务工具 classroom.create（kind=task）与占位 lesson.deck.generate。
     registry = build_default_registry()
     assert isinstance(registry, StudentToolRegistry)
     assert registry.names() == frozenset(
@@ -256,6 +257,8 @@ def test_default_registry_builder_without_tools_uses_default_catalog():
             "learning.record_evidence",
             "tutor.start",
             "tutor.continue",
+            "classroom.create",
+            "lesson.deck.generate",
         }
     )
 
@@ -290,13 +293,17 @@ def test_default_catalog_registers_readonly_tools():
             "learning.record_evidence",
             "tutor.start",
             "tutor.continue",
+            "classroom.create",
+            "lesson.deck.generate",
         }
     )
     schemas = registry.all_schemas()
     assert [s["function"]["name"] for s in schemas] == [
+        "classroom.create",
         "error.save",
         "knowledge.retrieve",
         "learner.get_profile",
+        "lesson.deck.generate",
         "problem.inspect",
         "tutor.continue",
         "tutor.start",
@@ -743,3 +750,236 @@ def test_tutor_tools_are_read_tools_in_catalog():
     registry = build_default_registry()
     names = {s["function"]["name"] for s in registry.all_schemas()}
     assert {"tutor.start", "tutor.continue"} <= names
+
+
+# ===================================================================== #
+#  Task 14：任务工具 classroom.create（P4）+ 占位 lesson.deck.generate
+#  只调用现有 task_runner 机制（不新建队列）；无 course_id 出澄清卡；
+#  绝不伪造 PPTX artifact。
+# ===================================================================== #
+
+
+def _db_ctx(user_id, *, conversation_id: str = "conv-classroom", trace_id: str = "t-classroom"):
+    return ActorContext(
+        user_id=str(user_id),
+        role="student",
+        workspace="solve",
+        conversation_id=conversation_id,
+        engine="student_agent",
+        trace_id=trace_id,
+    )
+
+
+async def _make_course(user_id, *, title: str = "测试课程", status: str = "ready"):
+    from app.models.course import Course
+    from app.models.database import async_session_factory
+
+    async with async_session_factory() as s:
+        course = Course(user_id=user_id, title=title, transcript="字幕全文", status=status)
+        s.add(course)
+        await s.commit()
+        return course.id
+
+
+async def _get_task(task_id: str):
+    from app.models.database import async_session_factory
+    from app.models.task import Task
+
+    async with async_session_factory() as s:
+        return await s.get(Task, uuid.UUID(str(task_id)))
+
+
+async def _count_tasks_for_user(user_id) -> int:
+    from sqlalchemy import func, select
+
+    from app.models.database import async_session_factory
+    from app.models.task import Task
+
+    async with async_session_factory() as s:
+        return int(await s.scalar(select(func.count()).select_from(Task).where(Task.user_id == user_id)))
+
+
+def _patch_spawn(monkeypatch):
+    """拦截 task_runner.spawn，避免单测触发真实课堂生成后台任务。"""
+    from app.services import task_runner
+
+    spawned: list = []
+
+    def _fake_spawn(task):
+        spawned.append(task)
+
+    monkeypatch.setattr(task_runner, "spawn", _fake_spawn)
+    return spawned
+
+
+def test_classroom_create_declared_as_task_tool_in_catalog():
+    """ClassroomCreate：kind=task、requires_confirmation=True，进默认目录模型可见。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    tool = tasks_mod.ClassroomCreate()
+    assert tool.name == "classroom.create"
+    assert tool.kind == "task"
+    assert tool.requires_confirmation is True
+    assert issubclass(tool.input_schema, BaseModel)
+
+    registry = build_default_registry()
+    assert registry.get("classroom.create") is not None
+    names = {s["function"]["name"] for s in registry.all_schemas()}
+    assert "classroom.create" in names
+
+
+async def test_classroom_create_with_course_creates_real_task_and_returns_pending(monkeypatch):
+    """有 course_id + 已确认 → 真实 Task 行（kind=classroom.session, queued）+ pending 回执。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    uid = await _make_user()
+    course_id = await _make_course(uid, title="高一函数")
+    spawned = _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    args = tasks_mod.ClassroomCreateArgs(
+        course_id=str(course_id), topic="函数单调性", confirmed=True, client_msg_id="cmid-1"
+    )
+    result = await tool.run(_db_ctx(uid), args, None)  # type: ignore[arg-type]
+
+    assert result.status == "pending"
+    task_id = result.object_ref["task_id"]
+    assert set(result.object_ref) == {"task_id"}
+
+    task = await _get_task(task_id)
+    assert task is not None
+    assert task.kind == "classroom.session"
+    assert task.status == "queued"
+    assert str(task.user_id) == str(uid)
+    assert task.payload["course_id"] == str(course_id)
+    assert task.payload["topic"] == "函数单调性"
+
+    # 真实任务真的被调度（现有机制）
+    assert len(spawned) == 1 and str(spawned[0].id) == task_id
+
+    # 绝不返回 PPTX artifact（本期不生成课件）
+    assert "pptx" not in result.data
+    assert "pptx" not in str(result.data).lower()
+    assert "pptx" not in str(result.object_ref).lower()
+
+
+async def test_classroom_create_is_idempotent_for_same_turn(monkeypatch):
+    """同一 (会话, 用户消息) 重复调用命中同一任务，不重复下单。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    uid = await _make_user()
+    course_id = await _make_course(uid)
+    spawned = _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    args = tasks_mod.ClassroomCreateArgs(
+        course_id=str(course_id), confirmed=True, client_msg_id="cmid-idem"
+    )
+    first = await tool.run(_db_ctx(uid), args, None)  # type: ignore[arg-type]
+    second = await tool.run(_db_ctx(uid), args, None)  # type: ignore[arg-type]
+
+    assert first.status == "pending" and second.status == "pending"
+    assert first.object_ref["task_id"] == second.object_ref["task_id"]
+    assert await _count_tasks_for_user(uid) == 1
+    # 只有首次创建会 spawn，第二次命中已有行不再调度
+    assert len(spawned) == 1
+
+
+async def test_classroom_create_unconfirmed_returns_confirm_card_without_task(monkeypatch):
+    """有 course_id 但未确认 → pending 确认卡，绝不创建任务。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    uid = await _make_user()
+    course_id = await _make_course(uid, title="高二导数")
+    spawned = _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    args = tasks_mod.ClassroomCreateArgs(
+        course_id=str(course_id), topic="导数", confirmed=False, client_msg_id="cmid-u"
+    )
+    result = await tool.run(_db_ctx(uid), args, None)  # type: ignore[arg-type]
+
+    assert result.status == "pending"
+    assert result.data.get("requires_confirmation") is True
+    assert result.cards and result.cards[0]["card_type"] == "classroom_create_confirm"
+    assert await _count_tasks_for_user(uid) == 0
+    assert spawned == []
+
+
+async def test_classroom_create_without_course_lists_visible_courses(monkeypatch):
+    """无 course_id → 列出该生可见课程出澄清卡，不建任务。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    uid = await _make_user()
+    course_id = await _make_course(uid, title="可见课程A")
+    _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    result = await tool.run(
+        _db_ctx(uid), tasks_mod.ClassroomCreateArgs(course_id=None), None  # type: ignore[arg-type]
+    )
+
+    assert result.status == "pending"
+    assert result.data.get("requires_clarification") is True
+    listed = {c["course_id"] for c in result.data["courses"]}
+    assert str(course_id) in listed
+    assert result.cards and result.cards[0]["card_type"] == "classroom_create_clarify"
+    assert await _count_tasks_for_user(uid) == 0
+
+
+async def test_classroom_create_without_course_and_no_courses_fails_honestly(monkeypatch):
+    """无 course_id 且该生无任何可见课程 → failed（诚实说明，不伪造任务）。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    uid = await _make_user()  # 新用户，无课程、非任何班级成员
+    _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    result = await tool.run(
+        _db_ctx(uid), tasks_mod.ClassroomCreateArgs(course_id=None), None  # type: ignore[arg-type]
+    )
+
+    assert result.status == "failed"
+    assert result.error
+    assert await _count_tasks_for_user(uid) == 0
+
+
+async def test_classroom_create_invisible_course_is_denied(monkeypatch):
+    """他人课程不可见 → failed，不创建任务（用户隔离）。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    owner = await _make_user()
+    intruder = await _make_user()
+    course_id = await _make_course(owner)
+    _patch_spawn(monkeypatch)
+
+    tool = tasks_mod.ClassroomCreate()
+    result = await tool.run(
+        _db_ctx(intruder),
+        tasks_mod.ClassroomCreateArgs(course_id=str(course_id), confirmed=True, client_msg_id="x"),
+        None,  # type: ignore[arg-type]
+    )
+
+    assert result.status == "failed"
+    assert result.error
+    assert await _count_tasks_for_user(intruder) == 0
+
+
+def test_lesson_deck_generate_returns_unavailable_without_pptx():
+    """LessonDeckGenerate 占位：恒返回 unavailable，绝不伪造 PPTX artifact。"""
+    from app.agent.tools import tasks as tasks_mod
+
+    tool = tasks_mod.LessonDeckGenerate()
+    assert tool.name == "lesson.deck.generate"
+    assert tool.kind == "task"
+    assert tool.requires_confirmation is True
+
+    result = asyncio.run(
+        tool.run(_db_ctx("u-1"), tasks_mod.LessonDeckGenerateArgs(course_id="c-1"), object())  # type: ignore[arg-type]
+    )
+
+    assert result.status == "unavailable"
+    assert "pptx" not in str(result.data).lower()
+    assert result.object_ref is None
+    assert result.cards == []
+    assert result.error

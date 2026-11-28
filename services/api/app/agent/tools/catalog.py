@@ -20,6 +20,7 @@ from app.agent.tools.knowledge import KnowledgeRetrieve
 from app.agent.tools.learner import LearnerGetProfile
 from app.agent.tools.learning import LearningRecordEvidence
 from app.agent.tools.problem import ProblemInspect
+from app.agent.tools.tasks import ClassroomCreate, LessonDeckGenerate
 from app.agent.tools.tutor import TutorContinue, TutorStart
 
 #: 默认注册的工具实例。
@@ -29,7 +30,9 @@ from app.agent.tools.tutor import TutorContinue, TutorStart
 #: ``kind="internal"`` → 不进入 ``all_schemas()``，模型不可见）。
 #: Task 8 委托工具：tutor.start / tutor.continue（委托 socratic 轮次，只转交
 #: card/figure/action/status 事件，kind="read" 视角）。
-#: 后续 Task（tasks）继续追加；无占位空壳（§8 UI Reality Contract）。
+#: Task 14 任务工具：classroom.create（kind=task，真实建 classroom.session 任务行）；
+#: lesson.deck.generate（占位能力，恒返回 unavailable，绝不伪造 PPTX）。
+#: 后续 Task 继续追加；无功能空壳（§8 UI Reality Contract）——未实现能力如实 unavailable。
 DEFAULT_TOOLS: tuple[StudentTool, ...] = (
     LearnerGetProfile(),
     KnowledgeRetrieve(),
@@ -38,6 +41,8 @@ DEFAULT_TOOLS: tuple[StudentTool, ...] = (
     LearningRecordEvidence(),
     TutorStart(),
     TutorContinue(),
+    ClassroomCreate(),
+    LessonDeckGenerate(),
 )
 
 
