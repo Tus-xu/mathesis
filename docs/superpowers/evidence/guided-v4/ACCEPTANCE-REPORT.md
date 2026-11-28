@@ -151,3 +151,18 @@
 ## 7. 判定
 
 **PASS（模型自洽口径）— 可交付。** 视觉验收（读题、异步等待、选项卡、桥接、完成卡、圈画、动态图、长题插问、意图噪声）已通过；SymPy/交叉验证作为后续扩展点保留，不作为本轮门禁。模型准确率 caveat 与批量 hard 脚本上限见 §5。
+
+## 8. 课标知识链接 / 教材回溯（kb-problem-linking）
+
+- 独立验收报告：[KB-LINKING-ACCEPTANCE.md](./KB-LINKING-ACCEPTANCE.md)
+- 结论：**PASS（带 caveat）** — 最终 HEAD `7daa8b4`（F5 单 SQL 标注保留合并；F1–F8
+  在 `3a8cc75..9432581`）。概念层导入、chunk 链接（251/271 高中 topic，92.6%）、aliases
+  （569/870）、题目标注（实际集合 `cnm_h250/h255/h256`，`expected_topic_set_hit=true`、
+  `mean_topic_present=true`）、topic 过滤检索（缓存 query 消费）、引用打分、非首选项
+  确定性回溯（3 层 + 真实教材引用）、固定问句 QA+resume、知识点问句 backtrack+resume、
+  `socratic_resume` 历史渲染均真实通过；`assertion_failures=[]`、exit 0。post-fix eval
+  （n=200）：recall@1 0.590、recall@3/5 0.71、MRR 0.6458、1.34s/题；**recall@3 目标
+  ≥0.80 仍未达到**。caveat：301/870 topic 无 alias、`source_commit=null`、K-9 无 chunk
+  节点、CC BY-NC 4.0；后台标注竞态已由 Task 12 + F5 单 SQL 合并根治。详见该报告 §7。
+
+

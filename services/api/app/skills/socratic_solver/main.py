@@ -380,6 +380,8 @@ class SocraticSolverExecutor(SkillExecutor):
     # 后台求解看门狗：provider 挂起时不能让学生永远停在“已等 299 秒”。
     # 到点由外层异常兜底写 solve_failed + g4_job failed，等待卡可见失败并可重试。
     _BG_SOLVE_TIMEOUT_S = 240.0
+    # 课标标注（后台增强）独立预算：绝不能延长/拖垮求解写回。
+    _TOPIC_TAG_TIMEOUT_S = 8.0
 
     async def _problem_gate(
         self, question: str, image_file_ids: list[str] | None, ctx: SkillContext
@@ -630,6 +632,91 @@ class SocraticSolverExecutor(SkillExecutor):
 
         return async_session_factory
 
+    # F5：g4_problem 的同 revision 标注保留必须发生在**执行时**。`begin_nested()`
+    # 进入嵌套事务时会先 flush 本轮未提交的 plan（SQLAlchemy 2.1.6
+    # `SessionTransaction._take_snapshot`），任何「Python 预读 → 合并」读到的都是
+    # 自己 tag-less 的写。这条 UPDATE 让 PostgreSQL 在写入瞬间读当前行：
+    #   1. 先合并其它顶层键（rest，不含 g4_problem）；
+    #   2. 再 jsonb_set 合并 g4_problem。浅合并本身会保留 DB 独有键，所以 CASE
+    #      显式接管标注键：
+    #      - DB 同 revision 已有 topics 且本轮没有自带非空 topics → 追加 DB 标注；
+    #      - revision 变化（或缺失）而 DB 仍有 topics → 清空为**本轮**的
+    #        topics/topic_queries（绝不复用旧题标注）。
+    _MERGE_G4_PROBLEM_SQL = (
+        "UPDATE tutor_sessions "
+        "SET plan = jsonb_set("
+        "coalesce(plan, '{}'::jsonb) || CAST(:rest AS jsonb), "
+        "'{g4_problem}', "
+        "coalesce(plan->'g4_problem', '{}'::jsonb) "
+        "|| CAST(:problem AS jsonb) "
+        "|| CASE "
+        # ① 同 revision：保留后台标注
+        "WHEN jsonb_exists(coalesce(plan->'g4_problem', '{}'::jsonb), 'topics') "
+        "AND NOT ("
+        "jsonb_exists(CAST(:problem AS jsonb), 'topics') "
+        "AND jsonb_typeof(CAST(:problem AS jsonb)->'topics') = 'array' "
+        "AND jsonb_array_length(CAST(:problem AS jsonb)->'topics') > 0"
+        ") "
+        "AND CAST(:rev AS text) <> '' "
+        "AND coalesce(plan->'g4_problem'->>'revision', '') = CAST(:rev AS text) "
+        "THEN jsonb_build_object("
+        "'topics', coalesce(plan#>'{g4_problem,topics}', '[]'::jsonb), "
+        "'topic_queries', coalesce(plan#>'{g4_problem,topic_queries}', '[]'::jsonb)) "
+        # ② 换题 / revision 缺失：旧标注一律不复用
+        "WHEN jsonb_exists(coalesce(plan->'g4_problem', '{}'::jsonb), 'topics') "
+        "AND NOT ("
+        "jsonb_exists(CAST(:problem AS jsonb), 'topics') "
+        "AND jsonb_typeof(CAST(:problem AS jsonb)->'topics') = 'array' "
+        "AND jsonb_array_length(CAST(:problem AS jsonb)->'topics') > 0"
+        ") "
+        "THEN jsonb_build_object("
+        "'topics', coalesce(CAST(:problem AS jsonb)->'topics', '[]'::jsonb), "
+        "'topic_queries', coalesce(CAST(:problem AS jsonb)->'topic_queries', '[]'::jsonb)) "
+        "ELSE '{}'::jsonb "
+        "END"
+        ") "
+        "WHERE id = :sid"
+    )
+
+    @staticmethod
+    async def _merge_plan_json(db: Any, session_id: str, payload: dict) -> None:
+        """SQL 级 JSONB 原子合并（含 g4_problem 同 revision 标注保留）。
+
+        无 g4_problem：与旧的 ``plan = coalesce(plan,'{}') || payload`` 完全相同。
+        有 g4_problem：一条 UPDATE 完成「其它顶层键 + g4_problem」，标注保留由
+        ``_MERGE_G4_PROBLEM_SQL`` 在 PostgreSQL 侧判断——没有预读、savepoint 或
+        ``FOR UPDATE``，所以不会被本轮未提交的 ORM plan flush 干扰（F5）。
+        """
+        from sqlalchemy import text
+
+        payload = payload or {}
+        sid = uuid.UUID(str(session_id))
+        problem = payload.get("g4_problem")
+        if not isinstance(problem, dict):
+            await db.execute(
+                text(
+                    "UPDATE tutor_sessions "
+                    "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
+                    "WHERE id = :sid"
+                ),
+                {
+                    "payload": json.dumps(payload, ensure_ascii=False, default=str),
+                    "sid": sid,
+                },
+            )
+            return
+        rest = {key: value for key, value in payload.items() if key != "g4_problem"}
+        revision = problem.get("revision")
+        await db.execute(
+            text(SocraticSolverExecutor._MERGE_G4_PROBLEM_SQL),
+            {
+                "rest": json.dumps(rest, ensure_ascii=False, default=str),
+                "problem": json.dumps(problem, ensure_ascii=False, default=str),
+                "rev": "" if revision in (None, "") else str(revision),
+                "sid": sid,
+            },
+        )
+
     @staticmethod
     async def _write_plan_merge(db: Any, session_id: str, payload: dict) -> None:
         """SQL 级 JSONB 原子合并：plan = coalesce(plan,'{}') || payload。
@@ -638,20 +725,28 @@ class SocraticSolverExecutor(SkillExecutor):
         两侧键集不相交，PostgreSQL 行锁只串行化两条短 UPDATE——不会出现
         「读旧 plan → 整列提交」覆盖对方刚写入的状态，也不会形成
         「请求未提交 UPDATE ↔ 后台 commit」锁环。
-        """
-        from sqlalchemy import text
 
-        await db.execute(
-            text(
-                "UPDATE tutor_sessions "
-                "SET plan = coalesce(plan, '{}'::jsonb) || CAST(:payload AS jsonb) "
-                "WHERE id = :sid"
-            ),
-            {
-                "payload": json.dumps(payload, ensure_ascii=False, default=str),
-                "sid": uuid.UUID(str(session_id)),
-            },
-        )
+        F5：payload 带 g4_problem 时改由 ``_merge_plan_json`` 走标注保留 SQL，
+        所有调用方共用同一条合并路径。
+        """
+        await SocraticSolverExecutor._merge_plan_json(db, session_id, payload)
+
+    @staticmethod
+    def _set_plan_committed(session: Any, plan: dict) -> None:
+        """把内存 plan 标记为「已提交」，阻止 ORM 在 commit 时整列回写旧 plan。
+
+        F5：标注保留在 SQL 侧完成，内存 plan 仍是 tag-less 版本；若让它保持 dirty，
+        下一次 flush/commit 会把整列写回，把刚保留的标注再次擦掉。非 ORM 对象
+        （单测替身）没有 instrumented state，直接赋值即可。
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        if sa_inspect(session, raiseerr=False) is None:
+            session.plan = plan
+            return
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        set_committed_value(session, "plan", plan)
 
     async def _write_v4_belief(
         self,
@@ -750,6 +845,119 @@ class SocraticSolverExecutor(SkillExecutor):
             await self._write_plan_merge(bg_db, session_id, payload)
         except Exception as exc:  # noqa: BLE001
             logger.warning("socratic.v4_belief_write_failed", error=str(exc)[:160])
+
+    @staticmethod
+    async def _tag_and_merge_plan(
+        session_factory: Any,
+        session_id: str,
+        problem_text: str,
+        *,
+        chat_fn: Any,
+        tag_fn: Any = None,
+        taxonomy_version: str | None = None,
+    ) -> None:
+        """后台题目 → 课标概念标注，只把 tags 合并进 `g4_problem`。
+
+        标注跑在**独立 session** 上，绝不占用求解的 `bg_db` 事务。PostgreSQL 中任何
+        语句错误都会中止整条事务（即使 Python catch 也无法恢复），而 `tag_problem`
+        会把 DB 错误吞掉后返回 empty；若与求解共用事务，后续 commit 会静默回滚已验证
+        的求解写回。因此：
+
+        Phase 1：独立 session 读 plan + 标注（8s 超时），session 结束即丢弃其事务；
+        Phase 2：只有拿到 topic 才再开一个全新 session 写回并显式 commit。
+
+        任一步失败（含超时 / 被吞掉的 DB 错误 / 写回失败）只记
+        `socratic.topic_tag_failed`，绝不触碰或回滚求解事务。
+        """
+        from sqlalchemy import text
+
+        try:
+            if not problem_text:
+                return
+            if tag_fn is None or taxonomy_version is None:
+                from app.services.curriculum_topic_linker import (
+                    DEFAULT_TAXONOMY_VERSION,
+                    tag_problem,
+                )
+
+                tag_fn = tag_fn or tag_problem
+                taxonomy_version = taxonomy_version or DEFAULT_TAXONOMY_VERSION
+
+            problem: dict = {}
+            result: Any = None
+            # Phase 1：专用 session。无论标注成功、抛错还是被吞成 empty，都随
+            # `async with` 关闭并回滚，不会污染求解事务。
+            async with session_factory() as tag_db:
+                row = await tag_db.execute(
+                    text(
+                        "SELECT plan->>'engine' AS engine, plan->'g4_problem' AS problem "
+                        "FROM tutor_sessions WHERE id=:sid"
+                    ),
+                    {"sid": uuid.UUID(str(session_id))},
+                )
+                rec = row.first()
+                if not rec or str(rec.engine or "") != "guided_v4":
+                    return
+                raw_problem = rec.problem or {}
+                if isinstance(raw_problem, str):
+                    with contextlib.suppress(Exception):
+                        raw_problem = json.loads(raw_problem)
+                if not isinstance(raw_problem, dict):
+                    return
+                problem = raw_problem
+                result = await asyncio.wait_for(
+                    tag_fn(tag_db, chat_fn, problem_text, taxonomy_version=taxonomy_version),
+                    timeout=SocraticSolverExecutor._TOPIC_TAG_TIMEOUT_S,
+                )
+                # tag_problem 会把 ok/low_confidence 结果写入 problem_topic_tags 缓存；
+                # 在独立 session 上 best-effort 提交（旧实现靠 bg_db.commit 落缓存）。
+                # 提交失败只丢缓存；若事务已被语句错误中止，commit 会静默回滚，均不影响
+                # 求解事务或后续 Phase 2 的 plan 写入。
+                with contextlib.suppress(Exception):
+                    await tag_db.commit()
+
+            # 空 / error 结果保持旧 tags 不动，也不开写 session。
+            if result is None or not getattr(result, "topics", None):
+                return
+
+            from app.services.curriculum_topic_linker import merge_topic_tags
+
+            merged = merge_topic_tags({"g4_problem": problem}, result)
+            annotated = merged["g4_problem"]
+            # Phase 2：全新 session 写回并 commit；失败同样只影响它自己。
+            # 只嵌套合并标注键（topics/topic_queries）：Phase 1 读到的 g4_problem
+            # 可能已被请求侧 `_persist` 更新（focus/题面等），整体写回会把它擦掉。
+            # 也不能用顶层浅合并——那会整块替换 g4_problem。
+            async with session_factory() as write_db:
+                await write_db.execute(
+                    text(
+                        "UPDATE tutor_sessions "
+                        "SET plan = jsonb_set("
+                        "plan, '{g4_problem}', "
+                        "COALESCE(plan->'g4_problem', '{}'::jsonb) "
+                        "|| jsonb_build_object("
+                        "'topics', CAST(:topics AS jsonb), "
+                        "'topic_queries', CAST(:queries AS jsonb))) "
+                        "WHERE id = :sid"
+                    ),
+                    {
+                        "topics": json.dumps(
+                            annotated.get("topics") or [], ensure_ascii=False, default=str
+                        ),
+                        "queries": json.dumps(
+                            annotated.get("topic_queries") or [], ensure_ascii=False,
+                            default=str,
+                        ),
+                        "sid": uuid.UUID(str(session_id)),
+                    },
+                )
+                await write_db.commit()
+        except Exception as exc:  # noqa: BLE001 - 标注失败不得影响求解写回
+            logger.warning(
+                "socratic.topic_tag_failed",
+                session_id=session_id,
+                error=str(exc)[:160],
+            )
 
     async def _bg_solve_and_writeback(
         self,
@@ -884,7 +1092,22 @@ class SocraticSolverExecutor(SkillExecutor):
                 )
                 await self._write_plan_merge(bg_db, session_id, solve_payload)
                 await self._write_v4_belief(bg_db, session_id, merged, status="ready")
+                # 先提交求解事务：写回一旦提交就对标注失败免疫；同时释放 g4 行的
+                # 行锁——Phase 2 的独立 session 也要 UPDATE 同一行，若在此 commit 前
+                # 写标注会与 bg_db 的未提交行锁自锁。
                 await bg_db.commit()
+                # 课标标注：flag 开 + 非空题面才尝试；helper 内部再确认 guided_v4。
+                # 标注用独立 session（factory），绝不与求解的 bg_db 共事务——
+                # DB 级失败 / 超时只毁掉标注会话，不影响已提交的求解写回。
+                from app.config import settings as _settings
+
+                if _settings.curriculum_topic_linking and question:
+                    await self._tag_and_merge_plan(
+                        factory,
+                        session_id,
+                        question,
+                        chat_fn=self._material_chat(bg_ctx),
+                    )
                 logger.info(
                     "socratic.bg_solve_done",
                     session_id=session_id,
@@ -8749,8 +8972,19 @@ class SocraticSolverExecutor(SkillExecutor):
                 with contextlib.suppress(Exception):
                     await ctx.db.refresh(session)
         else:
-            self._touch_plan(session)
+            # F5：本轮不再整列写 plan。所有顶层键走一条 JSONB 原子合并；g4_problem
+            # 的同 revision 后台标注由 SQL 在执行时保留（`_merge_plan_json`），
+            # 因此不会出现「Python 预读被 begin_nested 的 flush 干扰」的竞态。
+            # 合并后必须把 ORM plan 标记为已提交：否则 commit 会整列回写内存里
+            # tag-less 的 plan，把刚保留的标注再擦掉。
+            plan = session.plan or {}
+            # no_autoflush：不能让本事务先把内存 plan flush 出去（那会覆盖标注）。
+            with ctx.db.no_autoflush:
+                await self._merge_plan_json(ctx.db, str(session.id), plan)
+            self._set_plan_committed(session, plan)
             await ctx.db.commit()
+            with contextlib.suppress(Exception):
+                await ctx.db.refresh(session)
 
     @staticmethod
     def _touch_plan(session: TutorSession) -> None:

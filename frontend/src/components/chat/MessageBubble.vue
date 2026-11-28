@@ -448,7 +448,7 @@ import MasteryBktCard from './MasteryBktCard.vue'
 import AiGeneratedMark from './AiGeneratedMark.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
 import {
-  HINT_LEVEL_ZH, PHASE_ZH, MASTERY_STATE_ZH, SCAFFOLD_LABEL_ZH, SCAFFOLD_LEVEL_ZH, fmtHm,
+  HINT_LEVEL_ZH, PHASE_ZH, MASTERY_STATE_ZH, SCAFFOLD_LABEL_ZH, SCAFFOLD_LEVEL_ZH, cardType, fmtHm,
 } from './messageModel'
 import { skillByKey, SKILLS, SKILL_KEY_BY_ID } from '@/config/skills'
 import { difficultyName } from '@/components/student/labels'
@@ -576,9 +576,8 @@ const badgeText = computed(() => {
   return b
 })
 
-function cardType(c) {
-  return c?.type || c?.card_type || ''
-}
+// 卡片分发键由 messageModel.cardType 统一提供（card_type 优先于外壳 type；
+// 历史双层包装由 fromHistory 解包，避免新卡落 GenericCard 原始 JSON）
 
 // 引导会话已结束（消息内含 socratic_complete 完成卡）：
 // 隐藏「来点提示/直接看答案」——结束后点动作会掉出状态机幻觉出题（M2.2 修复），

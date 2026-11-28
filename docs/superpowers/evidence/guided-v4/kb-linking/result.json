@@ -1,0 +1,159 @@
+{
+  "timestamp": "2026-11-27T17:50:55.133Z",
+  "finished_at": "2026-11-27T17:55:12.971Z",
+  "base": "http://127.0.0.1:5176",
+  "phone": "13800001001",
+  "question": "袋中有3个红球和2个白球，每次有放回地取1个球，共取3次。设X为取到红球的次数。(1) 求X的分布列；(2) 求X的数学期望E(X)。",
+  "mid_question": "这一步为什么要这样算？",
+  "mid_followup": "离散型随机变量的均值是怎么算的？",
+  "expected_topic_set": [
+    "cnm_h250",
+    "cnm_h255",
+    "cnm_h256"
+  ],
+  "mean_topic_set": [
+    "cnm_h252",
+    "cnm_h256"
+  ],
+  "expected_topic_name": "离散型随机变量的均值",
+  "conversation_id": "d92401a2-71ac-4505-a81e-7e968d09c706",
+  "tutor_session_id": "7525ce23-684a-4caa-acfa-7499f68e3799",
+  "solve_ready": true,
+  "wait_ms": 3023,
+  "tag_wait_initial_codes": [
+    "cnm_h250",
+    "cnm_h255",
+    "cnm_h256"
+  ],
+  "topic_codes": [
+    "cnm_h250",
+    "cnm_h255",
+    "cnm_h256"
+  ],
+  "topic_tags": [
+    {
+      "code": "cnm_h250",
+      "name": "分布列",
+      "evidence": "题目要求求随机变量X的分布列，需列出其每个取值及对应概率，对应分布列知识点",
+      "confidence": 0.95
+    },
+    {
+      "code": "cnm_h255",
+      "name": "二项分布",
+      "evidence": "题目中有放回取球共3次，每次取球相互独立，取到红球次数X服从二项分布，对应二项分布知识点",
+      "confidence": 0.95
+    },
+    {
+      "code": "cnm_h256",
+      "name": "二项分布的均值与方差",
+      "evidence": "题目要求求X的数学期望，X服从二项分布，可利用二项分布的均值公式计算，对应二项分布的均值与方差知识点",
+      "confidence": 0.9
+    }
+  ],
+  "topic_queries": [
+    "分布列 列出随机变量的每个取值和对应概率，所有概率非负且总和为1 选必三 第七章 随机变量及其分布 7.2",
+    "二项分布 n重伯努利试验中，成功次数X服从二项分布，P(X=k)=C(n,k)p^k(1−p)^(n−k) 选必三 第七章 随机变量及其分布 7.4",
+    "二项分布的均值与方差 若X服从B(n,p)，则均值为np，方差为np(1−p) 选必三 第七章 随机变量及其分布 7.4"
+  ],
+  "h252_present_diagnostic": false,
+  "choice_pick": {
+    "index": 1,
+    "text": "B先按不放回的情形算每次概率，再套到这道题里",
+    "optionCount": 3
+  },
+  "mid": {
+    "ms": 36650,
+    "backtracks": 0,
+    "resumes": 1,
+    "qa": 1
+  },
+  "followup": {
+    "ms": 151789,
+    "backtracks": 1,
+    "resumes": 1,
+    "qa": 0
+  },
+  "backtrack_layers": 3,
+  "backtrack_layer_labels": [
+    "先写出样本空间",
+    "把次数看成变量",
+    "用集合整理取值"
+  ],
+  "backtrack_title": "从样本空间到离散型随机变量",
+  "backtrack_kicker": "知识回溯 · 第 1/3 层 · 约 2 分钟 · 3 层回溯",
+  "citations": [
+    {
+      "title": "《人教A版2019·必修第二册·10.1.1 有限样本空间与随机事件》",
+      "quote": "10.1.1 有限样本空间与随机事件 研究某种随机现象的规律，首先要观察它所有可能的基本结果。例如，将一枚硬币抛掷2次，观察正面、反面出现的情况；从你所在的班级随机选择10名学生，观察近视的人数；在一批灯管中任意抽取一只，测试它的寿命；从一批发芽的水稻种子中随机选取一些，观察分蘖数；记录某地区7月份的降雨量；等等。 我们把对随机现象的实现和对它的观察称为随机试验 (random trial )，简称试验，常用字母 $E$ 表示。我们感兴"
+    },
+    {
+      "title": "《人教A版2019·必修第二册·思考》",
+      "quote": "思考 体育彩票摇奖时，将10个质地和大小完全相同、分别标号0，1，2，…，9的球放入摇奖器中，经过充分搅拌后摇出一个球，观察这个球的号码。这个随机试验共有多少种可能结果？如何表示这些结果？ 观察球的号码，共有10种可能结果。用数字 $m$ 表示“摇出的球的号码为 $m$ ”这一结果，那么所有可能结果可用集合表示为 $\\{0, 1, 2, 3, 4, 5, 6, 7, 8, 9\\}$ 。 我们把随机试验 E 的每个可能的基本结果称为样本点"
+    }
+  ],
+  "citation_count": 2,
+  "followup_backtrack": {
+    "layers": 3,
+    "layer_labels": [
+      "样本点与样本空间",
+      "离散型随机变量",
+      "集合语言辅助"
+    ],
+    "title": "先定随机变量再列分布列",
+    "citations": [
+      {
+        "title": "《人教A版2019·必修第二册·10.1.1 有限样本空间与随机事件》",
+        "quote": "10.1.1 有限样本空间与随机事件 研究某种随机现象的规律，首先要观察它所有可能的基本结果。例如，将一枚硬币抛掷2次，观察正面、反面出现的情况；从你所在的班级随机选择10名学生，观察近视的人数；在一批灯管中任意抽取一只，测试它的寿命；从一批发芽的水稻种子中随机选取一些，观察分蘖数；记录某地区7月份的降雨量；等等。 我们把对随机现象的实现和对它的观察称为随机试验 (random trial )，简称试验，常用字母 $E$ 表示。我们感兴"
+      },
+      {
+        "title": "《人教A版2019·必修第二册·思考》",
+        "quote": "思考 体育彩票摇奖时，将10个质地和大小完全相同、分别标号0，1，2，…，9的球放入摇奖器中，经过充分搅拌后摇出一个球，观察这个球的号码。这个随机试验共有多少种可能结果？如何表示这些结果？ 观察球的号码，共有10种可能结果。用数字 $m$ 表示“摇出的球的号码为 $m$ ”这一结果，那么所有可能结果可用集合表示为 $\\{0, 1, 2, 3, 4, 5, 6, 7, 8, 9\\}$ 。 我们把随机试验 E 的每个可能的基本结果称为样本点"
+      }
+    ]
+  },
+  "backtrack_text_has_topic_or_citation": true,
+  "resume_raw_json": false,
+  "first_screen": {
+    "backtrackCount": 2,
+    "resumeCount": 3,
+    "backtrackText": "↩知识回溯 · 从样本空间到离散型随机变量分布列再看一次回到这道题 | ↩知识回溯 · 先定随机变量再列分布列分布列再看一次回到这道题",
+    "resumeText": "↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。 | ↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。 | ↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。",
+    "genericCount": 0,
+    "genericHasResume": false,
+    "genericHasRawJson": false
+  },
+  "history_reload": {
+    "backtrackCount": 2,
+    "resumeCount": 3,
+    "backtrackText": "↩知识回溯 · 从样本空间到离散型随机变量分布列展开看看回到这道题 | ↩知识回溯 · 先定随机变量再列分布列分布列展开看看回到这道题",
+    "resumeText": "↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。 | ↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。 | ↩ 回到刚才的目标第(1)问·理解与建模理解与建模：(1) 求X的分布列；回到这道题不会自动推进，你说了算。",
+    "genericCount": 0,
+    "genericHasResume": false,
+    "genericHasRawJson": false
+  },
+  "login_console_errors": [
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+  ],
+  "login_network_errors": [],
+  "console_errors": [],
+  "network_errors": [],
+  "assertions": {
+    "backtrack_card_visible": true,
+    "resume_card_visible": true,
+    "backtrack_layers_ge_2": true,
+    "citations_gt_0": true,
+    "backtrack_text_has_topic_or_citation": true,
+    "no_generic_resume_json": true,
+    "history_resume_rendered": true,
+    "history_backtrack_rendered": true,
+    "history_no_generic_resume_json": true,
+    "mid_resume_emitted": true,
+    "mid_question_backtrack_emitted": true,
+    "topic_tag_present": true,
+    "expected_topic_set_hit": true,
+    "mean_topic_present": true
+  },
+  "assertion_failures": [],
+  "ok": true
+}

@@ -89,6 +89,78 @@ def load_state(plan: dict | None) -> dict:
     return st
 
 
+def _plan_topics(st: dict, enabled: bool) -> list[dict] | None:
+    """从 plan 缓存解析课标 topics（纯函数，便于单测）。
+
+    flag 关 → 恒 None（旧检索/回溯行为逐字节不变，即使旧 plan 残留 topics）；
+    flag 开 → 只保留 dict 且带非空 `code` 的条目；无有效条目 → None。
+    F4（控制器裁决）：检索入口传**全部**缓存 topics——低置信 topic 仍可扩展
+    name/alias query；只有 ≥0.6 的 topic 会在 ``knowledge.retrieve`` 内以
+    ``topic_codes`` 收窄召回。回溯强候选改用 ``_plan_confident_topics``。
+    引擎绝不在此调用 tagger：只复用后台标注写回的缓存，避免请求共享 session 上
+    的 2s 取消风险。
+    """
+    if not enabled:
+        return None
+    problem = (st or {}).get("problem") or {}
+    raw = problem.get("topics") if isinstance(problem, dict) else None
+    if not isinstance(raw, list):
+        return None
+    topics = [
+        dict(topic)
+        for topic in raw
+        if isinstance(topic, dict) and str(topic.get("code") or "").strip()
+    ]
+    return topics or None
+
+
+def _plan_confident_topics(st: dict, enabled: bool) -> list[dict] | None:
+    """只保留高置信（≥0.6）plan topics：仅用于 backtrack 强候选（F4）。
+
+    低置信 tag 仍留在 plan 缓存（检索扩展可用），但绝不进入回溯的
+    ``topic_codes``。没有高置信 topic → None（而不是 ``[]``）。"""
+    from .knowledge import TOPIC_CONFIDENCE_THRESHOLD
+
+    topics = _plan_topics(st, enabled)
+    if not topics:
+        return None
+    strong = [
+        topic
+        for topic in topics
+        if _topic_confidence(topic) >= TOPIC_CONFIDENCE_THRESHOLD
+    ]
+    return strong or None
+
+
+def _topic_confidence(topic: dict) -> float:
+    try:
+        value = float(topic.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if value != value or value < 0:  # NaN / 负值
+        return 0.0
+    return value
+
+
+def _plan_topic_queries(st: dict, enabled: bool, limit: int = 2) -> list[str] | None:
+    """后台标注持久化的教材式查询（``g4_problem.topic_queries``），最多 2 条。
+
+    flag 关 → 恒 None；只接受非空字符串；无有效条目 → None。
+    """
+    if not enabled:
+        return None
+    problem = (st or {}).get("problem") or {}
+    raw = problem.get("topic_queries") if isinstance(problem, dict) else None
+    if not isinstance(raw, list):
+        return None
+    queries = [
+        str(query).strip()
+        for query in raw
+        if isinstance(query, str) and str(query).strip()
+    ][:limit]
+    return queries or None
+
+
 async def _persist(
     executor: Any,
     session: Any,
@@ -100,9 +172,15 @@ async def _persist(
     # v4 接管后离开 reading stage，避免后续回合再次落回旧读题链路
     payload["stage"] = ""
     payload["phase"] = "guiding"
-    await executor._write_plan_merge(ctx.db, session.id, payload)
+    # F5：标注保留由 `_write_plan_merge` → SQL 在执行时完成（payload 带
+    # g4_problem 时走单条 jsonb_set 合并），这里不再做 Python 预读。
+    # no_autoflush：读当前行前绝不能让本事务先把内存 plan flush 出去。
+    with ctx.db.no_autoflush:
+        await executor._write_plan_merge(ctx.db, session.id, payload)
+    # 合并后把 plan 标记为已提交：内存里仍是 payload 版本（不含 SQL 侧保留的
+    # 后台标注），若保持 dirty，下一次 flush/commit 会整列回写把它擦掉。
+    executor._set_plan_committed(session, {**(session.plan or {}), **payload})
     await ctx.db.commit()
-    session.plan = {**(session.plan or {}), **payload}
 
 
 def initial_plan_payload(question: str, image_sha: str | None = None) -> dict:
@@ -484,6 +562,14 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
     goal = _current_goal(st) or {}
     chat_fn = getattr(executor, "_material_chat", None)
     try:
+        from app.config import settings as _settings
+
+        topics = _plan_confident_topics(st, _settings.curriculum_topic_linking) or []
+        topic_codes = [
+            str(topic["code"])
+            for topic in topics
+            if isinstance(topic, dict) and topic.get("code")
+        ] or None
         chat_fn = chat_fn(ctx) if callable(chat_fn) else None
         return await build_backtrack(
             ctx.db,
@@ -493,6 +579,7 @@ async def _build_backtrack_card(executor: Any, ctx: Any, st: dict, query: str) -
             kp_code=goal.get("kp_code"),
             rag=getattr(ctx, "rag", None),
             chat_fn=chat_fn,
+            topic_codes=topic_codes,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("guided_v4.backtrack_failed", error=str(exc)[:160])
@@ -721,9 +808,15 @@ async def _decide_move(executor: Any, session: Any, ctx: Any, st: dict, student_
         return {"move": "close", "reason_code": reason or "budget"}
     citations: list[dict] = []
     try:
+        from app.config import settings as _settings
+
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", student_text, kp_codes=[goal.get("kp_code")] if goal.get("kp_code") else None,
+            # F4：检索用**全部**缓存 topics（低置信仍扩展 name/alias query）；
+            # 只有 ≥0.6 的 topics 会在 knowledge 内以 topic_codes 收窄召回。
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
+            topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,
@@ -1128,9 +1221,14 @@ async def _handle_question(
     g4dialogue.pause_for_question(st, intent, checkpoint)
     kctx = None
     try:
+        from app.config import settings as _settings
+
         kctx = await retrieve(
             ctx.db, ctx.rag, st["problem"].get("text") or session.question_text,
             goal.get("text") or "", message,
+            # F4：同 _decide_move——检索拿全部缓存 topics，低置信只扩展 query。
+            topics=_plan_topics(st, _settings.curriculum_topic_linking),
+            topic_queries=_plan_topic_queries(st, _settings.curriculum_topic_linking),
         )
         st["evidence"]["retrieval_trace"].append({
             "trace_id": kctx.trace_id, "query": kctx.query, "coverage": kctx.coverage,

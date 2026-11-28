@@ -26,6 +26,13 @@ from app.models.coursework import (
     Submission,
     SubmissionItem,
 )
+from app.models.curriculum import (
+    ChunkTopicLink,
+    CurriculumPrerequisite,
+    CurriculumTopic,
+    CurriculumTopicLink,
+    ProblemTopicTag,
+)
 from app.models.episodic_memory import EpisodicMemory
 from app.models.event import Event
 from app.models.exam_paper import ExamPaper, ExamPaperItem
@@ -105,6 +112,12 @@ __all__ = [
     "KnowledgePoint",
     "KnowledgeDoc",
     "Chunk",
+    # 课程概念层（kb-problem-linking，与 knowledge_points 并行）
+    "CurriculumTopic",
+    "CurriculumTopicLink",
+    "CurriculumPrerequisite",
+    "ChunkTopicLink",
+    "ProblemTopicTag",
     "Skill",
     "SkillRun",
     "AICall",

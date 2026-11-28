@@ -1,10 +1,11 @@
 <template>
   <!-- 知识回溯卡：由错因卡「回到…补一补」触发；计划由后端 RAG+图谱+LLM 生成。
        弹层内是真实教材层（每层带 citations），不是静态文案。 -->
-  <div class="soc-backtrack">
+  <div class="soc-backtrack" data-soc-backtrack="">
     <div v-if="!open" class="sb-reopen">
       <span class="sb-reopen-icon">↩</span>
-      <span class="sb-reopen-text">知识回溯 · {{ plan.title || '前置知识' }}</span>
+      <span class="sb-reopen-text">知识回溯 · {{ shortTitle }}</span>
+      <span v-if="topicLabel" class="sb-topic" data-soc-backtrack-label="">{{ topicLabel }}</span>
       <button
         v-if="layers.length"
         type="button"
@@ -26,7 +27,7 @@
         class="sb-overlay"
         role="dialog"
         aria-modal="true"
-        :aria-label="plan.title || '知识回溯'"
+        :aria-label="displayTitle"
         @click.self="close"
         @keydown.esc="close"
       >
@@ -40,8 +41,8 @@
                 <span class="sb-dot">·</span>
                 {{ layers.length }} 层回溯
               </div>
-              <h2 class="sb-title">{{ plan.title || '把卡住的那一步接上' }}</h2>
-              <MarkdownView v-if="plan.subtitle" class="sb-sub" :text="plan.subtitle" :zoomable="false" />
+              <h2 class="sb-title">{{ displayTitle }}</h2>
+              <MarkdownView v-if="subtitleText" class="sb-sub" :text="subtitleText" :zoomable="false" />
             </div>
             <button type="button" class="sb-close" aria-label="关闭知识回溯" @click="close">✕</button>
           </header>
@@ -58,7 +59,7 @@
               @click="go(i)"
             >
               <span class="sb-tab-no">{{ i + 1 }}</span>
-              <span class="sb-tab-label">{{ l.title || l.kp_name }}</span>
+              <span class="sb-tab-label">{{ layerLabel(l, i) }}</span>
               <span class="sb-tab-state">{{ i === active ? '正在这里' : i < active ? '已看' : '还没到' }}</span>
             </button>
           </div>
@@ -74,7 +75,7 @@
                 >
                   <span class="sb-node-dot">{{ i + 1 }}</span>
                   <div class="sb-node-main">
-                    <div class="sb-node-name">{{ l.kp_name || l.title }}</div>
+                    <div class="sb-node-name">{{ layerLabel(l, i) }}</div>
                     <div class="sb-node-meta">
                       <template v-if="kgNode(l.kp_code)">
                         图谱第 {{ kgNode(l.kp_code).depth }} 层 · 置信度
@@ -109,10 +110,10 @@
                 <span class="sb-speaking" :class="{ on: playing }">{{ playing ? '正在讲' : '已暂停' }}</span>
               </div>
               <div class="sb-layer" :key="active">
-                <h3 class="sb-layer-title">{{ currentLayer?.title || currentLayer?.kp_name }}</h3>
-                <MarkdownView class="sb-layer-body" :text="currentLayer?.body_md || ''" />
+                <h3 class="sb-layer-title">{{ currentLayer ? layerLabel(currentLayer, active) : '' }}</h3>
+                <MarkdownView class="sb-layer-body" :text="layerBody(currentLayer)" />
               </div>
-              <MarkdownView v-if="plan.return_hint" class="sb-return-hint" :text="plan.return_hint" :zoomable="false" />
+              <MarkdownView v-if="returnHint" class="sb-return-hint" :text="returnHint" :zoomable="false" />
             </section>
           </div>
 
@@ -170,6 +171,36 @@ const layers = computed(() =>
   ),
 )
 const kgPath = computed(() => (Array.isArray(plan.value.kg_path) ? plan.value.kg_path : []))
+
+// 原始编码（课标 cnm_* / UUID）不得上卡面：后端 backtrack._fallback_plan 在名称解析
+// 失败时会把 target_code 直接填进 title / kp_name / 层名（backtrack.py:476,479,335），
+// 所以本卡所有展示文案都必须过同一道人话闸。
+const RAW_ID_SRC = 'cnm_[0-9a-z_-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const RAW_ID_RE = new RegExp(RAW_ID_SRC, 'i')
+const RAW_ID_RE_G = new RegExp(RAW_ID_SRC, 'gi')
+// 标签：整串含原始编码即视为不可读，交由调用方回退到通用文案
+function humanLabel(v) {
+  const s = String(v || '').trim()
+  return s && !RAW_ID_RE.test(s) ? s : ''
+}
+// 富文本（副标题/正文/回题提示）：只剔除编码片段，保留其余教学内容
+function scrubRawIds(v) {
+  return String(v || '').replace(RAW_ID_RE_G, '该知识点')
+}
+const planTitle = computed(() => humanLabel(plan.value.title))
+const displayTitle = computed(() => planTitle.value || '把卡住的那一步接上')
+const shortTitle = computed(() => planTitle.value || '前置知识')
+const subtitleText = computed(() => scrubRawIds(plan.value.subtitle).trim())
+const returnHint = computed(() => scrubRawIds(plan.value.return_hint).trim())
+const topicLabel = computed(
+  () => humanLabel(plan.value?.target?.kp_name) || planTitle.value,
+)
+function layerLabel(layer, index) {
+  return humanLabel(layer?.title) || humanLabel(layer?.kp_name) || `第 ${Number(index) + 1} 层`
+}
+function layerBody(layer) {
+  return scrubRawIds(layer?.body_md)
+}
 const ownerId = backtrackOwnerSeq++
 // open 默认 false：新消息/历史回看都不自动弹层；任意实例打开即接管唯一 owner。
 const open = computed({
@@ -703,6 +734,19 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sb-topic {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(238, 240, 255, 0.9);
+  color: #3f3fb0;
+  font-size: 11px;
+  font-weight: 700;
 }
 .sb-reopen-btn {
   margin-left: auto;
