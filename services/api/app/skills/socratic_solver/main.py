@@ -316,7 +316,8 @@ class SocraticSolverExecutor(SkillExecutor):
                 question_text=question_hint,
             )
             intent = (resolution or {}).get("intent") or "provide_problem"
-            meta["problem_gate"] = intent
+            # V3 契约只有 pass / route_quiz / need_problem；resolver intent 不能直接透出
+            meta["problem_gate"] = "pass" if intent == "solve" else "need_problem"
             if resolution is None:
                 # 解析器不可用：请学生给题，绝不规则猜题
                 yield {"type": "token", "data": {"text": prompts.NEED_PROBLEM_TEXT}}

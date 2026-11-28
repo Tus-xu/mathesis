@@ -298,6 +298,13 @@ class TestV111SocraticContextSeed:
         monkeypatch.setattr(
             sq, "recent_seed_question", AsyncMock(return_value="已知极限题干 $a_n=1/n$")
         )
+        resolve_mock = AsyncMock(
+            return_value={
+                "intent": "solve",
+                "problem_text": "已知极限题干 $a_n=1/n$\n基于刚才的题给我讲解一下",
+            }
+        )
+        monkeypatch.setattr("app.skills.socratic_solver.main.resolve_problem", resolve_mock)
         captured: dict = {}
 
         async def fake_new_problem(self, question, ctx, meta, *, thinking=True, **kwargs):
@@ -317,6 +324,7 @@ class TestV111SocraticContextSeed:
         ]
         assert captured["question"].startswith("已知极限题干 $a_n=1/n$")
         assert "基于刚才的题给我讲解一下" in captured["question"]
+        assert resolve_mock.await_args.kwargs["question_text"].startswith("已知极限题干 $a_n=1/n$")
         assert any(e["type"] == "_result_meta" for e in events)
 
     async def test_normal_stem_message_bypasses_guard(self, monkeypatch):
@@ -326,6 +334,13 @@ class TestV111SocraticContextSeed:
 
         seed_mock = AsyncMock(return_value="不应被用到的种子")
         monkeypatch.setattr(sq, "recent_seed_question", seed_mock)
+        resolve_mock = AsyncMock(
+            return_value={
+                "intent": "solve",
+                "problem_text": "已知函数 $f(x)=x^2$，求其导数",
+            }
+        )
+        monkeypatch.setattr("app.skills.socratic_solver.main.resolve_problem", resolve_mock)
         captured: dict = {}
 
         async def fake_new_problem(self, question, ctx, meta, *, thinking=True, **kwargs):
@@ -342,4 +357,5 @@ class TestV111SocraticContextSeed:
         ):
             pass
         assert captured["question"] == "已知函数 $f(x)=x^2$，求其导数"
+        assert resolve_mock.await_args.kwargs["question_text"] == ""
         seed_mock.assert_not_called()
