@@ -138,6 +138,9 @@ async def run_agent_loop(
             tool_calls_used += 1
 
             await emit({"type": "tool_result", "data": _result_event(call, tool_result)})
+            # 工具产物必须真正投影为既有 SSE 事件：cards/figures/actions 若只留在
+            # tool_result.data 里，前端不会渲染题卡/确认卡/跳转按钮（真实事故）。
+            await _emit_tool_artifacts(emit, tool_result)
             history.append(
                 {
                     "role": "tool",
@@ -303,6 +306,17 @@ def _validate_args(tool: StudentTool, raw_arguments: Any) -> tuple[Any, str | No
         return None, f"invalid_arguments: {location}: {first.get('msg', 'invalid')}"[:200]
 
 
+async def _emit_tool_artifacts(emit: EventEmitter, result: ToolResult) -> None:
+    """把工具返回的 cards/figures/actions 真正投影为既有 SSE 事件。"""
+    for item in result.cards or []:
+        if isinstance(item, dict) and item.get("type") in ("card", "figure", "action"):
+            await emit(item)
+        elif isinstance(item, dict):
+            await emit({"type": "card", "data": item})
+    for action in result.actions or []:
+        await emit({"type": "action", "data": action})
+
+
 def _json_safe(value: Any) -> Any:
     """把任意工具结果归一为可 JSON 序列化（dataclass/Pydantic 等降级为 str）。
 
@@ -330,6 +344,7 @@ def _result_event(call: dict[str, Any], result: ToolResult) -> dict[str, Any]:
         "status": result.status,
         "data": _json_safe(result.data),
         "cards": _json_safe(result.cards),
+        "actions": _json_safe(result.actions),
         "citation": _json_safe(result.citation),
         "error": result.error,
         "object_ref": _json_safe(result.object_ref),

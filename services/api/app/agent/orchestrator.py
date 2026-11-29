@@ -107,6 +107,12 @@ class StudentAgentExecutor(SkillExecutor):
             attachment_context=str(payload.get("attachment_context") or ""),
         )
 
+        tutor_note = _tutor_context_note(payload)
+        if tutor_note:
+            # 旧 UI 的 tutor_action/tutor_session_id 是结构化动作；新引擎必须把它
+            # 交给模型，否则「看答案/跳过/继续」等按钮语义会丢（capability gap）。
+            agent_ctx.messages.append({"role": "system", "content": tutor_note})
+
         allow_write = _bool(payload.get("allow_write"), default=True)
         max_steps = _int(payload.get("max_steps"), default=6)
         max_tool_calls = _int(payload.get("max_tool_calls"), default=8)
@@ -230,6 +236,27 @@ def _build_tools(allowlist: frozenset[str] | None) -> StudentToolRegistry:
     if allowlist is None:
         return build_default_registry()
     return build_default_registry(tools=[tool for tool in DEFAULT_TOOLS if tool.name in allowlist])
+
+
+def _tutor_context_note(payload: Mapping[str, Any]) -> str | None:
+    """把旧 UI 的结构化 tutor 动作翻译成模型可见的系统提示（不伪造用户原话）。"""
+    action = str(payload.get("tutor_action") or "").strip()
+    session_id = str(payload.get("tutor_session_id") or "").strip()
+    step_no = payload.get("tutor_step_no")
+    if not action and not session_id:
+        return None
+    parts = ["【学生本轮通过界面动作发起】"]
+    if action:
+        parts.append(f"tutor_action={action}")
+    if session_id:
+        parts.append(f"tutor_session_id={session_id}")
+    if step_no not in (None, "", 0):
+        parts.append(f"tutor_step_no={step_no}")
+    parts.append(
+        "如需继续引导，必须调用 tutor.continue 并原样传入 tutor_session_id 与该动作；"
+        "不得把它当成新的自由文本题目。"
+    )
+    return " ".join(parts)
 
 
 def _bool(value: Any, *, default: bool) -> bool:

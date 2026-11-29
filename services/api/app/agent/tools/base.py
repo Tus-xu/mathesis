@@ -75,6 +75,7 @@ class ToolResult:
     status: ToolStatus
     data: dict[str, Any] = field(default_factory=dict)
     cards: list[dict[str, Any]] = field(default_factory=list)
+    actions: list[dict[str, Any]] = field(default_factory=list)
     citation: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     object_ref: dict[str, Any] | None = None

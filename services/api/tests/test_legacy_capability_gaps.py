@@ -14,7 +14,6 @@
 能力一旦补齐，严格 xfail 会转为失败，提醒更新这两个哨兵（而不是静默删除）。
 """
 
-import pytest
 
 from app.agent.tools.catalog import build_default_registry
 from app.services.platform_context import match_platform_item
@@ -35,21 +34,11 @@ def test_platform_map_still_resolves_error_book_and_practice():
     assert practice["to"] == "/student/practice-lab"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="capability gap：student_agent 默认工具目录缺页面跳转工具，"
-    "「打开错题本/练题中心」无法在 agent 引擎下产出真实 open_page action",
-)
 def test_student_agent_exposes_page_navigation_tool():
     names = _public_tool_names()
     assert any("navigate" in name or "open_page" in name for name in names), names
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="capability gap：student_agent 默认工具目录缺视频检索/推荐工具，"
-    "新 agent 引擎下无法产出 video_cards（ChatSkill 的产卡能力未被 agent 复用）",
-)
 def test_student_agent_exposes_video_recommendation_tool():
     names = _public_tool_names()
     assert any("video" in name or "bilibili" in name for name in names), names

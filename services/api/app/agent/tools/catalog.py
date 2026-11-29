@@ -20,10 +20,12 @@ from app.agent.tools.graph import KnowledgePrerequisites
 from app.agent.tools.knowledge import KnowledgeRetrieve
 from app.agent.tools.learner import LearnerGetProfile
 from app.agent.tools.learning import LearningRecordEvidence
+from app.agent.tools.platform import PlatformOpenPage
 from app.agent.tools.practice import PracticeGenerateVariant
 from app.agent.tools.problem import ProblemInspect
 from app.agent.tools.tasks import ClassroomCreate, LessonDeckGenerate
 from app.agent.tools.tutor import TutorContinue, TutorStart
+from app.agent.tools.video import VideoRecommend
 
 #: 默认注册的工具实例。
 #: Task 5 首批只读工具：learner.get_profile / knowledge.retrieve / problem.inspect；
@@ -41,6 +43,8 @@ DEFAULT_TOOLS: tuple[StudentTool, ...] = (
     KnowledgePrerequisites(),
     ProblemInspect(),
     PracticeGenerateVariant(),
+    PlatformOpenPage(),
+    VideoRecommend(),
     ErrorSave(),
     LearningRecordEvidence(),
     TutorStart(),
