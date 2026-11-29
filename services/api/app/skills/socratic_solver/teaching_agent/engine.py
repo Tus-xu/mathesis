@@ -35,7 +35,15 @@ from .context import append_turn_summary, build_messages
 from .disclosure import guard_visible_text
 from .judge import apply_assessment, judge_free_text, judge_interaction
 from .knowledge_card import build_card as build_knowledge_card
-from .state import ENGINE, evaluate_finish, load_state, mark_revealed, new_state, persist_payload
+from .state import (
+    ENGINE,
+    evaluate_finish,
+    load_state,
+    mark_revealed,
+    new_state,
+    persist_payload,
+    seed_milestones,
+)
 from .tools import execute_tool
 
 logger = structlog.get_logger(__name__)
@@ -443,6 +451,29 @@ async def _persist_ta(executor: Any, session: Any, ctx: Any, st: dict, plan: dic
     await ctx.db.commit()
 
 
+async def _seed_milestones_before_turn(executor: Any, ctx: Any, st: dict, plan: dict) -> None:
+    """参考解就绪后、回合前播种一次里程碑。
+
+    首回合不等待后台求解（steps 未就绪直接跳过）；播种失败保持未播种，
+    完成闸门会拒绝 ``complete``，绝不伪造可完成状态。
+    """
+    if int((st.get("budget") or {}).get("turns") or 0) < 1:
+        return
+    steps = plan.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return
+    try:
+        seeded = await seed_milestones(st, plan, chat_fn=_material_chat(executor, ctx))
+    except Exception as exc:  # noqa: BLE001 - 播种失败不阻塞教学回合
+        logger.warning("teaching_agent.seed_milestones_failed", error=str(exc)[:200])
+        return
+    if seeded:
+        logger.info(
+            "teaching_agent.milestones_seeded",
+            count=len([m for m in (st.get("milestones") or []) if isinstance(m, dict)]),
+        )
+
+
 async def _turn_events(
     executor: Any,
     session: Any,
@@ -456,6 +487,7 @@ async def _turn_events(
     record_student: bool,
 ) -> AsyncGenerator[dict, None]:
     context_plan = {**(plan or {}), "ta": st}
+    await _seed_milestones_before_turn(executor, ctx, st, context_plan)
     messages = build_messages(
         st, context_plan, student_message=student_message, judge_result=judge_result
     )

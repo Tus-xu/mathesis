@@ -13,9 +13,14 @@
 from __future__ import annotations
 
 import copy
+import json
+import re
 import unicodedata
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+
+from .prompts import MILESTONE_PROMPT
 
 ENGINE = "teaching_agent_v1"
 SCHEMA_VERSION = 1
@@ -415,15 +420,13 @@ def _normalize_state(data: dict) -> dict:
         state["milestones"] = milestones
     milestone_ids = {milestone["id"] for milestone in state["milestones"]}
 
-    state["student_evidence"] = _normalize_evidence(
-        data.get("student_evidence"), milestone_ids
-    )
+    state["student_evidence"] = _normalize_evidence(data.get("student_evidence"), milestone_ids)
     state["taught_claims"] = _normalize_taught(data.get("taught_claims"), milestone_ids)
-    state["open_questions"] = [
-        text
-        for text in (_text(item) for item in (data.get("open_questions") or []))
-        if text
-    ] if isinstance(data.get("open_questions"), list) else []
+    state["open_questions"] = (
+        [text for text in (_text(item) for item in (data.get("open_questions") or [])) if text]
+        if isinstance(data.get("open_questions"), list)
+        else []
+    )
     state["pending_interaction"] = _normalize_pending(data.get("pending_interaction"))
 
     disclosure_raw = data.get("disclosure")
@@ -507,6 +510,272 @@ def _milestone_ids(st: dict) -> set[str]:
         for milestone in (st.get("milestones") or [])
         if isinstance(milestone, dict) and milestone.get("id")
     }
+
+
+# --------------------------------------------------------------------------- #
+# 里程碑播种（Task 8）
+# --------------------------------------------------------------------------- #
+
+_MILESTONE_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
+
+
+def _parse_json_array(raw: Any) -> list[Any]:
+    """从 LLM 输出中容错抽取 JSON 数组（围栏/前后杂文容忍）。"""
+    text = raw if isinstance(raw, str) else ""
+    text = text.strip()
+    if not text:
+        return []
+    candidates = [match.group(1).strip() for match in _MILESTONE_FENCE_RE.finditer(text)]
+    candidates.append(text)
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            data = json.loads(candidate)
+        except (TypeError, ValueError):
+            data = None
+        if isinstance(data, list):
+            return data
+        start = candidate.find("[")
+        if start < 0:
+            continue
+        depth = 0
+        in_string = False
+        escaped = False
+        for index in range(start, len(candidate)):
+            char = candidate[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        data = json.loads(candidate[start : index + 1])
+                    except (TypeError, ValueError):
+                        break
+                    if isinstance(data, list):
+                        return data
+                    break
+    return []
+
+
+def _steps_block(steps: list[dict]) -> str:
+    lines: list[str] = []
+    for index, step in enumerate(steps):
+        assertion = _text(step.get("assertion"))
+        reason = _text(step.get("reason"))
+        lines.append(f"[{index}] {assertion}" + (f"（{reason}）" if reason else ""))
+    return "\n".join(lines)
+
+
+def _supporting_step_indices(fact: str, steps: list[dict], final_answer: str) -> list[int]:
+    """fact 必须能在参考步骤或最终答案中找到（归一化后子串匹配）。"""
+    normalized = normalize_claim(fact)
+    if not normalized:
+        return []
+    hits = [
+        index
+        for index, step in enumerate(steps)
+        if normalized in normalize_claim(_text(step.get("assertion")))
+    ]
+    if hits:
+        return hits
+    if final_answer and normalized in normalize_claim(final_answer) and steps:
+        # 终答事实无法定位到单步时，归到最后一步（披露守卫按当前步拦截）。
+        return [len(steps) - 1]
+    return []
+
+
+def _validated_proposal(
+    item: Any,
+    *,
+    steps: list[dict],
+    final_answer: str,
+    default_sub_id: str | None,
+    known_sub_ids: set[str],
+    position: int,
+) -> dict | None:
+    """服务端复核 LLM 提议：fact 必须来自参考解，index 必须有效；否则丢弃该 fact。"""
+    if not isinstance(item, dict):
+        return None
+    sub_id = _text(item.get("sub_question_id")) or default_sub_id
+    if known_sub_ids and sub_id not in known_sub_ids:
+        sub_id = default_sub_id
+    label = _text(item.get("label")) or f"里程碑 {position}"
+    facts_raw = item.get("required_facts")
+    facts: list[str] = []
+    indices: set[int] = set()
+    if isinstance(facts_raw, list):
+        for fact in facts_raw:
+            fact_text = _text(fact)
+            supporting = _supporting_step_indices(fact_text, steps, final_answer)
+            if not supporting:
+                continue
+            if fact_text not in facts:
+                facts.append(fact_text)
+            indices.update(supporting)
+    if not facts:
+        return None
+    provided = item.get("source_step_indices")
+    if isinstance(provided, list):
+        for value in provided:
+            try:
+                number = int(value)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= number < len(steps):
+                indices.add(number)
+    return {
+        "id": f"m{position}",
+        "sub_question_id": sub_id or None,
+        "label": label[:80],
+        "required_facts": facts,
+        "status": "open",
+        "assistance": "independent",
+        "source_step_indices": sorted(indices),
+    }
+
+
+def _fallback_milestones(steps: list[dict], sub_questions: list[dict]) -> list[dict]:
+    """LLM 不可用时的确定性兜底：每个参考步骤一个里程碑。"""
+    sub_id = _text(sub_questions[0].get("id")) if len(sub_questions) == 1 else None
+    milestones: list[dict] = []
+    for index, step in enumerate(steps):
+        assertion = _text(step.get("assertion"))
+        milestones.append(
+            {
+                "id": f"m{index + 1}",
+                "sub_question_id": sub_id,
+                "label": assertion[:40] or f"第{index + 1}步",
+                "required_facts": [assertion],
+                "status": "open",
+                "assistance": "independent",
+                "source_step_indices": [index],
+            }
+        )
+    return milestones
+
+
+async def seed_milestones(
+    st: dict,
+    plan: dict,
+    *,
+    chat_fn: Callable[..., Any] | None = None,
+) -> bool:
+    """从后台参考解播种可验证里程碑（设计 §5.6）。
+
+    - 已有非空 ``required_facts`` → 幂等返回 True（不重复调用模型）；
+    - 优先 ``MILESTONE_PROMPT``；fact 必须能在参考步骤/终答中归一化匹配，否则丢弃；
+    - LLM 失败/无有效输出 → 每个 step 一个确定性里程碑；
+    - plan 无 steps → False（完成闸门保持拒绝 complete）。
+    """
+    if not isinstance(st, dict):
+        raise TypeError("state must be a dict")
+    if not isinstance(plan, dict):
+        return False
+
+    existing = [item for item in (st.get("milestones") or []) if isinstance(item, dict)]
+    if any(_text(fact) for item in existing for fact in (item.get("required_facts") or [])):
+        return True
+
+    steps = [
+        step
+        for step in (plan.get("steps") or [])
+        if isinstance(step, dict) and _text(step.get("assertion"))
+    ]
+    if not steps:
+        return False
+    final_answer = _text(plan.get("final_answer"))
+
+    problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+    sub_questions = [
+        question
+        for question in (problem.get("sub_questions") or [])
+        if isinstance(question, dict) and _text(question.get("id"))
+    ]
+    known_sub_ids = {_text(question.get("id")) for question in sub_questions}
+
+    proposals: list[dict] = []
+    seen: set[tuple[Any, tuple[str, ...]]] = set()
+    if callable(chat_fn):
+        targets = sub_questions or [
+            {
+                "id": "",
+                "label": "整题",
+                "text": _text(problem.get("text")),
+            }
+        ]
+        for target in targets:
+            prompt = MILESTONE_PROMPT.format(
+                sub_question=_text(target.get("text")) or _text(target.get("label")),
+                steps=_steps_block(steps),
+                final_answer=final_answer,
+                sub_question_id=_text(target.get("id")) or "",
+            )
+            try:
+                raw = await chat_fn(
+                    [{"role": "user", "content": prompt}],
+                    temperature=0.2,
+                    max_tokens=700,
+                    thinking=False,
+                    scene="socratic_ta_milestone",
+                )
+            except Exception:  # noqa: BLE001 - 播种失败保持未播种，绝不伪造事实
+                continue
+            for item in _parse_json_array(raw):
+                proposal = _validated_proposal(
+                    item,
+                    steps=steps,
+                    final_answer=final_answer,
+                    default_sub_id=_text(target.get("id")) or None,
+                    known_sub_ids=known_sub_ids,
+                    position=len(proposals) + 1,
+                )
+                if proposal is None:
+                    continue
+                key = (
+                    proposal["sub_question_id"],
+                    tuple(normalize_claim(fact) for fact in proposal["required_facts"]),
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                proposals.append(proposal)
+
+    if proposals:
+        covered = {proposal["sub_question_id"] for proposal in proposals}
+        for question in sub_questions:
+            question_id = _text(question.get("id"))
+            if question_id not in covered:
+                # 未覆盖的子问题保留空占位 → 完成闸门拒绝 complete（诚实部分完成）。
+                proposals.append(
+                    {
+                        "id": "",
+                        "sub_question_id": question_id,
+                        "label": _text(question.get("label")) or question_id,
+                        "required_facts": [],
+                        "status": "open",
+                        "assistance": "independent",
+                        "source_step_indices": [],
+                    }
+                )
+        for index, proposal in enumerate(proposals):
+            proposal["id"] = f"m{index + 1}"
+        set_milestones(st, proposals)
+        return True
+
+    set_milestones(st, _fallback_milestones(steps, sub_questions))
+    return True
 
 
 def add_evidence(
@@ -844,5 +1113,6 @@ __all__ = [
     "persist_payload",
     "public_snapshot",
     "record_taught",
+    "seed_milestones",
     "set_milestones",
 ]
