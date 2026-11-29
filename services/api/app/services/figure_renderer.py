@@ -59,6 +59,7 @@ _SUPPORTED_TYPES = (
     "function",
     "triangle2d",
     "conic",
+    "trig_unit_circle",
 )
 _SOLID_TYPES = (
     "cube",
@@ -474,13 +475,15 @@ def _svg_doc(size: tuple[int, int], body: str) -> str:
     )
 
 
-def _line(x1, y1, x2, y2, stroke, width=1.6, dash=None, opacity=None) -> str:
+def _line(x1, y1, x2, y2, stroke, width=1.6, dash=None, opacity=None, extra="") -> str:
     attrs = f'x1="{_fmt(x1)}" y1="{_fmt(y1)}" x2="{_fmt(x2)}" y2="{_fmt(y2)}"'
     attrs += f' stroke="{stroke}" stroke-width="{width}" fill="none"'
     if dash:
         attrs += f' stroke-dasharray="{dash}"'
     if opacity is not None:
         attrs += f' opacity="{opacity}"'
+    if extra:
+        attrs += f" {extra}"
     return f"<line {attrs}/>"
 
 
@@ -492,11 +495,13 @@ def _polygon(pts: list[Point2], fill, opacity=None) -> str:
     return f"<polygon {attrs}/>"
 
 
-def _circle(cx, cy, r, stroke, width=1.4, dash=None) -> str:
+def _circle(cx, cy, r, stroke, width=1.4, dash=None, extra="") -> str:
     attrs = f'cx="{_fmt(cx)}" cy="{_fmt(cy)}" r="{_fmt(r)}" fill="none"'
     attrs += f' stroke="{stroke}" stroke-width="{width}"'
     if dash:
         attrs += f' stroke-dasharray="{dash}"'
+    if extra:
+        attrs += f" {extra}"
     return f"<circle {attrs}/>"
 
 
@@ -515,7 +520,7 @@ def _text(x, y, s, size=13, italic=True, anchor="middle", fill=_LINE_SOLID, weig
     )
 
 
-def _path(pts: list[Point2], stroke, width=1.8, dash=None) -> str:
+def _path(pts: list[Point2], stroke, width=1.8, dash=None, opacity=None, extra="") -> str:
     if len(pts) < 2:
         return ""
     d = "M" + " L".join(f"{_fmt(x)} {_fmt(y)}" for x, y in pts)
@@ -523,6 +528,10 @@ def _path(pts: list[Point2], stroke, width=1.8, dash=None) -> str:
     attrs += ' stroke-linejoin="round" stroke-linecap="round"'
     if dash:
         attrs += f' stroke-dasharray="{dash}"'
+    if opacity is not None:
+        attrs += f' opacity="{opacity}"'
+    if extra:
+        attrs += f" {extra}"
     return f"<path {attrs}/>"
 
 
@@ -1074,6 +1083,190 @@ def _triangle2d_svg(fig: dict) -> str:
 
 def _sub2(a: Point2, b: Point2) -> Point2:
     return (a[0] - b[0], a[1] - b[1])
+
+
+# ---------------------------------------------------------------------------
+# 三角函数单位圆渲染（点 (cosθ, sinθ) + 正弦/余弦投影 + 零点/单调区间高亮）
+# ---------------------------------------------------------------------------
+
+_TRIG_SIN_COLOR = "#c01c28"
+_TRIG_COS_COLOR = "#1a5fb4"
+_TRIG_ZERO_COLOR = "#e5a50a"
+_TRIG_INC_COLOR = "#1c7a43"
+_TRIG_DEC_COLOR = "#b5651d"
+
+
+def _arc_points(
+    cx: float, cy: float, radius: float, start_deg: float, end_deg: float, steps: int = 48
+) -> list[Point2]:
+    """圆弧采样点（屏幕坐标 y 向下；角度按数学正方向逆时针）。"""
+    return [
+        (
+            cx + radius * math.cos(math.radians(start_deg + (end_deg - start_deg) * i / steps)),
+            cy - radius * math.sin(math.radians(start_deg + (end_deg - start_deg) * i / steps)),
+        )
+        for i in range(steps + 1)
+    ]
+
+
+def _shortest_arc_deg(angle: float) -> float:
+    """角度归一化到 (-180, 180]，用于画最短角弧（390°→30°，330°→-30°）。"""
+    value = math.fmod(float(angle), 360.0)
+    if value > 180.0:
+        value -= 360.0
+    elif value <= -180.0:
+        value += 360.0
+    return value
+
+
+def _trig_unit_circle_svg(fig: dict) -> str:
+    """单位圆动态图：P=(cosθ, sinθ)、sin/cos 投影、sin 零点与单调区间。
+
+    数学约定：屏幕 y 向下，因此 P 的屏幕坐标 = (cx + r·cosθ, cy − r·sinθ)；
+    余弦投影为 O→(cosθ,0) 的水平边，正弦投影为 (cosθ,0)→P 的竖直边。
+    """
+    p = fig["params"]
+    size = fig["size"]
+    w, h = size
+    cx, cy = w / 2.0, h / 2.0
+    r = min(w, h) * 0.35
+    angle = float(p["angle_deg"])
+    rad = math.radians(angle)
+    cos_v, sin_v = math.cos(rad), math.sin(rad)
+    px, py = cx + r * cos_v, cy - r * sin_v
+
+    body: list[str] = [f'<rect x="0" y="0" width="{w}" height="{h}" fill="#ffffff"/>']
+
+    # 单调区间高亮：sin 在右半圆递增（-90°→90°）、左半圆递减（90°→270°）
+    if p["highlight_intervals"]:
+        band = r + 8.0
+        body.append(
+            _path(
+                _arc_points(cx, cy, band, -90.0, 90.0, 36),
+                _TRIG_INC_COLOR,
+                6.0,
+                opacity=0.45,
+                extra='data-role="interval" data-interval="increasing"',
+            )
+        )
+        body.append(
+            _path(
+                _arc_points(cx, cy, band, 90.0, 270.0, 36),
+                _TRIG_DEC_COLOR,
+                6.0,
+                opacity=0.45,
+                extra='data-role="interval" data-interval="decreasing"',
+            )
+        )
+        # 图例放在画布上沿两角，避免与 P/零点/坐标轴标签相撞
+        body.append(
+            _text(
+                w - 20,
+                30,
+                "sin 递增",
+                size=12,
+                italic=False,
+                anchor="end",
+                fill=_TRIG_INC_COLOR,
+            )
+        )
+        body.append(
+            _text(
+                20,
+                30,
+                "sin 递减",
+                size=12,
+                italic=False,
+                anchor="start",
+                fill=_TRIG_DEC_COLOR,
+            )
+        )
+
+    # 坐标轴（双箭头）
+    left, right = 20.0, w - 20.0
+    top, bottom = 18.0, h - 18.0
+    body.append(_line(left, cy, right, cy, _LINE_SOLID, 1.3))
+    body.append(_line(cx, top, cx, bottom, _LINE_SOLID, 1.3))
+    body.append(_polygon([(right + 6, cy), (right, cy - 3.6), (right, cy + 3.6)], _LINE_SOLID))
+    body.append(_polygon([(left - 6, cy), (left, cy - 3.6), (left, cy + 3.6)], _LINE_SOLID))
+    body.append(_polygon([(cx, top - 6), (cx - 3.6, top), (cx + 3.6, top)], _LINE_SOLID))
+    body.append(_polygon([(cx, bottom + 6), (cx - 3.6, bottom), (cx + 3.6, bottom)], _LINE_SOLID))
+    body.append(_text(right - 2, cy - 10, "x", anchor="end"))
+    body.append(_text(cx + 10, top + 2, "y", anchor="start"))
+
+    # 角弧（从 x 正半轴到 OP，按最短弧绘制）
+    arc_angle = _shortest_arc_deg(angle)
+    arc_r = r * 0.30
+    if abs(arc_angle) > 0.01:
+        steps = max(8, int(abs(arc_angle) / 3.0) + 1)
+        body.append(_path(_arc_points(cx, cy, arc_r, 0.0, arc_angle, steps), _LINE_AUX, 1.4))
+        mid = arc_angle / 2.0
+        label_r = arc_r * 1.55
+        lx = cx + label_r * math.cos(math.radians(mid))
+        ly = cy - label_r * math.sin(math.radians(mid)) + 4
+        if abs(math.cos(math.radians(mid))) < 0.2:
+            lx += 30.0  # 角弧中点落在 y 轴上时把标签右移，避免文字压轴线
+    else:
+        lx, ly = cx + arc_r * 1.6, cy - 10
+    body.append(_text(lx, ly, f"θ = {_fmt(angle)}°", size=12))
+
+    body.append(_circle(cx, cy, r, _LINE_SOLID, 1.6, extra='data-role="unit-circle"'))
+    body.append(_line(cx, cy, px, py, "#555555", 1.7, extra='data-role="radius"'))
+
+    # 余弦投影：O → (cosθ, 0)；正弦投影：(cosθ, 0) → P
+    if p["show_cos"] and abs(cos_v) > 1e-9:
+        body.append(_line(cx, cy, px, cy, _TRIG_COS_COLOR, 3.0, extra='data-role="cos-projection"'))
+        body.append(
+            _text((cx + px) / 2.0, cy + 17, "cos θ", size=12, italic=False, fill=_TRIG_COS_COLOR)
+        )
+    if p["show_sin"] and abs(sin_v) > 1e-9:
+        body.append(_line(px, cy, px, py, _TRIG_SIN_COLOR, 3.0, extra='data-role="sin-projection"'))
+        body.append(
+            _text(
+                px + 8,
+                (cy + py) / 2.0 + 4,
+                "sin θ",
+                size=12,
+                italic=False,
+                anchor="start",
+                fill=_TRIG_SIN_COLOR,
+            )
+        )
+
+    # 零点 (1,0)/(-1,0) 高亮（sin θ 的零点）
+    if p["highlight_zero"]:
+        for sign, label in ((1.0, "1"), (-1.0, "−1")):
+            zx = cx + sign * r
+            body.append(
+                f'<circle cx="{_fmt(zx)}" cy="{_fmt(cy)}" r="5" fill="{_TRIG_ZERO_COLOR}" '
+                f'stroke="#ffffff" stroke-width="1.4" data-role="zero" '
+                f'data-angle="{0 if sign > 0 else 180}"/>'
+            )
+            body.append(
+                _text(
+                    zx + sign * 10,
+                    cy + 16,
+                    label,
+                    size=12,
+                    italic=False,
+                    anchor="start" if sign > 0 else "end",
+                    fill=_TRIG_ZERO_COLOR,
+                )
+            )
+
+    # 点 P 与标签
+    body.append(
+        f'<circle cx="{_fmt(px)}" cy="{_fmt(py)}" r="4.2" fill="{_TRIG_SIN_COLOR}" '
+        f'stroke="#ffffff" stroke-width="1.2" data-role="point" '
+        f'data-angle="{_fmt(angle)}" data-cos="{_fmt(cos_v)}" data-sin="{_fmt(sin_v)}"/>'
+    )
+    if abs(cos_v) < 0.05:
+        # 点落在 y 轴上时标签放右侧，避免与 y 轴标题相撞
+        body.append(_text(px + 12, py + 4, "P", anchor="start"))
+    else:
+        body.append(_text(px + 11, py - 9, "P", anchor="start"))
+    body.append(_text(cx - 10, cy + 17, "O"))
+    return _svg_doc(size, "\n".join(body))
 
 
 # ---------------------------------------------------------------------------
@@ -1637,6 +1830,18 @@ def _validate_triangle2d(p: dict) -> dict:
     }
 
 
+def _validate_trig_unit_circle(p: dict) -> dict:
+    """单位圆参数：angle_deg 必填有限数值（±1e6 内），四个显示开关补默认。"""
+    angle = _num(p.get("angle_deg"), "trig_unit_circle.angle_deg", lo=-1e6, hi=1e6)
+    return {
+        "angle_deg": angle,
+        "show_sin": bool(p.get("show_sin", True)),
+        "show_cos": bool(p.get("show_cos", True)),
+        "highlight_zero": bool(p.get("highlight_zero", False)),
+        "highlight_intervals": bool(p.get("highlight_intervals", False)),
+    }
+
+
 def _on_conic(p: dict, x: float, y: float, tol: float) -> bool:
     """判断 (x, y) 是否在圆锥曲线上（相对容差）——标注点必须在曲线上，图才配称原题图"""
     dx, dy = x - p["cx"], y - p["cy"]
@@ -1881,6 +2086,8 @@ def validate_figure_params(fig: dict) -> dict:
         params = _validate_function(params)
     elif kind == "triangle2d":
         params = _validate_triangle2d(params)
+    elif kind == "trig_unit_circle":
+        params = _validate_trig_unit_circle(params)
     elif kind == "conic":
         params = _validate_conic(params)
     else:
@@ -2045,6 +2252,8 @@ def render_figure(fig: dict) -> str:
         return _function_svg(f)
     if f["type"] == "triangle2d":
         return _triangle2d_svg(f)
+    if f["type"] == "trig_unit_circle":
+        return _trig_unit_circle_svg(f)
     if f["type"] == "conic":
         return _conic_svg(f)
     view = View3D(**f["view"])
@@ -2075,8 +2284,9 @@ def to_data_uri(svg: str) -> str:
 def derive_figure_frames(fig: dict) -> list[dict]:
     """把完整 figure_params 派生为渐进揭示帧序列。
 
-    返回 [{"figure": figure_params, "label": "帧说明"}, ...]（1~2 帧，累计式）。
-    无渐进要素（如无关键点的函数图）时退化为单帧，前端静态展示。
+    返回 [{"figure": figure_params, "label": "帧说明"}, ...]（1~5 帧）。
+    其余类型为累计式 1~2 帧；trig_unit_circle 为 5 个关键角度的演示帧
+    （0°/30°/90°/180°/270°），前端可逐帧播放看投影随角度变化。
     """
     f = validate_figure_params(fig)
     kind = f["type"]
@@ -2104,6 +2314,15 @@ def derive_figure_frames(fig: dict) -> list[dict]:
                 {"figure": f, "label": "外接圆与直角标记"},
             ]
         return [{"figure": f, "label": "三角形"}]
+
+    if kind == "trig_unit_circle":
+        # 动态演示帧：点 P 依次走到五个关键角度，sin/cos 投影随之变化。
+        frames: list[dict] = []
+        for angle in (0, 30, 90, 180, 270):
+            frame = deepcopy(f)
+            frame["params"]["angle_deg"] = float(angle)
+            frames.append({"figure": frame, "label": f"θ = {angle}°"})
+        return frames
 
     if kind == "conic":
         p = f["params"]
@@ -2223,7 +2442,7 @@ def render_figure_frames(
         {
           "step_no": int,          # 对应讲解步骤（可选）
           "caption": str,          # 图形说明（可选）
-          "frames": [{"data_uri": str, "label": str}, ...],  # 1~2 帧，data:image/svg+xml
+          "frames": [{"data_uri": str, "label": str}, ...],  # 1~5 帧，data:image/svg+xml
           "figure_params": dict,   # 完整参数（调试/审计用，前端不渲染）
         }
 
@@ -2362,6 +2581,80 @@ def check_svg_invariants(fig: dict, svg: str) -> list[dict]:
                             "msg": f"焦点 {t} 未出现在渲染结果中",
                         }
                     )
+    # 单位圆：圆存在、P 必须在圆上、投影/高亮按参数真实出现（图形真实性底线）
+    if kind == "trig_unit_circle":
+        roles: dict[str, list[ET.Element]] = {}
+        for el in root.iter():
+            role = el.get("data-role")
+            if role:
+                roles.setdefault(role, []).append(el)
+
+        def _attrs(el: ET.Element, *names: str) -> tuple[float, ...] | None:
+            try:
+                return tuple(float(el.get(name)) for name in names)
+            except (TypeError, ValueError):
+                return None
+
+        unit = (roles.get("unit-circle") or [None])[0]
+        point = (roles.get("point") or [None])[0]
+        unit_vals = _attrs(unit, "cx", "cy", "r") if unit is not None else None
+        if unit_vals is None or unit_vals[2] <= 0:
+            problems.append(
+                {"code": "unit_circle_missing", "severity": "fatal", "msg": "单位圆缺失或半径非法"}
+            )
+        elif point is None:
+            problems.append(
+                {
+                    "code": "unit_circle_point_missing",
+                    "severity": "fatal",
+                    "msg": "点 P 未出现在图形中",
+                }
+            )
+        else:
+            point_vals = _attrs(point, "cx", "cy")
+            off_circle = True
+            if point_vals is not None:
+                off_circle = (
+                    abs(
+                        math.hypot(point_vals[0] - unit_vals[0], point_vals[1] - unit_vals[1])
+                        - unit_vals[2]
+                    )
+                    > 0.5
+                )
+            if off_circle:
+                problems.append(
+                    {
+                        "code": "unit_circle_point_off",
+                        "severity": "fatal",
+                        "msg": "点 P 不在单位圆上（cos²θ+sin²θ≠1 的视觉错误）",
+                    }
+                )
+        params = f["params"]
+        angle_rad = math.radians(params["angle_deg"])
+        for enabled, role, magnitude in (
+            (params["show_sin"], "sin-projection", abs(math.sin(angle_rad))),
+            (params["show_cos"], "cos-projection", abs(math.cos(angle_rad))),
+        ):
+            if enabled and magnitude > 1e-9 and not roles.get(role):
+                problems.append(
+                    {
+                        "code": f"{role}_missing",
+                        "severity": "fatal",
+                        "msg": f"参数要求显示 {role}，但渲染结果中缺失",
+                    }
+                )
+        if params["highlight_zero"] and len(roles.get("zero") or []) != 2:
+            problems.append(
+                {"code": "unit_circle_zero_missing", "severity": "fatal", "msg": "零点高亮缺失"}
+            )
+        if params["highlight_intervals"] and len(roles.get("interval") or []) != 2:
+            problems.append(
+                {
+                    "code": "unit_circle_interval_missing",
+                    "severity": "fatal",
+                    "msg": "单调区间高亮缺失",
+                }
+            )
     return problems
 
 
@@ -2411,6 +2704,10 @@ FIGURE_SCHEMA_DOC = """## figure_params JSON 结构（只输出 JSON，不要 Ma
      （p 为焦准距，开口 up/down/left/right；只给一个坐标，另一个按方程自动算；自动画准线 l）
    焦点三角形/焦半径题：points 给动点（椭圆用 t），F₁F₂ 与焦半径虚线自动呈现；
    注意 a 恒为半长轴/实半轴（焦点在 y 轴的椭圆也给长轴 a、短轴 b）。
+- trig_unit_circle 三角函数单位圆: {"angle_deg":30,"show_sin":true,"show_cos":true,
+   "highlight_zero":false,"highlight_intervals":false}
+   点 P=(cosθ,sinθ)；show_sin/show_cos 控制两条投影边；highlight_zero 高亮 sin 的零点
+   (1,0) 与 (-1,0)；highlight_intervals 高亮 sin 的递增（右半圆）/递减（左半圆）区间。
 
 顶点命名必须与题干一致（如 P-ABCD 的顶点为 P,A,B,C,D；三棱柱 ABC-A₁B₁C₁ 写 "A1","B1","C1" 会自动显示为 A₁B₁C₁）。
 题目没有给出具体数值时：按题干比例设定尺寸（如四棱锥底面正方形 AB=4 -> base_w=4, base_d=4），高度取使图形美观的值（如底面边长的 0.7 倍）。
