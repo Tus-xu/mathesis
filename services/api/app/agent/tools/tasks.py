@@ -144,9 +144,7 @@ class ClassroomCreate:
             object_ref={"task_id": task_id},
         )
 
-    async def _clarify_courses(
-        self, user_uuid: uuid.UUID, db: AsyncSession | None
-    ) -> ToolResult:
+    async def _clarify_courses(self, user_uuid: uuid.UUID, db: AsyncSession | None) -> ToolResult:
         try:
             courses = await _list_visible_courses(db, user_uuid)
         except Exception as exc:  # noqa: BLE001 - 取课失败要如实说明，不伪造课程
@@ -246,9 +244,7 @@ async def _list_visible_courses(db: AsyncSession | None, user_uuid: uuid.UUID) -
         return list(rows)
 
 
-async def _get_visible_course(
-    db: AsyncSession, course_id: uuid.UUID, user_uuid: uuid.UUID
-):
+async def _get_visible_course(db: AsyncSession, course_id: uuid.UUID, user_uuid: uuid.UUID):
     """取该生可见课程；不可见/已删返回 ``None``（用户隔离，不泄漏他人课程）。"""
     from sqlalchemy import select
 

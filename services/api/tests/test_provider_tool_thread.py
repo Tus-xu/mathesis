@@ -99,9 +99,7 @@ def test_build_openai_messages_preserves_already_openai_tool_calls():
         "type": "function",
         "function": {"name": "z", "arguments": '{"b": 2}'},
     }
-    out = build_openai_messages(
-        [{"role": "assistant", "content": None, "tool_calls": [already]}]
-    )
+    out = build_openai_messages([{"role": "assistant", "content": None, "tool_calls": [already]}])
     tc = out[0]["tool_calls"][0]
     assert tc["id"] == "call_9"
     assert tc["function"]["arguments"] == '{"b": 2}'
@@ -249,9 +247,7 @@ async def test_router_chat_threads_messages_and_functions():
     router = ModelRouter(spark=spark, deepseek=deepseek)
     msgs = _tool_thread_messages()
     functions = [{"name": "x", "parameters": {}}]
-    result = await router.chat(
-        msgs, functions=functions, request_id="t", scene="student_agent"
-    )
+    result = await router.chat(msgs, functions=functions, request_id="t", scene="student_agent")
 
     # 消息原样透传（assistant 的 tool_calls 与 role=tool 都在）
     assert captured["messages"] is msgs

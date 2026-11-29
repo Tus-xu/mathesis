@@ -32,9 +32,7 @@ class LearnerGetProfile:
     description = "读取当前学生的学情快照（掌握度、薄弱点、错题统计、打卡等）。"
     input_schema = LearnerGetProfileArgs
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult:
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult:
         days = getattr(args, "days", None)
         kwargs: dict = {}
         if days is not None:

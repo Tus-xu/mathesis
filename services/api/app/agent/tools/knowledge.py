@@ -41,9 +41,7 @@ class KnowledgeRetrieve:
     description = "从学生知识库检索可引用的知识切片，返回带出处的 citation。"
     input_schema = KnowledgeRetrieveArgs
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult:
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult:
         query = str(getattr(args, "query", "") or "").strip()
         if not query:
             return ToolResult(status="failed", error="empty_query")

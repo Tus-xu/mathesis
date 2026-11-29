@@ -386,9 +386,7 @@ async def _api_client():
 async def _student_auth(_api_client):
     phone = f"138{uuid.uuid4().int % 100000000:08d}"
     await _api_client.post("/api/auth/sms-code", json={"phone": phone})
-    login = await _api_client.post(
-        "/api/auth/login", json={"phone": phone, "code": "123456"}
-    )
+    login = await _api_client.post("/api/auth/login", json={"phone": phone, "code": "123456"})
     data = login.json()["data"]
     return _api_client, data["token"], data["user"]["id"]
 
@@ -439,8 +437,14 @@ async def test_student_agent_conversation_routes_to_student_agent(_student_auth)
     client, token, _uid = _student_auth
     skill = _CapturingSkill()
     ps = _patch_gateway(skill, _BoomRouter())
-    with ps[0], ps[1], ps[2], ps[3], ps[4], ps[5], patch.object(
-        ar, "_resolve_agent_engine", return_value="student_agent"
+    with (
+        ps[0],
+        ps[1],
+        ps[2],
+        ps[3],
+        ps[4],
+        ps[5],
+        patch.object(ar, "_resolve_agent_engine", return_value="student_agent"),
     ):
         resp = await client.post(
             "/api/agent/chat",
@@ -499,9 +503,7 @@ async def test_tool_events_pass_through_and_land_in_envelope():
         conv_id, um_id = str(conv.id), um.id
 
     chunks: list[str] = []
-    with patch.object(
-        ar, "get_skill_registry", return_value=_CapturingRegistry(_ToolEventSkill())
-    ):
+    with patch.object(ar, "get_skill_registry", return_value=_CapturingRegistry(_ToolEventSkill())):
         async with async_session_factory() as s2:
             agen = ar._reply_events(
                 log=ar.logger,

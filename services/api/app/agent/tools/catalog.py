@@ -50,9 +50,7 @@ DEFAULT_TOOLS: tuple[StudentTool, ...] = (
 )
 
 
-def build_default_registry(
-    *, tools: Iterable[StudentTool] | None = None
-) -> StudentToolRegistry:
+def build_default_registry(*, tools: Iterable[StudentTool] | None = None) -> StudentToolRegistry:
     """构造学生工具注册表。
 
     Args:

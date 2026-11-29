@@ -30,13 +30,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.contracts import ActorContext
 from app.butler.contracts import (
+    ActorContext as ButlerActorContext,
+)
+from app.butler.contracts import (
     ActorRole,
     ButlerRequest,
     PlannedAction,
     ToolRisk,
-)
-from app.butler.contracts import (
-    ActorContext as ButlerActorContext,
 )
 from app.butler.policy import (
     ERROR_CONFIRMATION_REQUIRED,
@@ -93,9 +93,7 @@ class StudentTool(Protocol):
     input_schema: type[BaseModel]
     description: str
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult: ...
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult: ...
 
 
 class _AnyOutput(BaseModel):
@@ -270,9 +268,7 @@ def _args_payload(args: BaseModel | Mapping[str, Any] | None) -> dict[str, Any]:
     return dict(args)
 
 
-def _planned_action(
-    tool: StudentTool, args: BaseModel | Mapping[str, Any] | None
-) -> PlannedAction:
+def _planned_action(tool: StudentTool, args: BaseModel | Mapping[str, Any] | None) -> PlannedAction:
     return PlannedAction(
         tool_name=tool.name,
         arguments=_args_payload(args),

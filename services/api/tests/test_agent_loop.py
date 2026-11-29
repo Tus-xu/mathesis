@@ -397,6 +397,7 @@ async def test_internal_tool_cannot_be_called_by_model():
     assert results[0]["status"] == "failed"
     assert "internal" in str(results[0]["error"]).lower()
 
+
 def test_result_event_is_json_safe_with_focusref():
     """工具结果含 FocusRef 等非 JSON 对象时，事件仍可序列化（真实事故回归）。"""
     import json as _json

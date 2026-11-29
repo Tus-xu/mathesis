@@ -51,9 +51,7 @@ def _target_key(target_ref: Any) -> str:
         return ""
     if isinstance(target_ref, dict):
         try:
-            return json.dumps(
-                target_ref, sort_keys=True, separators=(",", ":"), default=str
-            )
+            return json.dumps(target_ref, sort_keys=True, separators=(",", ":"), default=str)
         except (TypeError, ValueError):
             return str(target_ref)
     kind = getattr(target_ref, "kind", None)

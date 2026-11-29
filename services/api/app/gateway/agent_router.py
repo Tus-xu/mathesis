@@ -1006,8 +1006,7 @@ async def _build_chat_stream(
         # 直接把消息交给 socratic_solver 状态机（tutor_action 经 params 透传）
         active_tutor = (
             None
-            if body.context.tutor_session_id
-            or _engine_of_conversation(conv) == "student_agent"
+            if body.context.tutor_session_id or _engine_of_conversation(conv) == "student_agent"
             else await _find_active_tutor_session(db, conversation_id, user_id)
         )
         # om5 修复轮 D6：活跃会话里学生发「举一反三/来一道变式」时不再粘连判答

@@ -93,9 +93,7 @@ class LearningRecordEvidenceArgs(BaseModel):
     )
 
 
-def build_evidence_idempotency_key(
-    ctx: ActorContext, args: LearningRecordEvidenceArgs
-) -> str:
+def build_evidence_idempotency_key(ctx: ActorContext, args: LearningRecordEvidenceArgs) -> str:
     """计算证据事件的幂等键（稳定、内容敏感）。
 
     key = sha256(conversation_id | event_type | source_type | source_id | evidence_key |
@@ -125,7 +123,10 @@ class LearningRecordEvidence:
     input_schema = LearningRecordEvidenceArgs
 
     async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession  # noqa: ARG002 - internal 用独立会话
+        self,
+        ctx: ActorContext,
+        args: BaseModel,
+        db: AsyncSession,  # noqa: ARG002 - internal 用独立会话
     ) -> ToolResult:
         # 1) 参数校验（开库前完成，非法输入不出库即失败）
         if not isinstance(args, LearningRecordEvidenceArgs):

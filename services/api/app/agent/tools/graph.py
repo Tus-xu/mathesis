@@ -46,9 +46,7 @@ class KnowledgePrerequisites:
             stmt = stmt.where(KnowledgePoint.code == code)
         elif topic:
             like = f"%{topic}%"
-            stmt = stmt.where(
-                or_(KnowledgePoint.name.ilike(like), KnowledgePoint.code.ilike(like))
-            )
+            stmt = stmt.where(or_(KnowledgePoint.name.ilike(like), KnowledgePoint.code.ilike(like)))
         else:
             return ToolResult(status="failed", error="missing_kp_code_or_topic")
         row = (await db.execute(stmt.limit(1))).first()
@@ -62,7 +60,16 @@ class KnowledgePrerequisites:
         try:
             layers = await kp_graph.prereq_layers(db, kp_code, max_depth=depth)
         except Exception as exc:  # noqa: BLE001 - 图谱缺失不应让整轮失败
-            return ToolResult(status="completed", data={"found": True, "kp_code": kp_code, "kp_name": kp_name, "prerequisites": [], "degraded": str(exc)[:120]})
+            return ToolResult(
+                status="completed",
+                data={
+                    "found": True,
+                    "kp_code": kp_code,
+                    "kp_name": kp_name,
+                    "prerequisites": [],
+                    "degraded": str(exc)[:120],
+                },
+            )
 
         codes = [kp_code] + [str(layer.get("kp_code")) for layer in layers if layer.get("kp_code")]
         names = await kp_graph.kp_name_map(db, codes)

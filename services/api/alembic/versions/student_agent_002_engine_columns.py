@@ -33,9 +33,7 @@ def _column_names() -> set[str]:
 def upgrade() -> None:
     cols = _column_names()
     if "agent_engine" not in cols:
-        op.add_column(
-            "conversations", sa.Column("agent_engine", sa.String(32), nullable=True)
-        )
+        op.add_column("conversations", sa.Column("agent_engine", sa.String(32), nullable=True))
     if "focus" not in cols:
         op.add_column("conversations", sa.Column("focus", JSONB(), nullable=True))
 

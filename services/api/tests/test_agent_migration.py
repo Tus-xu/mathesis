@@ -219,9 +219,7 @@ def test_new_conversation_defaults_to_legacy_engine_null():
         conv_id,
         user_id,
     )
-    row = _fetch(
-        "SELECT agent_engine, focus FROM conversations WHERE id = $1", conv_id
-    )[0]
+    row = _fetch("SELECT agent_engine, focus FROM conversations WHERE id = $1", conv_id)[0]
     assert row["agent_engine"] is None
     assert row["focus"] is None
 

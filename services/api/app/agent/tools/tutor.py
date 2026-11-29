@@ -123,11 +123,7 @@ async def _delegate(
             cards=cards,
         )
 
-    focus = (
-        FocusRef(kind="tutor_session", id=resolved_session_id)
-        if resolved_session_id
-        else None
-    )
+    focus = FocusRef(kind="tutor_session", id=resolved_session_id) if resolved_session_id else None
     return ToolResult(
         status="completed",
         cards=cards,
@@ -161,9 +157,7 @@ class TutorStart:
     description = "开始引导式解题：把一道新题交给 socratic 教学状态机，返回教学卡片与图形。"
     input_schema = TutorStartArgs
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult:
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult:
         question = str(getattr(args, "question", "") or "").strip()
         if not question:
             return ToolResult(status="failed", error="empty_question")
@@ -188,17 +182,13 @@ class TutorStart:
 class TutorContinueArgs(BaseModel):
     """``tutor.continue`` 输入：继续既有引导（学生作答 / 要提示 / 要答案 / 交互回传等）。"""
 
-    tutor_session_id: str = Field(
-        min_length=1, max_length=64, description="继续的 TutorSession id"
-    )
+    tutor_session_id: str = Field(min_length=1, max_length=64, description="继续的 TutorSession id")
     tutor_action: str = Field(
         default="attempt",
         description="教学动作：attempt/hint/answer/interact/transfer/...（透传 socratic）",
     )
     tutor_step_no: int | None = Field(default=None, description="目标步骤号（可选）")
-    question: str | None = Field(
-        default=None, max_length=4000, description="本轮学生消息（可选）"
-    )
+    question: str | None = Field(default=None, max_length=4000, description="本轮学生消息（可选）")
     tutor_interaction: dict[str, Any] | None = Field(
         default=None, description="交互卡回传（interaction_id/form/payload，可选）"
     )
@@ -220,9 +210,7 @@ class TutorContinue:
     description = "继续既有引导式解题会话：把学生作答/提示/答案等动作交给 socratic 状态机处理。"
     input_schema = TutorContinueArgs
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult:
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult:
         tutor_session_id = str(getattr(args, "tutor_session_id", "") or "").strip()
         if not tutor_session_id:
             return ToolResult(status="failed", error="missing_tutor_session_id")
@@ -250,9 +238,7 @@ class TutorContinue:
         if client_msg_id:
             params["client_msg_id"] = str(client_msg_id)
 
-        return await _delegate(
-            params, ctx, db, tutor_session_id=tutor_session_id
-        )
+        return await _delegate(params, ctx, db, tutor_session_id=tutor_session_id)
 
 
 __all__ = [

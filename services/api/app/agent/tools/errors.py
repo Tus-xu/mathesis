@@ -123,9 +123,7 @@ class ErrorSave:
 
         # 3) 已确认：独立 session 内 claim → 写入 → complete → commit（同事务）
         problem_id = getattr(args, "problem_id", None)
-        target_ref = (
-            FocusRef(kind="problem", id=str(problem_id)) if problem_id else None
-        )
+        target_ref = FocusRef(kind="problem", id=str(problem_id)) if problem_id else None
         conversation_uuid = _parse_uuid(ctx.conversation_id)
 
         async with async_session_factory() as session:

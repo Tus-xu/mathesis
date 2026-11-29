@@ -15,7 +15,6 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from sqlalchemy import select
 
 from app.agent.contracts import ActorContext
 from app.agent.tools.problem import ProblemInspect, ProblemInspectArgs

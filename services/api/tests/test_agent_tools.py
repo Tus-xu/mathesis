@@ -495,8 +495,8 @@ async def _count_learning_events(user_id: uuid.UUID, idempotency_key: str | None
     from app.models.learning_event import LearningEvent
 
     async with async_session_factory() as s:
-        stmt = select(func.count()).select_from(LearningEvent).where(
-            LearningEvent.user_id == user_id
+        stmt = (
+            select(func.count()).select_from(LearningEvent).where(LearningEvent.user_id == user_id)
         )
         if idempotency_key is not None:
             stmt = stmt.where(LearningEvent.idempotency_key == idempotency_key)
@@ -617,6 +617,7 @@ async def test_learning_record_evidence_rejects_invalid_user_id():
     )
     assert result.status == "failed"
     assert result.error
+
 
 # ===================================================================== #
 #  Task 8：tutor 委托工具 tutor.start / tutor.continue
@@ -802,7 +803,9 @@ async def _count_tasks_for_user(user_id) -> int:
     from app.models.task import Task
 
     async with async_session_factory() as s:
-        return int(await s.scalar(select(func.count()).select_from(Task).where(Task.user_id == user_id)))
+        return int(
+            await s.scalar(select(func.count()).select_from(Task).where(Task.user_id == user_id))
+        )
 
 
 def _patch_spawn(monkeypatch):
@@ -996,6 +999,7 @@ def test_lesson_deck_generate_returns_unavailable_without_pptx():
 # ===================================================================== #
 
 import uuid as _uuid  # noqa: E402
+
 from sqlalchemy import delete as _delete  # noqa: E402
 
 from app.agent.tools.graph import KnowledgePrerequisites, KnowledgePrerequisitesArgs  # noqa: E402
@@ -1012,7 +1016,9 @@ async def test_knowledge_prerequisites_returns_chain():
         await db.execute(_delete(_KP).where(_KP.code.in_([code, pre])))
         db.add(_KP(id=_uuid.uuid4(), code=code, name="一元二次方程", aliases=[]))
         db.add(_KP(id=_uuid.uuid4(), code=pre, name="因式分解", aliases=[]))
-        db.add(_KpPre(kp_code=code, prereq_code=pre, source="seed", confidence=0.9, status="approved"))
+        db.add(
+            _KpPre(kp_code=code, prereq_code=pre, source="seed", confidence=0.9, status="approved")
+        )
         await db.commit()
         ctx = ActorContext(
             user_id="00000000-0000-0000-0000-000000000001",
@@ -1038,7 +1044,9 @@ async def test_knowledge_prerequisites_unknown_topic_is_explicit():
         trace_id="t",
     )
     async with _asf() as db:
-        res = await KnowledgePrerequisites().run(ctx, KnowledgePrerequisitesArgs(topic="不存在的知识点XYZ"), db)
+        res = await KnowledgePrerequisites().run(
+            ctx, KnowledgePrerequisitesArgs(topic="不存在的知识点XYZ"), db
+        )
     assert res.status == "completed"
     assert res.data.get("found") is False
 
@@ -1047,19 +1055,27 @@ async def test_knowledge_prerequisites_unknown_topic_is_explicit():
 #  出题工具 practice.generate_variant（委托 smart_quiz）
 # ===================================================================== #
 
+
 async def test_practice_generate_variant_forwards_quiz_card(monkeypatch):
     from app.agent.tools import practice as practice_mod
 
     class _FakeQuiz:
         async def run(self, params, ctx):
             yield {"type": "status", "data": {"stage": "generating"}}
-            yield {"type": "card", "data": {"card_type": "quiz_set", "items": [{"stem": "x^2-7x+12=0"}]}}
+            yield {
+                "type": "card",
+                "data": {"card_type": "quiz_set", "items": [{"stem": "x^2-7x+12=0"}]},
+            }
             yield {"type": "token", "data": {"text": "不该转发"}}
 
     monkeypatch.setattr(practice_mod, "_get_smart_quiz_executor", lambda: _FakeQuiz())
     ctx = ActorContext(
-        user_id="00000000-0000-0000-0000-000000000001", role="student", workspace="student",
-        conversation_id="c", engine="student_agent", trace_id="t",
+        user_id="00000000-0000-0000-0000-000000000001",
+        role="student",
+        workspace="student",
+        conversation_id="c",
+        engine="student_agent",
+        trace_id="t",
     )
     res = await practice_mod.PracticeGenerateVariant().run(
         ctx, practice_mod.PracticeGenerateVariantArgs(count=1), object()  # type: ignore[arg-type]
@@ -1080,8 +1096,12 @@ async def test_practice_generate_variant_no_card_is_failed(monkeypatch):
 
     monkeypatch.setattr(practice_mod, "_get_smart_quiz_executor", lambda: _EmptyQuiz())
     ctx = ActorContext(
-        user_id="00000000-0000-0000-0000-000000000001", role="student", workspace="student",
-        conversation_id="c", engine="student_agent", trace_id="t",
+        user_id="00000000-0000-0000-0000-000000000001",
+        role="student",
+        workspace="student",
+        conversation_id="c",
+        engine="student_agent",
+        trace_id="t",
     )
     res = await practice_mod.PracticeGenerateVariant().run(
         ctx, practice_mod.PracticeGenerateVariantArgs(), object()  # type: ignore[arg-type]

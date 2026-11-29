@@ -584,8 +584,7 @@ class IntentRouter:
             if s.id != "chat"  # chat 是兜底，不参与 Function Calling
             # R5：engine_only 技能（student_agent）只由网关按 agent_engine 分流，
             # 永不进入 legacy L2 候选。
-            and (s.manifest if isinstance(s.manifest, dict) else {}).get("routing")
-            != "engine_only"
+            and (s.manifest if isinstance(s.manifest, dict) else {}).get("routing") != "engine_only"
         ]
 
     async def _function_calling_route(

@@ -309,6 +309,7 @@ def _json_safe(value: Any) -> Any:
     工具可能返回 FocusRef 等非 JSON 对象；事件要经 SSE `json.dumps` 与 envelope
     JSONB 落库，任何不可序列化对象都不能让整条流崩溃。
     """
+
     def _default(obj: Any) -> Any:
         dump = getattr(obj, "model_dump", None)
         if callable(dump):

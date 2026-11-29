@@ -94,9 +94,7 @@ async def _safe_working_memory(memory: Any, conversation_id: str, upto: str | No
         from app.models.database import async_session_factory
 
         async with async_session_factory() as session:
-            return await memory.get_working_memory(
-                conversation_id, session, upto_message_id=upto
-            )
+            return await memory.get_working_memory(conversation_id, session, upto_message_id=upto)
     except Exception:  # noqa: BLE001 - 记忆失败降级为无记忆
         return None
 

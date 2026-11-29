@@ -73,9 +73,7 @@ class ProblemInspect:
     description = "读取当前题目的题干、题图与版本（只读）。"
     input_schema = ProblemInspectArgs
 
-    async def run(
-        self, ctx: ActorContext, args: BaseModel, db: AsyncSession
-    ) -> ToolResult:
+    async def run(self, ctx: ActorContext, args: BaseModel, db: AsyncSession) -> ToolResult:
         session = await self._resolve_session(ctx, args, db)
         if session is None:
             return ToolResult(status="completed", data=_empty_payload())
