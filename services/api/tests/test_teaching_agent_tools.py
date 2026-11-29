@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from app.skills.socratic_solver.teaching_agent import tools as ta_tools
 from app.skills.socratic_solver.teaching_agent.state import new_state
 from app.skills.socratic_solver.teaching_agent.tools import TOOL_NAMES, execute_tool
@@ -78,9 +76,9 @@ async def _run(name: str, args: dict, *, st=None, plan=None, ctx=None, session=N
 
 
 def test_tool_names_are_fixed_catalog():
-    assert TOOL_NAMES == frozenset(
+    assert frozenset(
         {"check_math", "solve_subproblem", "retrieve_textbook", "get_prerequisites", "make_figure"}
-    )
+    ) == TOOL_NAMES
 
 
 async def test_check_math_valid_equivalent_expression(monkeypatch):
