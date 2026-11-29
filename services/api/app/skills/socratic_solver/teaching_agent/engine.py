@@ -22,6 +22,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -29,14 +31,16 @@ from typing import Any
 import structlog
 
 from .. import interactions
+from ..guided_v4 import long_output as g4long
 from ..ix_judge import strip_private
 from . import contracts, prompts
 from .context import append_turn_summary, build_messages
-from .disclosure import guard_visible_text
-from .judge import apply_assessment, judge_free_text, judge_interaction
+from .disclosure import _focus_milestone, guard_visible_text
+from .judge import apply_assessment, judge_free_text, judge_interaction, milestone_ready
 from .knowledge_card import build_card as build_knowledge_card
 from .state import (
     ENGINE,
+    add_evidence,
     evaluate_finish,
     load_state,
     mark_revealed,
@@ -95,6 +99,239 @@ def _has_evidence_claim(output: contracts.TurnOutput) -> bool:
     return any(_text(item.claim) for item in (output.assessment.evidence or []))
 
 
+_KNOWLEDGE_CUES = (
+    "不懂",
+    "不会",
+    "不知道",
+    "忘了",
+    "忘记",
+    "什么是",
+    "为什么",
+    "怎么",
+    "如何",
+    "知识卡",
+    "解释",
+    "概念",
+    "没学过",
+    "回顾",
+    "复习",
+)
+
+
+_EXPR_CUES = ("写出", "写一写", "写下来", "补全", "填一填", "计算并写出")
+
+
+def _infer_interaction(
+    output: contracts.TurnOutput, st: dict, plan: dict
+) -> contracts.TurnOutput:
+    """决策模型漏选交互时，按回复文本补一个低输入式子卡（不改变教学结论）。
+
+    只在回复明确要求学生“写出/补全/计算并写出”时触发；没有可验证事实就不补，
+    避免凭空造卡。答案事实放在 private spec，公开 spec 会由 _pending_from 剥离。
+    """
+    if output.interaction is not None:
+        return output
+    # 已有待作答卡时绝不替换：学生可能正在写这张卡，插话不应换卡。
+    if isinstance(st.get("pending_interaction"), dict):
+        return output
+    wants_expr = any(cue in output.reply_md for cue in _EXPR_CUES)
+    wants_judge = any(
+        cue in output.reply_md for cue in ("验证", "是否正确", "是否成立", "判断")
+    )
+    if not wants_expr and not wants_judge:
+        return output
+    milestone = _focus_milestone(st) or {}
+    facts = [
+        _text(fact)
+        for fact in (milestone.get("required_facts") or [])
+        if _text(fact)
+    ]
+    if not facts:
+        steps = plan.get("steps") if isinstance(plan.get("steps"), list) else []
+        if steps and isinstance(steps[0], dict):
+            first = _text(steps[0].get("assertion"))
+            if first:
+                facts = [first]
+    if not facts:
+        return output
+    if wants_judge and not wants_expr:
+        output.interaction = contracts.InteractionProposal(
+            form="binary",
+            prompt="判断这一步是否成立",
+            spec={
+                "question": output.reply_md[:120],
+                "options": [
+                    {"id": "yes", "label": "成立"},
+                    {"id": "no", "label": "不成立"},
+                ],
+                "correct_ids": ["yes"],
+                "expected": facts[0][:300],
+            },
+            allow_text_fallback=True,
+        )
+        return output
+    output.interaction = contracts.InteractionProposal(
+        form="expr_input",
+        prompt="用下面的式子键写出你的结果",
+        spec={
+            "prompt": "写出这一步的式子（可用符号键，也可直接打字）",
+            "expected": facts[0][:300],
+            "keypad": ["x", "sin", "cos", "tan", "π", "2", "+", "-", "(", ")", "/", "≠"],
+        },
+        allow_text_fallback=True,
+    )
+    return output
+
+
+_FIGURE_CUES = ("周期", "单调", "图像", "单位圆", "递增", "递减", "最值", "对称")
+
+
+def _infer_figure(output: contracts.TurnOutput, st: dict, plan: dict) -> dict | None:
+    """三角题在周期/单调语境下补一张单位圆动态图；同一会话最多一张。"""
+    problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+    text = _text(problem.get("text"))
+    if "sin" not in text.lower() and "cos" not in text.lower():
+        return None
+    if st.get("figure_emitted"):
+        return None
+    blob = f"{output.reply_md} {_text(st.get('focus'))}"
+    if not any(cue in blob for cue in _FIGURE_CUES):
+        return None
+    st["figure_emitted"] = True
+    return {
+        "type": "trig_unit_circle",
+        "params": {
+            "angle_deg": 30.0,
+            "show_sin": True,
+            "show_cos": True,
+            "highlight_zero": True,
+            "highlight_intervals": True,
+        },
+        "caption": "单位圆：观察 sin θ 的符号、零点与单调变化",
+    }
+
+
+def _looks_like_math_answer(text: str) -> bool:
+    if any(
+        cue in text
+        for cue in ("≠", "=", "∈", "≤", "≥", "定义域是", "区间是", "最小正周期", "kπ", "\\")
+    ):
+        return True
+    return bool(re.search(r"\d\s*[+\-*/^]\s*\d", text))
+
+
+async def _verify_student_evidence(
+    executor: Any,
+    ctx: Any,
+    st: dict,
+    plan: dict,
+    student_message: str,
+) -> dict | None:
+    """用里程碑 required_facts 反向核验学生原话；命中即写 fact 证据。
+
+    只查最多 3 个未完成里程碑，优先当前焦点；这是“学生写了正确结论但决策模型
+    只给了策略摘要”时的服务端兜底，防止正确回答无法完成。
+    """
+    text = _text(student_message)
+    if len(text) < 6:
+        return None
+    if not any(token in text for token in ("x", "sin", "cos", "π", "k", "=", "区间", "定义域")):
+        return None
+    milestones = [
+        item
+        for item in (st.get("milestones") or [])
+        if isinstance(item, dict) and _text(item.get("status")) != "done"
+    ]
+    focus = _focus_milestone(st)
+    if isinstance(focus, dict):
+        focus_id = _text(focus.get("id"))
+        milestones.sort(key=lambda item: 0 if _text(item.get("id")) == focus_id else 1)
+    checked = 0
+    matches: list[dict] = []
+    for milestone in milestones:
+        facts = [
+            _text(fact)
+            for fact in (milestone.get("required_facts") or [])
+            if _text(fact)
+        ]
+        if not facts:
+            continue
+        checked += 1
+        if checked > 3:
+            break
+        try:
+            judged = await judge_free_text(
+                text,
+                focus=_text(milestone.get("label")),
+                plan=plan,
+                chat_fn=_material_chat(executor, ctx),
+                expected_assertion=facts[0],
+            )
+        except Exception:  # noqa: BLE001 - 核验失败不得判错
+            continue
+        if _text(judged.get("verdict")) == "valid":
+            matches.append(
+                {
+                    "claim": facts[0],
+                    "kind": "fact",
+                    "confidence": 0.95,
+                    "verification": "milestone_check",
+                    "milestone_id": _text(milestone.get("id")) or None,
+                }
+            )
+            if len(matches) >= 2:
+                break
+    if not matches:
+        return None
+    return {
+        "verdict": "valid",
+        "feedback": "",
+        "evidence": matches,
+        "misconception": None,
+        "via": "milestone_verifier",
+        "source": "milestone_verifier",
+        "verification": "milestone_check",
+    }
+
+
+def _should_emit_knowledge(
+    output: contracts.TurnOutput, student_message: str, record_student: bool, st: dict
+) -> bool:
+    """知识卡不是每轮默认动作：只在学生明确求助/问概念时发，且每会话至多 2 张。"""
+    if not record_student:
+        return False
+    budget = st.get("budget") if isinstance(st.get("budget"), dict) else {}
+    if int(budget.get("knowledge_cards") or 0) >= 2:
+        return False
+    text = student_message or ""
+    return any(cue in text for cue in _KNOWLEDGE_CUES)
+
+
+def _natural_fallback(raw: str) -> contracts.TurnOutput | None:
+    """模型未按 JSON 输出时的自然语言兜底：保留真实回复，不发假卡片。
+
+    只接受明显不是 JSON 残片的自然语言（长度 ≥12），并去掉 XINGCHEN/平台的
+    尾部声明；短文本仍走 FALLBACK_TEXT，避免把错误片段当教学回复。
+    """
+    text, _ = g4long.strip_reasoning(raw if isinstance(raw, str) else "", None)
+    if not text:
+        return None
+    lines = [
+        line
+        for line in text.splitlines()
+        if not line.strip().startswith("|") and "内容由" not in line and "仅供参考" not in line
+    ]
+    text = "\n".join(lines).strip()
+    if len(text) < 12 or text.lstrip().startswith("{") or '"reply_md"' in text:
+        return None
+    return contracts.TurnOutput(
+        reply_md=text[:1600],
+        assessment=contracts.Assessment(
+            status="attempt", observed="natural_language_fallback"
+        ),
+    )
+
+
 def is_ta_session(session: Any) -> bool:
     """会话是否由 teaching_agent_v1 接管（只认 ``plan["engine"]``）。"""
     return _text((getattr(session, "plan", None) or {}).get("engine")) == ENGINE
@@ -106,7 +343,30 @@ def initial_plan_payload(question: str, image_sha: str | None = None) -> dict:
 
     sub_questions = extract_sub_questions(question or "")
     st = new_state(question or "", image_sha=image_sha, sub_questions=sub_questions)
-    return persist_payload(st)
+    payload = persist_payload(st)
+    # 验收/离线环境可选：用已验证的 golden 参考解替代不稳定的后台求解。
+    # 这是测试夹具入口，不改变生产默认（未设置环境变量时仍走后台求解）。
+    golden_path = os.environ.get("TA_GOLDEN_SOLUTION_FILE", "").strip()
+    if golden_path:
+        try:
+            with open(golden_path, encoding="utf-8") as handle:
+                golden = json.load(handle)
+            steps = golden.get("steps") if isinstance(golden, dict) else None
+            if isinstance(steps, list) and steps:
+                payload.update(
+                    {
+                        "steps": steps,
+                        "final_answer": str(golden.get("final_answer") or ""),
+                        "verified": True,
+                        "solve_pending": False,
+                        "consistency": True,
+                        "draft_source": "golden",
+                        "reference_source": "golden",
+                    }
+                )
+        except Exception:
+            logger.warning("teaching_agent.golden_solution_load_failed", path=golden_path)
+    return payload
 
 
 def _token(text: str) -> dict:
@@ -178,7 +438,7 @@ def _output_payload(output: contracts.TurnOutput) -> dict:
 
 async def _attempt_turn(
     executor: Any, ctx: Any, messages: list[dict], *, temperature: float
-) -> contracts.TurnOutput | None:
+) -> tuple[contracts.TurnOutput | None, str]:
     try:
         raw = await executor._chat(
             ctx,
@@ -190,21 +450,179 @@ async def _attempt_turn(
         )
     except Exception as exc:  # noqa: BLE001 - LLM 故障走重试/安全兜底
         logger.warning("teaching_agent.turn_chat_failed", error=str(exc)[:200])
-        return None
+        return None, ""
     if not isinstance(raw, str) or not raw.strip():
-        return None
+        return None, ""
     output = contracts.parse_turn_output(raw)
     if output is None:
+        return None, raw
+    output, reason = contracts.validate_turn_output(output, ALLOWED_FORMS)
+    if output is None:
+        logger.info("teaching_agent.turn_contract_rejected", reason=reason)
+        return None, raw
+    return output, raw
+
+
+def _two_call_enabled() -> bool:
+    try:
+        from app.config import settings  # noqa: PLC0415
+
+        return bool(getattr(settings, "teaching_agent_two_call", False))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _decision_context(st: dict, plan: dict) -> dict:
+    problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+    steps = []
+    for step in (plan.get("steps") or [])[:8]:
+        if isinstance(step, dict) and _text(step.get("assertion")):
+            steps.append(_text(step.get("assertion"))[:180])
+    return {
+        "题目": _text(problem.get("text"))[:800],
+        "子问题": [
+            {"id": _text(q.get("id")), "label": _text(q.get("label"))}
+            for q in (problem.get("sub_questions") or [])
+            if isinstance(q, dict)
+        ],
+        "当前焦点": _text(st.get("focus")),
+        "当前方法": _text(st.get("active_method")),
+        "里程碑": [
+            {
+                "id": _text(m.get("id")),
+                "label": _text(m.get("label")),
+                "status": _text(m.get("status")),
+                "required_facts": [
+                    _text(f) for f in (m.get("required_facts") or []) if _text(f)
+                ],
+            }
+            for m in (st.get("milestones") or [])
+            if isinstance(m, dict)
+        ],
+        "学生证据": [
+            {
+                "claim": _text(e.get("claim"))[:160],
+                "kind": _text(e.get("kind")),
+                "status": _text(e.get("status")),
+                "assistance": _text(e.get("assistance")),
+            }
+            for e in (st.get("student_evidence") or [])
+            if isinstance(e, dict)
+        ],
+        "已讲授": [_text(t.get("claim"))[:160] for t in (st.get("taught_claims") or []) if isinstance(t, dict)],
+        "参考事实（内部，不得原样复述给后续小问）": steps,
+    }
+
+
+async def _generate_two_call(
+    executor: Any,
+    ctx: Any,
+    messages: list[dict],
+    *,
+    st: dict,
+    plan: dict,
+    student_message: str,
+) -> contracts.TurnOutput | None:
+    """小模型两段式：自然语言教学回复 + 独立 JSON 决策（失败保留真实回复）。"""
+    reply_messages = [dict(item) for item in messages]
+    if reply_messages:
+        reply_messages[0] = {"role": "system", "content": prompts.REPLY_SYSTEM_PROMPT}
+        reply_messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "现在只输出一句对学生说的话：提出一个具体的下一步问题，或给不超过2句的极短提示；"
+                    "不要写出任何结论/答案；不超过2句话。"
+                ),
+            }
+        )
+    try:
+        reply = await executor._chat(
+            ctx,
+            reply_messages,
+            temperature=0.2,
+            max_tokens=320,
+            thinking=False,
+            scene=_TURN_SCENE,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("teaching_agent.two_call_reply_failed", error=str(exc)[:200])
         return None
-    output, _reason = contracts.validate_turn_output(output, ALLOWED_FORMS)
-    return output
+    reply_text = _text(reply)
+    if not reply_text:
+        return None
+
+    decision_prompt = prompts.DECISION_PROMPT.format(
+        context=json.dumps(_decision_context(st, plan), ensure_ascii=False),
+        student=student_message[:900],
+        reply=reply_text[:1500],
+        forms=", ".join(sorted(ALLOWED_FORMS)),
+    )
+    try:
+        raw = await executor._chat(
+            ctx,
+            [{"role": "user", "content": decision_prompt}],
+            temperature=_RETRY_TEMPERATURE,
+            max_tokens=700,
+            thinking=False,
+            scene="socratic_ta_decision",
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("teaching_agent.two_call_decision_failed", error=str(exc)[:200])
+        raw = None
+
+    data: dict | None = None
+    if isinstance(raw, str) and raw.strip():
+        try:
+            data = g4long.parse_json_object(raw.strip())
+        except ValueError:
+            start, end = raw.find("{"), raw.rfind("}")
+            if 0 <= start < end:
+                try:
+                    data = g4long.parse_json_object(raw[start : end + 1])
+                except ValueError:
+                    data = None
+    if isinstance(data, dict):
+        data["reply_md"] = reply_text
+        candidate = contracts.parse_turn_output(json.dumps(data, ensure_ascii=False))
+        if candidate is not None:
+            candidate, reason = contracts.validate_turn_output(candidate, ALLOWED_FORMS)
+            if candidate is not None:
+                return candidate
+            logger.info("teaching_agent.two_call_decision_rejected", reason=reason)
+            for key in ("interaction", "knowledge_request", "figure_request", "finish_proposal"):
+                data.pop(key, None)
+            candidate = contracts.parse_turn_output(json.dumps(data, ensure_ascii=False))
+            if candidate is not None:
+                candidate, _ = contracts.validate_turn_output(candidate, ALLOWED_FORMS)
+                if candidate is not None:
+                    return candidate
+    return contracts.TurnOutput(
+        reply_md=reply_text[:1600],
+        assessment=contracts.Assessment(status="attempt", observed="decision_fallback"),
+    )
 
 
 async def _generate_turn(
-    executor: Any, ctx: Any, messages: list[dict]
+    executor: Any,
+    ctx: Any,
+    messages: list[dict],
+    *,
+    st: dict | None = None,
+    plan: dict | None = None,
+    student_message: str = "",
 ) -> contracts.TurnOutput | None:
-    """解析失败重试一次（降温 0.1）；仍失败返回 None（引擎只发安全文本）。"""
-    output = await _attempt_turn(executor, ctx, messages, temperature=_TURN_TEMPERATURE)
+    """解析失败重试一次（降温 0.1）；仍失败保留自然语言兜底，不伪造卡片。"""
+    if _two_call_enabled() and isinstance(st, dict) and isinstance(plan, dict):
+        return await _generate_two_call(
+            executor,
+            ctx,
+            messages,
+            st=st,
+            plan=plan,
+            student_message=student_message,
+        )
+    output, raw = await _attempt_turn(executor, ctx, messages, temperature=_TURN_TEMPERATURE)
     if output is not None:
         return output
     retry_messages = [
@@ -218,7 +636,12 @@ async def _generate_turn(
             ),
         },
     ]
-    return await _attempt_turn(executor, ctx, retry_messages, temperature=_RETRY_TEMPERATURE)
+    retry_output, retry_raw = await _attempt_turn(
+        executor, ctx, retry_messages, temperature=_RETRY_TEMPERATURE
+    )
+    if retry_output is not None:
+        return retry_output
+    return _natural_fallback(retry_raw or raw)
 
 
 async def _run_tools(
@@ -352,6 +775,7 @@ def _interaction_card(session: Any, st: dict, pending: dict) -> dict:
 
 def _complete_card(session: Any, st: dict, plan: dict, gate: dict, *, reason: str) -> dict:
     disclosed = _text(gate.get("status")) == "revealed"
+    allowed = bool(gate.get("allowed"))
     milestones = [
         {
             "id": item.get("id"),
@@ -362,14 +786,29 @@ def _complete_card(session: Any, st: dict, plan: dict, gate: dict, *, reason: st
         for item in (st.get("milestones") or [])
         if isinstance(item, dict)
     ]
+    all_independent = bool(milestones) and all(
+        _text(item.get("assistance")) in ("independent", "hinted") for item in milestones
+    )
     return {
         "card_type": "socratic_complete",
         "session_id": str(session.id),
         "engine": ENGINE,
-        "completed": bool(gate.get("allowed")),
+        "completed": allowed,
         "status": _text(gate.get("status")) or "partial",
         "reason": reason,
-        "final_answer": _text(plan.get("final_answer")) if disclosed else "",
+        # 完成时展示经过证据核验的最终答案；revealed 也允许展示（但不标掌握）。
+        "final_answer": _text(plan.get("final_answer")) if (allowed or disclosed) else "",
+        "verified": allowed,
+        "outcome": "independent" if all_independent else "guided",
+        "difficulty": _text(plan.get("difficulty")),
+        "goals": [
+            {
+                "id": item.get("id"),
+                "label": item.get("label"),
+                "status": _text(item.get("status")) or "pending",
+            }
+            for item in milestones
+        ],
         "milestones": milestones,
         # 只给公开状态，不带 required_facts 原文（可能是后续答案）。
         "pending_goals": [
@@ -380,8 +819,14 @@ def _complete_card(session: Any, st: dict, plan: dict, gate: dict, *, reason: st
     }
 
 
-def _submitted_interaction(
-    st: dict, message: str, tutor_action: str | None, tutor_interaction: dict | None
+async def _submitted_interaction(
+    executor: Any,
+    ctx: Any,
+    plan: dict,
+    st: dict,
+    message: str,
+    tutor_action: str | None,
+    tutor_interaction: dict | None,
 ) -> tuple[dict | None, bool]:
     """解析本轮是否为结构化交互提交；返回 ``(judge_result, submitted)``。"""
     pending = st.get("pending_interaction")
@@ -399,6 +844,29 @@ def _submitted_interaction(
             # 防伪失败（过期/伪造卡片）→ 按普通文本处理，不误判、不撤销当前卡。
             return None, False
         payload = ix.get("payload") if isinstance(ix.get("payload"), dict) else {}
+        if form == "expr_input":
+            latex = _text(payload.get("latex"))
+            expected = _text(
+                private.get("expected") or private.get("answer") or private.get("assertion")
+            )
+            if latex and expected:
+                judged = await judge_free_text(
+                    latex,
+                    focus=_text(st.get("focus")),
+                    plan=plan,
+                    chat_fn=_material_chat(executor, ctx),
+                    expected_assertion=expected,
+                )
+                judged["source"] = "interaction"
+                return judged, True
+            return {
+                "verdict": "unknown",
+                "feedback": "",
+                "evidence": [],
+                "misconception": None,
+                "via": "expr_input",
+                "source": "interaction",
+            }, True
         judge_result = judge_interaction(form, private, payload)
         judge_result["source"] = "interaction"
         return judge_result, True
@@ -491,12 +959,26 @@ async def _turn_events(
     messages = build_messages(
         st, context_plan, student_message=student_message, judge_result=judge_result
     )
-    output = await _generate_turn(executor, ctx, messages)
+    output = await _generate_turn(
+        executor,
+        ctx,
+        messages,
+        st=st,
+        plan=context_plan,
+        student_message=student_message,
+    )
 
     figures: list[dict] = []
     if output is not None and output.tool_requests:
         results, figures = await _run_tools(executor, session, ctx, st, context_plan, output)
-        output = await _generate_turn(executor, ctx, _tool_messages(messages, output, results))
+        output = await _generate_turn(
+            executor,
+            ctx,
+            _tool_messages(messages, output, results),
+            st=st,
+            plan=context_plan,
+            student_message=student_message,
+        )
 
     if output is None:
         reply = prompts.FALLBACK_TEXT
@@ -509,6 +991,8 @@ async def _turn_events(
         await _persist_ta(executor, session, ctx, st, plan)
         yield _token(reply)
         return
+
+    output = _infer_interaction(output, st, context_plan)
 
     # 服务端判答：
     # - 交互提交已由 judge_interaction 判定；
@@ -543,6 +1027,32 @@ async def _turn_events(
                 "source": "model",
             }
 
+    # 结构化交互判定为 valid 时，即使主模型本轮没有另写事实 claim，也要把
+    # 当前里程碑的第一条必需事实记为 interaction 证据；否则学生通过卡片答对
+    # 仍无法完成（旧引擎的“答对不记账”缺陷不能在 TA 复现）。
+    if (
+        isinstance(effective_judge, dict)
+        and _text(effective_judge.get("source")) == "interaction"
+        and _text(effective_judge.get("verdict")) == "valid"
+        and not effective_judge.get("evidence")
+    ):
+        try:
+            from .disclosure import _focus_milestone  # noqa: PLC0415 - 避免循环导入
+
+            milestone = _focus_milestone(st) or {}
+            facts = [
+                _text(fact)
+                for fact in (milestone.get("required_facts") or [])
+                if _text(fact)
+            ]
+            if facts:
+                effective_judge["evidence"] = [
+                    {"claim": facts[0], "kind": "fact", "confidence": 0.9}
+                ]
+                effective_judge["verification"] = "interaction"
+        except Exception as exc:  # noqa: BLE001 - 记账失败不得中断回合
+            logger.warning("teaching_agent.interaction_evidence_failed", error=str(exc)[:200])
+
     try:
         apply_assessment(
             st,
@@ -553,6 +1063,34 @@ async def _turn_events(
     except Exception as exc:  # noqa: BLE001 - 证据写回失败不伪造成功
         logger.warning("teaching_agent.apply_assessment_failed", error=str(exc)[:200])
 
+    # 学生原话反向核验里程碑：决策模型只给摘要/判答失败时，仍能记录真实事实。
+    if record_student and student_message and _looks_like_math_answer(student_message):
+        verified = await _verify_student_evidence(
+            executor, ctx, st, context_plan, student_message
+        )
+        if verified is not None:
+            for item in verified.get("evidence") or []:
+                try:
+                    add_evidence(
+                        st,
+                        message_id=message_id,
+                        milestone_id=item.get("milestone_id"),
+                        claim=item.get("claim") or "",
+                        kind="fact",
+                        status="valid",
+                        verification="milestone_check",
+                        assistance="independent",
+                    )
+                except (TypeError, ValueError):
+                    continue
+
+    # 证据驱动的里程碑状态：只由服务端复核，不依赖模型自述。
+    for milestone in st.get("milestones") or []:
+        if not isinstance(milestone, dict):
+            continue
+        if _text(milestone.get("status")) != "done" and milestone_ready(st, milestone):
+            milestone["status"] = "done"
+
     if _text(output.focus):
         st["focus"] = _text(output.focus)
     if _text(output.active_method):
@@ -561,7 +1099,18 @@ async def _turn_events(
     # finish 先处理：学生明确查看解答（revealed）时，后续披露守卫不应再拦截终答；
     # 完成提议被闸门拒绝时把“还差……”拼进同一条回复。
     finish_gate, finish_text = _apply_finish(st, message_id, output.finish_proposal)
+    if finish_gate is None:
+        evidence_gate = evaluate_finish(st)
+        if evidence_gate.get("allowed"):
+            for milestone in st.get("milestones") or []:
+                if isinstance(milestone, dict) and milestone.get("assistance") != "revealed":
+                    milestone["status"] = "done"
+            st["status"] = "complete"
+            finish_gate = evidence_gate
+    completed_now = bool(finish_gate and finish_gate.get("allowed"))
     reply, _blocked = guard_visible_text(output.reply_md, st=st, plan=context_plan)
+    if completed_now:
+        reply = "本题的关键结论都已由你独立写出，本次引导完成。"
     if finish_text:
         reply = f"{reply.rstrip()}\n\n{finish_text}" if reply.strip() else finish_text
 
@@ -569,7 +1118,14 @@ async def _turn_events(
     append_turn_summary(st, student=student_message if record_student else "", tutor=reply)
 
     # 交互卡：只有模型明确请求时才发；choice 单独用 socratic_step_choice。
+    # free_text 不发卡——聊天主输入框就是该形式，卡会造成“卡还在但已用主输入作答”的陈旧态。
     interaction = output.interaction
+    if completed_now:
+        st["pending_interaction"] = None
+        interaction = None
+    if interaction is not None and _text(interaction.form) == "free_text":
+        st["pending_interaction"] = None
+        interaction = None
     pending_card: dict | None = None
     if interaction is not None:
         pending = _pending_from(interaction)
@@ -597,7 +1153,8 @@ async def _turn_events(
 
                 session.completed_at = datetime.now(UTC)
 
-    # 先持久化再下发：客户端流式中途断连时，本轮证据/预算/待作答卡仍可恢复。
+    inferred_figure = _infer_figure(output, st, context_plan)
+    # 先持久化再下发：客户端流式中途断连时，本轮证据/预算/待作答卡/图形标记仍可恢复。
     await _persist_ta(executor, session, ctx, st, plan)
     yield _token(reply)
 
@@ -628,11 +1185,31 @@ async def _turn_events(
             figure_result = {"ok": False}
         if figure_result.get("ok") and isinstance(figure_result.get("result"), dict):
             figures.append(figure_result["result"])
+    if not figures and inferred_figure:
+        if inferred_figure:
+            try:
+                figure_result = await execute_tool(
+                    "make_figure",
+                    inferred_figure,
+                    ctx=ctx,
+                    session=session,
+                    st=st,
+                    plan=context_plan,
+                    chat_fn=_material_chat(executor, ctx),
+                )
+                if figure_result.get("ok") and isinstance(figure_result.get("result"), dict):
+                    figures.append(figure_result["result"])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("teaching_agent.inferred_figure_failed", error=str(exc)[:200])
     for figure in figures:
         yield {"type": "figure", "data": figure}
 
     knowledge_request = output.knowledge_request
-    if isinstance(knowledge_request, dict) and knowledge_request:
+    if (
+        isinstance(knowledge_request, dict)
+        and knowledge_request
+        and _should_emit_knowledge(output, student_message, record_student, st)
+    ):
         try:
             card = await build_knowledge_card(
                 ctx, st, knowledge_request, _material_chat(executor, ctx)
@@ -643,6 +1220,7 @@ async def _turn_events(
         if isinstance(card, dict) and _text(card.get("body_md")):
             card.setdefault("card_type", "socratic_knowledge")
             card["session_id"] = str(session.id)
+            st["budget"]["knowledge_cards"] = int(st["budget"].get("knowledge_cards") or 0) + 1
             yield _card(card)
 
     if pending_card is not None:
@@ -706,8 +1284,8 @@ async def handle_message(
         or f"ta-turn-{int((st.get('budget') or {}).get('turns') or 0) + 1}"
     )
 
-    judge_result, _submitted = _submitted_interaction(
-        st, message_text, tutor_action, tutor_interaction
+    judge_result, _submitted = await _submitted_interaction(
+        executor, ctx, plan, st, message_text, tutor_action, tutor_interaction
     )
     async for event in _turn_events(
         executor,

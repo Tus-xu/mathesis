@@ -166,9 +166,18 @@ async def test_llm_sub_question_mapping_and_empty_placeholder_rejected():
     )
     assert await seed_milestones(st, _plan(), chat_fn=fake_chat) is True
 
-    by_sub = {m["sub_question_id"]: m for m in st["milestones"]}
-    assert by_sub["q1"]["required_facts"] == ["x != k*pi"]
-    assert by_sub["q2"]["required_facts"] == []
+    q1_facts = [
+        fact
+        for milestone in st["milestones"]
+        if milestone["sub_question_id"] == "q1"
+        for fact in milestone["required_facts"]
+    ]
+    assert "x != k*pi" in q1_facts
+    assert any("T=2π" in fact for fact in q1_facts)
+    assert any(
+        milestone["sub_question_id"] == "q2" and milestone["required_facts"] == []
+        for milestone in st["milestones"]
+    )
     assert evaluate_finish(st)["allowed"] is False
 
 

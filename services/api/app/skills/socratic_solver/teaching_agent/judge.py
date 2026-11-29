@@ -741,4 +741,11 @@ def apply_assessment(
     return summary
 
 
-__all__ = ["apply_assessment", "judge_free_text", "judge_interaction"]
+milestone_ready = _milestone_ready
+
+__all__ = [
+    "apply_assessment",
+    "judge_free_text",
+    "judge_interaction",
+    "milestone_ready",
+]

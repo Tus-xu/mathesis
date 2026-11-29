@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # 默认关闭（灰度）：验收 / E2E 用 TEACHING_AGENT_ENABLED=1 显式开启；
     # 一旦开启，已建立的 TA 会话按 plan.engine 继续运行，旧 V3/V4 会话不受影响。
     teaching_agent_enabled: bool = False
+    # 两段式回合（自然语言回复 + 独立 JSON 决策）：给结构化输出较弱的小模型兜底；
+    # 默认关，测试/小模型环境用 TEACHING_AGENT_TWO_CALL=1 开启。
+    teaching_agent_two_call: bool = False
     # 题目 → 课标概念标注（kb-problem-linking）：后台标注 + v4 检索/回溯消费 tags。
     # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
     curriculum_topic_linking: bool = False

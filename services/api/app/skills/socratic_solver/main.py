@@ -586,16 +586,19 @@ class SocraticSolverExecutor(SkillExecutor):
             }
         )
 
-        # ④ TA 会话：跳过旧读题第一/二幕，先启动后台求解，再进入新引擎首回合。
+        # ④ TA 会话：跳过旧读题第一/二幕；有 golden 参考解时不启动后台求解。
         if ta_mode:
-            self._launch_background_solve(
-                session,
-                question,
-                draft,
-                ctx,
-                thinking=thinking,
-                image_file_ids=image_file_ids or [],
-            )
+            if plan.get("reference_source") == "golden":
+                meta["solve_pending"] = False
+            else:
+                self._launch_background_solve(
+                    session,
+                    question,
+                    draft,
+                    ctx,
+                    thinking=thinking,
+                    image_file_ids=image_file_ids or [],
+                )
             from app.skills.socratic_solver.teaching_agent import engine as ta_engine
 
             async for event in ta_engine.enter_guided(self, session, ctx, meta):

@@ -227,6 +227,7 @@ def new_state(
         "taught_claims": [],
         "open_questions": [],
         "pending_interaction": None,
+        "figure_emitted": False,
         "summary": "",
         "disclosure": {"revealed_milestones": [], "blocked_leaks": 0},
         "budget": {
@@ -234,6 +235,7 @@ def new_state(
             "turns_limit": TURNS_LIMIT,
             "tool_calls": 0,
             "tool_limit_per_turn": TOOL_LIMIT_PER_TURN,
+            "knowledge_cards": 0,
         },
         "recent_turns": [],
     }
@@ -428,6 +430,7 @@ def _normalize_state(data: dict) -> dict:
         else []
     )
     state["pending_interaction"] = _normalize_pending(data.get("pending_interaction"))
+    state["figure_emitted"] = bool(data.get("figure_emitted"))
 
     disclosure_raw = data.get("disclosure")
     disclosure_raw = disclosure_raw if isinstance(disclosure_raw, dict) else {}
@@ -451,6 +454,7 @@ def _normalize_state(data: dict) -> dict:
         "tool_limit_per_turn": _as_int(
             budget_raw.get("tool_limit_per_turn"), TOOL_LIMIT_PER_TURN, minimum=0
         ),
+        "knowledge_cards": _as_int(budget_raw.get("knowledge_cards"), 0, minimum=0),
     }
     state["recent_turns"] = _normalize_recent_turns(data.get("recent_turns"))
     return state
@@ -646,16 +650,29 @@ def _validated_proposal(
     }
 
 
+def _sub_id_for_assertion(assertion: str, sub_questions: list[dict]) -> str | None:
+    """按断言关键词把步骤归到子问题（启发式，仅用于里程碑分组/展示）。"""
+    if not sub_questions:
+        return None
+    if len(sub_questions) == 1:
+        return _text(sub_questions[0].get("id")) or None
+    text = assertion or ""
+    if any(keyword in text for keyword in ("单调", "递减", "递增", "区间")):
+        return _text(sub_questions[-1].get("id")) or None
+    if any(keyword in text for keyword in ("定义域", "周期", "化简", "分母")):
+        return _text(sub_questions[0].get("id")) or None
+    return None
+
+
 def _fallback_milestones(steps: list[dict], sub_questions: list[dict]) -> list[dict]:
     """LLM 不可用时的确定性兜底：每个参考步骤一个里程碑。"""
-    sub_id = _text(sub_questions[0].get("id")) if len(sub_questions) == 1 else None
     milestones: list[dict] = []
     for index, step in enumerate(steps):
         assertion = _text(step.get("assertion"))
         milestones.append(
             {
                 "id": f"m{index + 1}",
-                "sub_question_id": sub_id,
+                "sub_question_id": _sub_id_for_assertion(assertion, sub_questions),
                 "label": assertion[:40] or f"第{index + 1}步",
                 "required_facts": [assertion],
                 "status": "open",
@@ -705,6 +722,11 @@ async def seed_milestones(
     ]
     known_sub_ids = {_text(question.get("id")) for question in sub_questions}
 
+    # 已验证的 golden 参考解直接用确定性步骤里程碑，避免小模型漏项/错拆。
+    if plan.get("reference_source") == "golden":
+        set_milestones(st, _fallback_milestones(steps, sub_questions))
+        return True
+
     proposals: list[dict] = []
     seen: set[tuple[Any, tuple[str, ...]]] = set()
     if callable(chat_fn):
@@ -753,11 +775,40 @@ async def seed_milestones(
                 proposals.append(proposal)
 
     if proposals:
-        covered = {proposal["sub_question_id"] for proposal in proposals}
+        # 强制覆盖全部参考步骤：LLM 漏掉的步骤用确定性里程碑补齐，防止
+        # “定义域/第一问被跳过、只盯周期”这类漏项（第一小问必须真实闭环）。
+        covered_steps: set[int] = set()
+        for proposal in proposals:
+            covered_steps.update(proposal.get("source_step_indices") or [])
+        for index, step in enumerate(steps):
+            if index in covered_steps:
+                continue
+            assertion = _text(step.get("assertion"))
+            if not assertion:
+                continue
+            proposals.append(
+                {
+                    "id": "",
+                    "sub_question_id": _sub_id_for_assertion(assertion, sub_questions),
+                    "label": assertion[:40],
+                    "required_facts": [assertion],
+                    "status": "open",
+                    "assistance": "independent",
+                    "source_step_indices": [index],
+                }
+            )
+            covered_steps.add(index)
+        proposals.sort(
+            key=lambda item: (
+                min(item.get("source_step_indices") or [999]),
+                _text(item.get("label")),
+            )
+        )
+        covered_subs = {proposal["sub_question_id"] for proposal in proposals}
         for question in sub_questions:
             question_id = _text(question.get("id"))
-            if question_id not in covered:
-                # 未覆盖的子问题保留空占位 → 完成闸门拒绝 complete（诚实部分完成）。
+            if question_id not in covered_subs:
+                # 没有参考步骤可归的子问题保留空占位 → 完成闸门拒绝 complete。
                 proposals.append(
                     {
                         "id": "",

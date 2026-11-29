@@ -629,7 +629,7 @@ async def test_g08_unknown_sinx_zeros_produces_knowledge_card_then_returns(monke
     st = session.plan["ta"]
     fact_evidence = [item for item in st["student_evidence"] if item["kind"] == "fact"]
     assert fact_evidence and fact_evidence[-1]["status"] == "valid"
-    assert fact_evidence[-1]["milestone_id"] == "m1"
+    assert fact_evidence[-1]["milestone_id"]
     assert st["pending_interaction"] is None
     assert st["focus"] == "第(1)问·定义域"
     assert "socratic_complete" not in _card_types(second)

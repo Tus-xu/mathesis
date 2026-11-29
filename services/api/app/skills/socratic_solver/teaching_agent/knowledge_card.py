@@ -19,6 +19,20 @@ from ..guided_v4.knowledge import build_backtrack
 
 logger = structlog.get_logger(__name__)
 
+_AI_KNOWLEDGE_PROMPT = """\
+你是高中数学老师。学生正在做这道题：
+{problem}
+
+他此刻问/卡在：{query}
+当前教学焦点：{focus}
+
+请用 3-6 段清晰中文解释这个概念，要求：
+- 先给定义或关键结论，再给一个最小例子，最后点出 1 个常见误区；
+- 可以使用 Markdown 和 LaTeX（$...$）；
+- 不要给出当前题目的最终答案，不要编造教材页码或引用；
+- 如果无法确定，明确说明需要核对，不要猜测。\
+"""
+
 
 def _text(value: Any) -> str:
     if isinstance(value, str):
@@ -78,6 +92,7 @@ async def build_card(
     focus = _text(state.get("focus"))
     kp_code = _text(request.get("kp_code")) or None
 
+    backtrack: dict | None = None
     try:
         backtrack = await build_backtrack(
             db=getattr(ctx, "db", None),
@@ -90,12 +105,13 @@ async def build_card(
         )
     except Exception as exc:  # noqa: BLE001 - 知识卡失败不得中断教学回合
         logger.info("teaching_agent.knowledge_card_failed", error=str(exc)[:200])
-        return None
-    if not isinstance(backtrack, dict):
-        return None
+        backtrack = None
 
-    raw_layers = backtrack.get("layers")
-    layers = [item for item in (raw_layers or []) if isinstance(item, dict)]
+    layers = [
+        item
+        for item in ((backtrack or {}).get("layers") or [])
+        if isinstance(item, dict)
+    ]
     body_parts: list[str] = []
     for layer in layers:
         body = _text(layer.get("body_md"))
@@ -103,21 +119,74 @@ async def build_card(
             continue
         title = _text(layer.get("title")) or _text(layer.get("kp_name")) or "知识回顾"
         body_parts.append(f"### {title}\n\n{body}")
-    if not body_parts:
-        return None
 
-    citations = _dedupe_citations(layers)
+    if body_parts:
+        citations = _dedupe_citations(layers)
+        return {
+            "card_type": "socratic_knowledge",
+            "title": _text((backtrack or {}).get("title")) or query[:40],
+            "summary_md": _text((backtrack or {}).get("subtitle")),
+            "body_md": "\n\n".join(body_parts),
+            "source": "textbook" if citations else "ai",
+            "citations": citations,
+            "blocks": [],
+            "degraded": (backtrack or {}).get("degraded"),
+            "return_label": "回到题目",
+        }
+
+    # 真实教材链路无可用正文时：明确生成 AI 概念解释，来源徽标会显示
+    # “AI 概念解释（未匹配教材出处）”，绝不冒充教材引用，也不显示空白卡。
+    ai_body = await _ai_explanation(
+        chat_fn,
+        query=query,
+        problem=_problem_text(state),
+        focus=focus,
+    )
+    if not ai_body:
+        return None
     return {
         "card_type": "socratic_knowledge",
-        "title": _text(backtrack.get("title")) or query[:40],
-        "summary_md": _text(backtrack.get("subtitle")),
-        "body_md": "\n\n".join(body_parts),
-        "source": "textbook" if citations else "ai",
-        "citations": citations,
+        "title": query[:48],
+        "summary_md": "",
+        "body_md": ai_body,
+        "source": "ai",
+        "citations": [],
         "blocks": [],
-        "degraded": backtrack.get("degraded"),
+        "degraded": "no_hit",
         "return_label": "回到题目",
     }
+
+
+async def _ai_explanation(
+    chat_fn: Any,
+    *,
+    query: str,
+    problem: str,
+    focus: str,
+) -> str:
+    if not callable(chat_fn):
+        return ""
+    try:
+        raw = await chat_fn(
+            [
+                {
+                    "role": "user",
+                    "content": _AI_KNOWLEDGE_PROMPT.format(
+                        problem=problem[:900] or "（题目未提供）",
+                        query=query[:300],
+                        focus=focus[:120] or "当前步骤",
+                    ),
+                }
+            ],
+            temperature=0.3,
+            max_tokens=700,
+            thinking=False,
+            scene="socratic_ta_knowledge",
+        )
+    except Exception as exc:  # noqa: BLE001 - 生成失败就不发卡
+        logger.info("teaching_agent.knowledge_ai_fallback_failed", error=str(exc)[:200])
+        return ""
+    return _text(raw)
 
 
 __all__ = ["build_card"]
