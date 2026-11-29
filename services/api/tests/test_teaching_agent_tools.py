@@ -99,6 +99,15 @@ async def test_check_math_valid_equivalent_expression(monkeypatch):
     assert calls == [("2 sin x cos x", "sin 2x")]
 
 
+async def test_check_math_exact_match_with_real_mathcheck():
+    # 归一化精确等价走确定性快通道，不需要沙箱即可返回 valid
+    out = await _run("check_math", {"expr": "sin(2x)", "expected": "sin(2x)"})
+
+    assert out["ok"] is True
+    assert out["result"]["verdict"] == "valid"
+    assert out["result"]["method"] == "sympy_equivalence"
+
+
 async def test_check_math_invalid_expression_is_invalid(monkeypatch):
     async def fake_equivalent(a, b, **kwargs):
         return False
