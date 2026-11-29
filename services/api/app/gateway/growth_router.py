@@ -3,7 +3,6 @@
 端点清单：
 - GET  /api/student/growth/overview — 用户全域学情聚合（§3.0.1）
 - GET  /api/student/growth/panel — 右侧全局面板（§3.0.2）
-- POST /api/agent/route-intent — 功能跳转意图识别（§3.0.3，agent_ext_router）
 - GET  /api/student/growth/loop-progress — 当日对话 7 步闭环进度（模块1）
 - GET  /api/student/practice/group-recommend — 今日训练组推荐（§3.2.1）
 - GET  /api/student/practice/difficulty-mix — 难度配比统计（§3.2.2）
@@ -43,7 +42,6 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,7 +119,6 @@ def _cache_report(key: str):
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/api/student", tags=["growth"])
-agent_ext_router = APIRouter(prefix="/api/agent", tags=["growth"])
 
 # 真实数学知识点白名单前缀（与 student_router._REAL_KP_PREFIXES 对齐，迭代09 治理口径）
 _REAL_KP_PREFIXES = ("MATH-", "MX", "BK", "TST")
@@ -138,29 +135,6 @@ _BKT_LEARN_RATE = 0.03
 # 掌握度分级阈值（ALEKS 四态，§2）
 _MASTERY_HIGH = 0.7
 _MASTERY_LOW = 0.4
-
-# 功能跳转意图识别规则表（§3.0.3）：关键词 → 前端路由
-_ROUTES: list[tuple[tuple[str, ...], str, str]] = [
-    (("错题本", "错题"), "/errors", "错题本"),
-    (("练题", "练习", "刷题", "做题", "训练"), "/practice", "练题中心"),
-    (("学情报告", "报告"), "/report", "学情报告"),
-    (("知识图谱", "图谱"), "/graph", "知识图谱"),
-    (("总览", "首页"), "/overview", "学情总览"),
-    (("模考", "模拟考", "考试", "试卷"), "/exam", "模拟考试"),
-    (("对话", "问老师"), "/chat", "对话学习"),
-]
-# 学情问答类关键词（命中后路由到报告页并附 data_hint 摘要）
-_LEARNING_QA_KEYWORDS = (
-    "哪部分最弱",
-    "最弱",
-    "薄弱",
-    "哪里差",
-    "做了多少题",
-    "正确率",
-    "学得怎么样",
-    "掌握得",
-)
-
 
 # ==================== LLM 文案润色（M2 迭代16 第二批，GROWTH_LLM_POLISH 开关） ====================
 
@@ -228,13 +202,6 @@ async def _polish_copy(template: str, scene: str) -> str:
     except Exception as e:
         logger.info("growth_llm_polish_fallback", scene=scene, error=str(e)[:150])
         return template
-
-
-# ==================== Schemas ====================
-
-
-class RouteIntentRequest(BaseModel):
-    text: str  # 用户自然语言输入，如"打开错题本"
 
 
 # ==================== 通用小工具 ====================
@@ -594,106 +561,6 @@ async def growth_panel(
             "week_brief": week_brief,
             "encouragement": encouragement,
             "gaokao_countdown": {"days": countdown, "exam_date": exam_date.isoformat()},
-        }
-    )
-
-
-@agent_ext_router.post("/route-intent")
-async def route_intent(
-    req: RouteIntentRequest,
-    user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """功能跳转意图识别（§3.0.3）：关键词规则表 + 知识点别名命中；未命中交对话主链路兜底"""
-    user_id = uuid.UUID(user["sub"])
-    text = (req.text or "").strip()
-    if not text:
-        return _ok(
-            {
-                "matched": False,
-                "route": None,
-                "route_name": None,
-                "query": {},
-                "reply": "没听清，再说一次？",
-            }
-        )
-
-    # 知识点别名/名称命中（knowledge_points.aliases）→ query.kp
-    kp_hit: KnowledgePoint | None = None
-    kp_rs = await db.execute(select(KnowledgePoint))
-    for kp in kp_rs.scalars().all():
-        if kp.name and kp.name in text:
-            kp_hit = kp
-            break
-        if any(a and a in text for a in (kp.aliases or [])):
-            kp_hit = kp
-            break
-    query = {"kp": kp_hit.name} if kp_hit else {}
-
-    # 学情问答类：路由到报告页并附 data_hint 摘要（现算，不调大模型）
-    if any(k in text for k in _LEARNING_QA_KEYWORDS):
-        rows = await growth_svc.load_mastery_rows(db, user_id)
-        week_total, week_correct = await growth_svc.week_answer_stats(db, user_id, 7)
-        weakest = min(rows, key=lambda r: r["mastery"]) if rows else None
-        hint_parts = []
-        if weakest:
-            hint_parts.append(
-                f"当前最薄弱的是「{weakest['kp_name']}」（掌握度 {round(weakest['mastery'] * 100)}%）"
-            )
-        if week_total:
-            hint_parts.append(
-                f"近 7 天作答 {week_total} 题、正确率 {round(week_correct / week_total * 100)}%"
-            )
-        data_hint = "；".join(hint_parts) or "还没有足够的学习数据，先去做几道题吧"
-        return _ok(
-            {
-                "matched": True,
-                "route": "/report",
-                "route_name": "学情报告",
-                "query": query,
-                "data_hint": data_hint,
-                "reply": f"{data_hint}，详情见学情报告。",
-            }
-        )
-
-    # 关键词规则表匹配
-    for keywords, route, route_name in _ROUTES:
-        if any(k in text for k in keywords):
-            reply = f"好的，带你去{route_name}。"
-            # 错题本附到期数（读取时 FSRS 计算）
-            if route == "/errors":
-                error_views = await growth_svc.load_errors_fsrs(db, user_id)
-                due = sum(1 for v in error_views if v["is_due"])
-                reply = f"好的，带你去错题本，今天有 {due} 道到期。"
-            return _ok(
-                {
-                    "matched": True,
-                    "route": route,
-                    "route_name": route_name,
-                    "query": query,
-                    "reply": reply,
-                }
-            )
-
-    # 仅命中知识点：带去练题中心定向练习
-    if kp_hit:
-        return _ok(
-            {
-                "matched": True,
-                "route": "/practice",
-                "route_name": "练题中心",
-                "query": query,
-                "reply": f"好的，带你去练「{kp_hit.name}」的题。",
-            }
-        )
-
-    return _ok(
-        {
-            "matched": False,
-            "route": None,
-            "route_name": None,
-            "query": {},
-            "reply": "这个问题交给 AI 老师来回答吧。",
         }
     )
 

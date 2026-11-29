@@ -44,12 +44,8 @@ from app.kernel.figure_block import validate_figure_block
 from app.kernel.graph_block import validate_graph_block
 from app.kernel.guard import get_guard
 from app.kernel.memory import get_memory_manager
-
-# 兼容别名：变式/讲解确定性路由已迁入 app.kernel.precheck，
-# 保留本名供既有测试与历史调用直接 import（test_iter10_v14/v111）。
-from app.kernel.precheck import variant_route_decision as _variant_route_decision  # noqa: F401
 from app.kernel.rag import get_rag_pipeline
-from app.kernel.router import RouteDecision, get_intent_router
+from app.kernel.router import RouteDecision
 from app.kernel.thread import resolve_thread, versions_of
 from app.models.chunk import Chunk
 from app.models.conversation import Conversation
@@ -539,8 +535,8 @@ async def chat(
 
 
 def _engine_of_conversation(conv) -> str:
-    """返回会话引擎（缺省 / NULL 一律视为 legacy）。"""
-    return str(getattr(conv, "agent_engine", None) or "legacy")
+    """返回会话引擎（retire spike：存量会话也强制 student_agent）。"""
+    return "student_agent"
 
 
 def _resolve_agent_engine(active_role: str) -> str:
@@ -1001,235 +997,24 @@ async def _build_chat_stream(
             )
             return
 
-        # ③ 意图路由（慢操作，放在首字节之后）
-        # 引导式解题会话粘连：会话内有 active tutor_session 时跳过 LLM 意图路由，
-        # 直接把消息交给 socratic_solver 状态机（tutor_action 经 params 透传）
-        active_tutor = (
-            None
-            if body.context.tutor_session_id or _engine_of_conversation(conv) == "student_agent"
-            else await _find_active_tutor_session(db, conversation_id, user_id)
+        # ③ 意图决策（慢操作，放在首字节之后）
+        # retire spike：旧编排层（active-tutor 粘连 / precheck / L0 / L2 / L2b / L3）
+        # 已删除；存量 legacy 会话同样强制走 student_agent，上下文经 params 透传。
+        log.info("chat.engine.student_agent", conversation_id=conversation_id)
+        decision = _student_agent_decision(
+            user_message=user_message,
+            client_msg_id=body.context.client_msg_id,
+            workspace=body.context.workspace,
+            page=body.context.page,
+            tutor_session_id=body.context.tutor_session_id,
+            tutor_action=body.context.tutor_action,
+            tutor_step_no=body.context.tutor_step_no,
+            kb_doc_ids=body.context.kb_doc_ids,
+            attachments=attachments_meta or None,
+            attachment_texts=attachment_texts or None,
+            focus=getattr(conv, "focus", None),
+            allow_write=True,
         )
-        # om5 修复轮 D6：活跃会话里学生发「举一反三/来一道变式」时不再粘连判答
-        # （阶段0 实测被状态机吞掉 0 卡产出）。放行给 smart_quiz 变式链——
-        # 其 recent_seed 回落恰好取本会话最近题干，正好变式当前题。
-        if active_tutor is not None and _VARIANT_INTENT_RE.search(user_message or ""):
-            log.info(
-                "chat.variant_intent_in_active_session",
-                tutor_session_id=str(active_tutor.id),
-            )
-            active_tutor = None
-        if _engine_of_conversation(conv) == "student_agent":
-            # R8 / §3.2：student_agent 会话跳过 active-tutor / precheck / L0/L2/L2b，
-            # 直接把上下文交给学生 Agent（模型自主决策）；legacy 原逻辑一行不改。
-            log.info("chat.engine.student_agent", conversation_id=conversation_id)
-            decision = _student_agent_decision(
-                user_message=user_message,
-                client_msg_id=body.context.client_msg_id,
-                workspace=body.context.workspace,
-                page=body.context.page,
-                tutor_session_id=body.context.tutor_session_id,
-                tutor_action=body.context.tutor_action,
-                tutor_step_no=body.context.tutor_step_no,
-                kb_doc_ids=body.context.kb_doc_ids,
-                attachments=attachments_meta or None,
-                attachment_texts=attachment_texts or None,
-                focus=getattr(conv, "focus", None),
-                allow_write=True,
-            )
-        elif body.context.tutor_session_id:
-            log.info(
-                "chat.tutor_choice_resume",
-                tutor_session_id=body.context.tutor_session_id,
-                step_no=body.context.tutor_step_no,
-            )
-            decision = RouteDecision(
-                skill_id="socratic_solver",
-                confidence=0.99,
-                params={
-                    "question": user_message,
-                    "tutor_session_id": body.context.tutor_session_id,
-                    "tutor_action": body.context.tutor_action or "attempt",
-                    "tutor_step_no": body.context.tutor_step_no,
-                    # sgv2（DESIGN §5.1）：client_msg_id 透传（学情事件幂等键）——
-                    # 三层 RouteDecision 分支都要带，漏任何一层该来源的幂等键缺失
-                    "client_msg_id": body.context.client_msg_id,
-                    # V3（§6.2）：交互卡回传透传（tutor_action=interact 时）
-                    **(
-                        {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action
-                        in ("interact", "resume_goal", "enter_next_segment")
-                        and body.context.tutor_interaction
-                        else {}
-                    ),
-                },
-            )
-        elif active_tutor is not None:
-            log.info("chat.tutor_session_sticky", tutor_session_id=str(active_tutor.id))
-            tutor_params: dict = {"question": user_message}
-            # sgv2（DESIGN §6.1/CONTRACT §4.1）：白名单扩 detour_skip/resume——
-            # 两处白名单（此处与下方无会话动作兜底分支）必须同步扩值，只扩一处时
-            # degraded/abandoned 边界下的新动作会掉进 else 意图路由（历史上掉路由
-            # 曾致幻觉出题，下方分支注释即该事故补丁）
-            # V3（CHAIN-DESIGN §6.2）：扩 interact（交互卡作答）与 transfer（考考 AI）；
-            # tutor_interaction（interaction_id/form/payload）随之透传进 socratic_solver
-            # V4（DESIGN §11）：扩 help（「我没思路」结构化求助）/ demo_confirm /
-            # demo_retry（示范确认卡）/ nudge_resume / nudge_hint（对话回合收尾卡）
-            if body.context.tutor_action in (
-                "hint",
-                "answer",
-                "answer_confirm",
-                "attempt",
-                "detour_skip",
-                "resume",
-                "interact",
-                "transfer",
-                "help",
-                "demo_confirm",
-                "demo_retry",
-                "nudge_resume",
-                "nudge_hint",
-                "backtrack",
-                "wait_continue",
-                "share_thought",
-                "resume_goal",
-                "enter_next_segment",
-                "retry_belief",
-                "abandon_problem",
-            ):
-                tutor_params["tutor_action"] = body.context.tutor_action
-                if (
-                    body.context.tutor_action in ("interact", "resume_goal", "enter_next_segment")
-                    and body.context.tutor_interaction
-                ):
-                    tutor_params["tutor_interaction"] = body.context.tutor_interaction
-            tutor_params["client_msg_id"] = body.context.client_msg_id
-            # 活跃会话中继续上传图片/文件：把原图与解析文本带给 v4 引擎，
-            # 由引擎判断“新图无题则澄清并保留原题”（N10）。
-            if attachments_meta:
-                _image_ids = [m["file_id"] for m in attachments_meta if m.get("kind") == "image"]
-                if _image_ids:
-                    tutor_params["image_file_ids"] = _image_ids
-            if attachment_texts:
-                tutor_params["attachment_context"] = "\n".join(attachment_texts)[:4000]
-            decision = RouteDecision(
-                skill_id="socratic_solver",
-                confidence=0.99,
-                params=tutor_params,
-            )
-        elif body.context.tutor_action in (
-            "hint",
-            "answer",
-            "answer_confirm",
-            "attempt",
-            "detour_skip",
-            "resume",
-            "interact",
-            "transfer",
-            "help",
-            "demo_confirm",
-            "demo_retry",
-            "nudge_resume",
-            "nudge_hint",
-            "backtrack",
-            "wait_continue",
-            "share_thought",
-            "resume_goal",
-            "enter_next_segment",
-            "retry_belief",
-            "abandon_problem",
-        ):
-            # 无 active 会话的动作消息（会话刚 revealed/completed）：仍交 socratic 状态机，
-            # 技能侧粘连最近会话幂等重发完整解答或诚实兜底——
-            # 绝不走意图路由（掉路由后模型幻觉自编题目，M2.2 修复）
-            log.info("chat.tutor_action_no_active_session", tutor_action=body.context.tutor_action)
-            decision = RouteDecision(
-                skill_id="socratic_solver",
-                confidence=0.99,
-                params={
-                    "question": user_message,
-                    "tutor_action": body.context.tutor_action,
-                    "client_msg_id": body.context.client_msg_id,
-                    # V3：交互回传透传（interact 动作；tutor_session_id 分支同样带上）
-                    **(
-                        {"tutor_interaction": body.context.tutor_interaction}
-                        if body.context.tutor_action
-                        in ("interact", "resume_goal", "enter_next_segment")
-                        and body.context.tutor_interaction
-                        else {}
-                    ),
-                },
-            )
-        else:
-            # L1-1 状态机 · 预检管线（迭代15 B7）：情绪 > 考试 > 变式 确定性有序检测，
-            # 统一收口到 app.kernel.precheck.run_precheck——原为两段散落代码
-            # （迭代14 练题中心前置拦截 + 迭代10/B2 变式前置路由），现按方案 04 的
-            # 固定优先级合并，且情绪求助永远最先响应。
-            try:
-                from app.kernel.precheck import run_precheck
-
-                pre = run_precheck(user_message, pinned=body.context.skills)
-            except Exception:
-                pre = None
-            if pre and pre.kind == "practice_intent":
-                # 考试/练题中心强意图：落库确认语 + open_page 跳转练题中心
-                # （迭代10 v1.4 统一应答；action 随 envelope 落库，历史回显可还原跳转按钮卡）
-                async for chunk in _practice_intent_events(
-                    db=db,
-                    conversation_id=conversation_id,
-                    parent_msg_id=user_msg.id,
-                    client_msg_id=ai_client_msg_id,
-                    intent=pre.practice_intent,
-                    t_start=t_start,
-                ):
-                    yield chunk
-                return
-            if pre and pre.kind == "page_intent":
-                # 平台页面直达（迭代18）："打开错题本/去学情报告"等 → 零 LLM 确认语
-                # + open_page action；与 practice_intent 同构（落库可回放）
-                async for chunk in _page_intent_events(
-                    db=db,
-                    conversation_id=conversation_id,
-                    parent_msg_id=user_msg.id,
-                    client_msg_id=ai_client_msg_id,
-                    item=pre.page_item,
-                    t_start=t_start,
-                ):
-                    yield chunk
-                return
-
-            intent_router = get_intent_router()
-            # 附件场景路由增强（M2.1 修复）：意图路由的 L0/L2 均看不到附件解析文本，
-            # "请分析我上传的文件 + 数学图片"曾被误判为 chat 直接给答案。
-            # 路由消息拼接附件文本截断版，让 L0 承接词与 L2 FC 都能看到题目内容。
-            route_message = user_message
-            if attachment_texts:
-                joined = "\n".join(attachment_texts)
-                route_message = f"{user_message}\n\n[附件内容]\n{joined[:1500]}"
-            decision = (
-                pre.decision if pre and pre.kind == "route" else None
-            ) or await intent_router.route(
-                route_message,
-                db=db,
-                user_id=user_id,
-                surface=body.context.page or "",
-                request_id=request_id,
-                pinned=body.context.skills,
-            )
-            # params.question 仍用原始用户消息——附件注入在下游统一完成（ADR-018）
-            if decision.params is not None and decision.params.get("question") == route_message:
-                decision.params["question"] = user_message
-            # v3.3 图片附件 → socratic 配图链路：把原图 file_id 带给技能，
-            # figure planner 先用多模态 MiMo 读原题图再构图
-            # （此前规划器只看 OCR 文本，几何体形状全靠猜，实测画出与原题无关的四棱锥）
-            if decision.skill_id == "socratic_solver" and attachments_meta:
-                # L2/FC 决策可能不带 params；此时也要把原图 file_id 注入，
-                # 否则活跃引导中的新图会被静默忽略（N10）。
-                if decision.params is None:
-                    decision.params = {"question": user_message}
-                _image_ids = [m["file_id"] for m in attachments_meta if m.get("kind") == "image"]
-                if _image_ids:
-                    decision.params["image_file_ids"] = _image_ids
-                    log.info("chat.image_files_to_socratic", count=len(_image_ids))
 
         # ④ clarify 分支（ADR-001-5：clarify 后也发 done；M2：落 assistant 消息）
         if decision.need_clarify:
@@ -2071,8 +1856,8 @@ _TUTOR_ACTION_BY_CONTENT = {
 }
 
 
-# L1-1 预检管线（迭代15 B7）：变式/讲解确定性路由实现已迁入 app.kernel.precheck；
-# 保留别名兼容既有测试与历史调用（test_iter10_v14/v111 直接 import 本名，见顶部 import）。
+# retire spike：旧 L1-1 预检管线（app.kernel.precheck）已删除；下方 _page_intent_events /
+# _practice_intent_events 及 tutor 粘连辅助函数当前无调用方，保留待下一轮清理。
 
 
 async def _page_intent_events(
@@ -2355,133 +2140,20 @@ async def _build_regenerate_stream(
             if kb_q is not None:
                 log.info("chat.regenerate_kb_skip", question=kb_q)
 
-    # 迭代10 v1.4：练题中心拦截消息的 regenerate → 重放确定性拦截应答
-    # （确认语 + action 兄弟版本），不再走 chat skill 自由生成
-    # （否则模型可能对话内手写整套卷，且与首次发送形态不一致）
-    target_extra = ((target.envelope or {}).get("meta") or {}).get("extra") or {}
-    if target_extra.get("practice_intent"):
-        from app.services.platform_context import match_practice_intent
-
-        replay_intent = match_practice_intent(user_message)
-        if replay_intent:
-            replay_supersede = [
-                m.id
-                for m in (
-                    await db.execute(
-                        select(Message).where(
-                            Message.parent_id == user_msg.id,
-                            Message.role == "assistant",
-                            Message.deleted_at.is_(None),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            ]
-
-            async def _replay_stream():
-                try:
-                    yield ": open\n\n"
-                    async for chunk in _practice_intent_events(
-                        db=db,
-                        conversation_id=conv.id,
-                        parent_msg_id=user_msg.id,
-                        client_msg_id=f"rg_{uuid.uuid4().hex[:24]}",
-                        intent=replay_intent,
-                        t_start=time.monotonic(),
-                        supersede_ids=replay_supersede,
-                    ):
-                        yield chunk
-                finally:
-                    _release_sse_slot(user_id)
-
-            return StreamingResponse(
-                _replay_stream(),
-                media_type="text/event-stream",
-                headers={
-                    "Cache-Control": "no-cache",
-                    "Connection": "keep-alive",
-                    "X-Accel-Buffering": "no",
-                    "X-Request-Id": request_id,
-                },
-            )
-        # 规则已不再命中（如消息含疑问词被 v1.4 排除）→ 落回下方正常 regenerate 流程
-
-    # 技能决策：直接复用原 assistant 消息的 skill_id/route_info
-    # （跳过意图路由，省时且语义一致）；缺失才重新路由
-    # M2.2 修复：socratic 消息必须恢复 tutor 上下文（tutor_action + tutor_session_id +
-    # _regenerate 快照语义），否则状态机掉出后模型会幻觉自编题目重解
-    inferred_action = _TUTOR_ACTION_BY_CONTENT.get((user_message or "").strip())
-    if _engine_of_conversation(conv) == "student_agent":
-        # R3：regenerate 也按引擎分流；WRITE 禁用（allow_write=False），不重放写入——
-        # 已提交写仅从账本回执显示，新的写只在新的用户回合经确认执行。
-        log.info("chat.regenerate.student_agent", conversation_id=str(conv.id))
-        decision = _student_agent_decision(
-            user_message=user_message,
-            client_msg_id=str(user_msg.client_msg_id or ""),
-            workspace=getattr(conv, "active_role", "student") or "student",
-            attachments=user_msg.attachments or None,
-            attachment_texts=attachment_texts or None,
-            focus=getattr(conv, "focus", None),
-            allow_write=False,
-        )
-    elif target.skill_id == "socratic_solver":
-        route_info = target.route_info or {}
-        extra = ((target.envelope or {}).get("meta") or {}).get("extra") or {}
-        params: dict = {"question": user_message, "_regenerate": True}
-        tutor_action = extra.get("tutor_action") or inferred_action
-        if tutor_action:
-            params["tutor_action"] = tutor_action
-        if extra.get("session_id"):
-            params["tutor_session_id"] = extra["session_id"]
-        decision = RouteDecision(
-            skill_id="socratic_solver",
-            confidence=float(route_info.get("confidence") or 0.99),
-            params=params,
-        )
-    elif inferred_action and await _find_latest_tutor_session(
-        db, str(conv.id), user_id, include_ended=True
-    ):
-        # 原消息是引导动作但当时掉出了状态机（如会话结束后点的「直接看答案」
-        # 被路由成 chat 并幻觉出题）：重新生成时纠正回 socratic 状态机
-        decision = RouteDecision(
-            skill_id="socratic_solver",
-            confidence=0.99,
-            params={
-                "question": user_message,
-                "tutor_action": inferred_action,
-                "_regenerate": True,
-            },
-        )
-    elif target.skill_id:
-        route_info = target.route_info or {}
-        decision = RouteDecision(
-            skill_id=target.skill_id,
-            confidence=float(route_info.get("confidence") or 0.99),
-            params={"question": user_message},
-        )
-    else:
-        # L1-1 预检（迭代15 B7）：重生成与首发走同一条确定性管线——
-        # 此前 regenerate 只走 LLM 路由，「举一反三」点重新生成可能被改判 chat，
-        # 与首发 smart_quiz 不一致（L1-3 同句一致性漏洞）。
-        # practice_intent 分支不会到达这里：命中时上方 replay 已先行返回。
-        try:
-            from app.kernel.precheck import run_precheck
-
-            pre = run_precheck(user_message, pinned=None)
-        except Exception:
-            pre = None
-        intent_router = get_intent_router()
-        decision = (
-            pre.decision if pre and pre.kind == "route" else None
-        ) or await intent_router.route(
-            user_message,
-            db=db,
-            user_id=user_id,
-            surface="",
-            request_id=request_id,
-            pinned=None,
-        )
+    # 技能决策：retire spike 删除旧编排层（socratic 快照重放 / practice_intent
+    # 重放 / precheck / 意图路由）后，重生成一律按 student_agent 重跑。
+    # R3：WRITE 禁用（allow_write=False），不重放写入——已提交写仅从账本回执显示，
+    # 新的写只在新的用户回合经确认执行。
+    log.info("chat.regenerate.student_agent", conversation_id=str(conv.id))
+    decision = _student_agent_decision(
+        user_message=user_message,
+        client_msg_id=str(user_msg.client_msg_id or ""),
+        workspace=getattr(conv, "active_role", "student") or "student",
+        attachments=user_msg.attachments or None,
+        attachment_texts=attachment_texts or None,
+        focus=getattr(conv, "focus", None),
+        allow_write=False,
+    )
 
     # 该 user 消息的全部 assistant 子版本（含 target）在新版本落库时 supersede
     supersede_ids = [
@@ -2704,61 +2376,20 @@ async def _build_edit_stream(
             if kb_q is not None:
                 log.info("chat.edit_kb_skip", question=kb_q)
 
-    # 引导式解题会话粘连（与 chat 同一规则，M2.2 补齐）：
-    # 会话内有 active tutor_session 时编辑后的作答直接交 socratic 状态机重判，
-    # 跳过 LLM 意图路由（掉路由会丢引导上下文）
-    engine = _engine_of_conversation(conv)
-    active_tutor = (
-        None
-        if engine == "student_agent"
-        else await _find_active_tutor_session(db, str(conv.id), user_id)
+    # 技能决策：retire spike 删除旧编排层（active-tutor 粘连 / precheck / 意图路由）
+    # 后，编辑重发一律按 student_agent 重跑。
+    # R3：WRITE 禁用（allow_write=False），避免模型在本回合随意产生历史副作用
+    # （新写只在明确的新用户回合经确认执行）。
+    log.info("chat.edit.student_agent", conversation_id=str(conv.id))
+    decision = _student_agent_decision(
+        user_message=new_text,
+        client_msg_id=str(new_user_msg.client_msg_id or ""),
+        workspace=getattr(conv, "active_role", "student") or "student",
+        attachments=new_user_msg.attachments or None,
+        attachment_texts=attachment_texts or None,
+        focus=getattr(conv, "focus", None),
+        allow_write=False,
     )
-    if engine == "student_agent":
-        # R3：edit 也按引擎分流；WRITE 禁用（allow_write=False），避免模型在本回合
-        # 随意产生历史副作用（新写只在明确的新用户回合经确认执行）。
-        log.info("chat.edit.student_agent", conversation_id=str(conv.id))
-        decision = _student_agent_decision(
-            user_message=new_text,
-            client_msg_id=str(new_user_msg.client_msg_id or ""),
-            workspace=getattr(conv, "active_role", "student") or "student",
-            attachments=new_user_msg.attachments or None,
-            attachment_texts=attachment_texts or None,
-            focus=getattr(conv, "focus", None),
-            allow_write=False,
-        )
-    elif active_tutor is not None:
-        log.info("chat.edit_tutor_session_sticky", tutor_session_id=str(active_tutor.id))
-        decision = RouteDecision(
-            skill_id="socratic_solver",
-            confidence=0.99,
-            params={"question": new_text},
-        )
-    else:
-        # 正常意图路由（拼附件截断版，与 chat 同一规则）
-        # L1-1 预检（B7）：编辑后的消息同样先过确定性管线，保证三条路径行为一致
-        try:
-            from app.kernel.precheck import run_precheck
-
-            pre = run_precheck(new_text, pinned=None)
-        except Exception:
-            pre = None
-        intent_router = get_intent_router()
-        route_message = new_text
-        if attachment_texts:
-            joined = "\n".join(attachment_texts)
-            route_message = f"{new_text}\n\n[附件内容]\n{joined[:1500]}"
-        decision = (
-            pre.decision if pre and pre.kind == "route" else None
-        ) or await intent_router.route(
-            route_message,
-            db=db,
-            user_id=user_id,
-            surface="",
-            request_id=request_id,
-            pinned=None,
-        )
-        if decision.params is not None and decision.params.get("question") == route_message:
-            decision.params["question"] = new_text
 
     # 取消键 + 标题并发兜底（标题仍默认时）
     cancel_key = f"{conv.id}:{new_user_msg.client_msg_id}"

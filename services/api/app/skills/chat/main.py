@@ -27,6 +27,16 @@ EMOTION_MAX_ROUNDS = 2
 # 视频意图命中 → 实时检索B站出卡片；同时作为 _butler_lookup 学情分支的互斥护栏（F4）。
 _VIDEO_INTENT_RE = re.compile(r"视频|讲解视频|B站|b站|看课|教程|推荐资源")
 
+# 平台数据查询护栏表（原 kernel/router._PLATFORM_QUERY_RE；旧编排层退役后
+# 随唯一使用点迁入本文件，词表与语义保持原样）——用于 _butler_lookup 学情分支：
+# 学情/错题本/任务/学习状态等查询走真实数据注入，不被解题技能劫持。
+_PLATFORM_QUERY_RE = re.compile(
+    r"学情|错题本|掌握度|掌握情况|薄弱点|薄弱环节|学习报告|学情报告|学习情况|"
+    r"学习数据|我的数据|学习记录|做题记录|答题记录|正确率|得分率|成绩|"
+    r"任务|作业|打卡|排名|积分|成长|学习计划|复习计划|"
+    r"学习状态|视频|讲解视频|B站|b站"
+)
+
 # 「加入错题本 + 错因」是真实写操作：确定性解析题干与自述错因并落库，
 # 不再让模型口头宣称"已加入"而数据库没有任何记录。
 _ERROR_BOOK_ADD_RE = re.compile(
@@ -379,7 +389,7 @@ class ChatSkill(SkillExecutor):
             # 安抚→行动+轻量提问），R3+ 收束回流（FailedESConv：原地共情=失败对话）。
             emotion = params.get("emotion")
             if emotion:
-                from app.kernel.precheck import count_emotion_streak
+                from app.kernel.emotion import count_emotion_streak
 
                 rounds = count_emotion_streak(getattr(working_memory, "recent_messages", None))
                 messages.append(
@@ -855,10 +865,9 @@ class ChatSkill(SkillExecutor):
             # 迭代20 P2 修复（双层回归的第②层）：触发面改为
             # 【旧关键词表（原样保留，一词不删——_PLATFORM_QUERY_RE 缺 薄弱/最弱族/
             #   不会/没掌握/短板/漏洞 等 19 词，纯替换会复发迭代18 事故）】
-            # ∪【kernel/router._PLATFORM_QUERY_RE（路由护栏同源表，补 学习情况/
+            # ∪【本文件 _PLATFORM_QUERY_RE（原路由护栏同源表迁入，补 学习情况/
             #   学习状态/学习数据/成绩/正确率 等新说法——"学习情况"无连续子串"学情"，
             #   旧表不命中，这正是「分析我的学习情况→数据不在我手上」的根因）】。
-            # 懒导入 kernel.router：其只依赖 models+providers，无 skills 反向依赖，无环。
             # 另加 not _VIDEO_INTENT_RE 护栏（F4 三重保险之一）：视频轮不出学情强指令。
             _profile_hit = any(
                 k in q_clean
@@ -888,8 +897,6 @@ class ChatSkill(SkillExecutor):
                 )
             )
             if not _profile_hit:
-                from app.kernel.router import _PLATFORM_QUERY_RE
-
                 _profile_hit = bool(_PLATFORM_QUERY_RE.search(q))
             if _profile_hit and not _VIDEO_INTENT_RE.search(q):
                 from app.services.learning_profile import get_learning_profile_service

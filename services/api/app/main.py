@@ -52,7 +52,6 @@ from app.gateway.butler_router import router as butler_router
 from app.gateway.class_ext_router import router as class_ext_router
 from app.gateway.exam_router import router as exam_router
 from app.gateway.figures_router import router as figures_router
-from app.gateway.growth_router import agent_ext_router as growth_agent_ext_router
 from app.gateway.growth_router import router as growth_router
 from app.gateway.integration_router import router as integration_router
 from app.gateway.kb_router import router as kb_router
@@ -281,7 +280,6 @@ app.include_router(search_router)  # /api/search/*（自带 prefix）
 app.include_router(
     growth_router
 )  # /api/student/growth|practice|error-records|report|knowledge-graph/*（自带 prefix）
-app.include_router(growth_agent_ext_router)  # /api/agent/route-intent（自带 prefix）
 app.include_router(class_ext_router)  # /api/classes/{id}/feed|hot-errors（迭代16 第二批模块7）
 app.include_router(video_router)  # /api/student/videos（资源中心：B 站视频，自带 prefix）
 app.include_router(student_router)  # /api/student/*（自带 prefix）
