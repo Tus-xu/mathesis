@@ -10,7 +10,7 @@
   >
     <div class="sk-head">
       <span class="sk-icon" aria-hidden="true">📘</span>
-      <div class="sk-title">{{ titleText }}</div>
+      <div class="sk-title"><LatexText :text="titleText" /></div>
       <span class="sk-source" :class="sourceKind === 'textbook' ? 'is-textbook' : 'is-ai'">
         {{ sourceLabel }}
       </span>
@@ -75,6 +75,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import MarkdownView from '@/components/MarkdownView.vue'
+import LatexText from '@/components/LatexText.vue'
 import MathFigure from './MathFigure.vue'
 import GraphBlock from './GraphBlock.vue'
 import SocraticCitations from './SocraticCitations.vue'

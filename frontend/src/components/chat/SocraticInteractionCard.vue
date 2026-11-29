@@ -16,7 +16,7 @@
          · edit_count：子组件 edit 事件汇总上行（§3.5 数据飞轮 R5 脆弱掌握判据）。 -->
     <div class="si-head">
       <span v-if="stageZh" class="si-stage">{{ stageZh }}</span>
-      <span class="si-lead">{{ leadText }}</span>
+      <span class="si-lead"><LatexText :text="leadText" /></span>
       <span v-if="formZh" class="si-form" :title="formBadgeTitle">{{ formZh }}</span>
     </div>
 
@@ -109,6 +109,7 @@ import FigureSlider from './interaction/FigureSlider.vue'
 import ExprInput from './interaction/ExprInput.vue'
 import SymbolPalette from './SymbolPalette.vue'
 import SocraticCitations from './SocraticCitations.vue'
+import LatexText from '@/components/LatexText.vue'
 
 const props = defineProps({
   /** CHAIN-DESIGN §6.1 信封 + sgv4 §3.2 扩展（全 optional）：

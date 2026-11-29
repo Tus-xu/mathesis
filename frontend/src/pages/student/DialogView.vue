@@ -50,6 +50,7 @@
             @complete-action="onCompleteAction"
             @interaction-submit="onInteractionSubmit"
             @need-problem="onNeedProblem"
+            @knowledge-dismiss="onKnowledgeDismiss"
           />
 
         </template>
@@ -462,6 +463,15 @@ function sendText(text) {
  * msg.usedChoices[cardIndex]（模型层契约 markChoiceUsed，与 DualView 同源），
  * 流式中点击被拒不置灰，不留「已选未发送」假状态；
  * 检验题作答（stepNo=null）与历史步重放卡同走本路径。 */
+function onKnowledgeDismiss(card) {
+  if (chat.streaming.value) return
+  chat.doSend('回到题目，继续刚才的步骤。', {
+    tutorAction: 'resume',
+    tutorSessionId: card?.session_id || '',
+    skillKeys: ['socratic'],
+  })
+}
+
 function onSocraticChoice(payload) {
   const text = typeof payload === 'string' ? payload : payload?.text
   if (!text || chat.streaming.value) return

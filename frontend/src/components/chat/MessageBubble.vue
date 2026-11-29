@@ -109,7 +109,7 @@
           <!-- sgv3（CHAIN-DESIGN §3.1③）：reading 开场 start 卡省略 steps_count（求解并行，
                步数未定）——缺省不显示「共 ? 步」，字段全防御渲染 -->
           <div v-else-if="cardType(c) === 'socratic_start'" class="soc-tag">
-            🧭 引导式解题{{ c.steps_count ? ` · 共 ${c.steps_count} 步` : ' · 先读题理解' }}{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
+            🧭 {{ c.engine === 'teaching_agent_v1' ? 'AI 导师已就位' : '引导式解题' }}{{ c.engine === 'teaching_agent_v1' ? '' : (c.steps_count ? ` · 共 ${c.steps_count} 步` : ' · 先读题理解') }}{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
           </div>
           <!-- sgv2 进度卡（DESIGN §6.2：由不渲染改为渲染为紧凑进度条；旧历史消息缺字段时隐藏） -->
           <div v-else-if="cardType(c) === 'socratic_progress' && hasProgressData(c)" class="soc-progress">
