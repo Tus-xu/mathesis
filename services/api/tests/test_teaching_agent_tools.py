@@ -88,7 +88,7 @@ async def test_check_math_valid_equivalent_expression(monkeypatch):
         calls.append((a, b))
         return True
 
-    monkeypatch.setattr(ta_tools, "exprs_equivalent", fake_equivalent)
+    monkeypatch.setattr(ta_tools.mathcheck, "exprs_equivalent", fake_equivalent)
 
     out = await _run("check_math", {"expr": "2 sin x cos x", "expected": "sin 2x"})
 
@@ -112,7 +112,7 @@ async def test_check_math_invalid_expression_is_invalid(monkeypatch):
     async def fake_equivalent(a, b, **kwargs):
         return False
 
-    monkeypatch.setattr(ta_tools, "exprs_equivalent", fake_equivalent)
+    monkeypatch.setattr(ta_tools.mathcheck, "exprs_equivalent", fake_equivalent)
 
     out = await _run("check_math", {"expr": "sin x", "expected": "cos x"})
 
@@ -124,7 +124,7 @@ async def test_check_math_unknown_when_sandbox_raises(monkeypatch):
     async def boom(a, b, **kwargs):
         raise RuntimeError("sandbox down")
 
-    monkeypatch.setattr(ta_tools, "exprs_equivalent", boom)
+    monkeypatch.setattr(ta_tools.mathcheck, "exprs_equivalent", boom)
 
     out = await _run("check_math", {"expr": "2sinxcosx", "expected": "sin2x"})
 
@@ -221,7 +221,7 @@ async def test_retrieve_textbook_reports_retrieval_failed_on_exception(monkeypat
     async def boom(*args, **kwargs):
         raise RuntimeError("rag offline")
 
-    monkeypatch.setattr(ta_tools, "retrieve_knowledge", boom)
+    monkeypatch.setattr(ta_tools.g4knowledge, "retrieve", boom)
 
     out = await _run("retrieve_textbook", {"query": "定义域"})
 

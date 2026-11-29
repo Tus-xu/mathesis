@@ -23,8 +23,8 @@ import structlog
 
 from app.services import figure_renderer, kp_graph
 
-from ..guided_v4.knowledge import retrieve as retrieve_knowledge
-from ..mathcheck import exprs_equivalent
+from .. import mathcheck
+from ..guided_v4 import knowledge as g4knowledge
 
 logger = structlog.get_logger(__name__)
 
@@ -126,7 +126,7 @@ async def _check_math(args: dict, *, st: dict, plan: dict) -> dict:
     if not expr or not expected:
         return _fail("check_math", "invalid_args")
     try:
-        equivalent = await exprs_equivalent(expr, expected)
+        equivalent = await mathcheck.exprs_equivalent(expr, expected)
     except Exception as exc:  # noqa: BLE001 - 沙箱不可用不得判错
         logger.info("teaching_agent.check_math_failed", error=str(exc)[:160])
         equivalent = None
@@ -195,7 +195,7 @@ async def _retrieve_textbook(args: dict, *, ctx: Any, session: Any, st: dict) ->
         kp_codes = [kp_code]
 
     try:
-        kctx = await retrieve_knowledge(
+        kctx = await g4knowledge.retrieve(
             getattr(ctx, "db", None),
             getattr(ctx, "rag", None),
             problem,
