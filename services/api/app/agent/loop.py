@@ -303,17 +303,35 @@ def _validate_args(tool: StudentTool, raw_arguments: Any) -> tuple[Any, str | No
         return None, f"invalid_arguments: {location}: {first.get('msg', 'invalid')}"[:200]
 
 
+def _json_safe(value: Any) -> Any:
+    """把任意工具结果归一为可 JSON 序列化（dataclass/Pydantic 等降级为 str）。
+
+    工具可能返回 FocusRef 等非 JSON 对象；事件要经 SSE `json.dumps` 与 envelope
+    JSONB 落库，任何不可序列化对象都不能让整条流崩溃。
+    """
+    def _default(obj: Any) -> Any:
+        dump = getattr(obj, "model_dump", None)
+        if callable(dump):
+            return dump()
+        return str(obj)
+
+    try:
+        return json.loads(json.dumps(value, ensure_ascii=False, default=_default))
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _result_event(call: dict[str, Any], result: ToolResult) -> dict[str, Any]:
     """工具结果的稳定事件形状（同时用于回灌模型与前端折叠面板）。"""
     return {
         "tool_call_id": call["id"],
         "name": call["name"],
         "status": result.status,
-        "data": result.data,
-        "cards": result.cards,
-        "citation": result.citation,
+        "data": _json_safe(result.data),
+        "cards": _json_safe(result.cards),
+        "citation": _json_safe(result.citation),
         "error": result.error,
-        "object_ref": result.object_ref,
+        "object_ref": _json_safe(result.object_ref),
     }
 
 

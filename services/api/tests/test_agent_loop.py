@@ -396,3 +396,18 @@ async def test_internal_tool_cannot_be_called_by_model():
     assert len(results) == 1
     assert results[0]["status"] == "failed"
     assert "internal" in str(results[0]["error"]).lower()
+
+def test_result_event_is_json_safe_with_focusref():
+    """工具结果含 FocusRef 等非 JSON 对象时，事件仍可序列化（真实事故回归）。"""
+    import json as _json
+
+    from app.agent.contracts import FocusRef
+    from app.agent.loop import _result_event
+    from app.agent.tools.base import ToolResult
+
+    ev = _result_event(
+        {"id": "c1", "name": "tutor.start"},
+        ToolResult(status="completed", data={"focus": FocusRef(kind="tutor_session", id="s1")}),
+    )
+    _json.dumps(ev)  # 不抛 TypeError 即通过
+    assert ev["data"]["focus"]["id"] == "s1"

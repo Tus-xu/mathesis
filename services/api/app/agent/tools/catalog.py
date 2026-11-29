@@ -16,9 +16,11 @@ from collections.abc import Iterable
 
 from app.agent.tools.base import StudentTool, StudentToolRegistry
 from app.agent.tools.errors import ErrorSave
+from app.agent.tools.graph import KnowledgePrerequisites
 from app.agent.tools.knowledge import KnowledgeRetrieve
 from app.agent.tools.learner import LearnerGetProfile
 from app.agent.tools.learning import LearningRecordEvidence
+from app.agent.tools.practice import PracticeGenerateVariant
 from app.agent.tools.problem import ProblemInspect
 from app.agent.tools.tasks import ClassroomCreate, LessonDeckGenerate
 from app.agent.tools.tutor import TutorContinue, TutorStart
@@ -36,7 +38,9 @@ from app.agent.tools.tutor import TutorContinue, TutorStart
 DEFAULT_TOOLS: tuple[StudentTool, ...] = (
     LearnerGetProfile(),
     KnowledgeRetrieve(),
+    KnowledgePrerequisites(),
     ProblemInspect(),
+    PracticeGenerateVariant(),
     ErrorSave(),
     LearningRecordEvidence(),
     TutorStart(),

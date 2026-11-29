@@ -253,7 +253,9 @@ def test_default_registry_builder_without_tools_uses_default_catalog():
             "error.save",
             "learner.get_profile",
             "knowledge.retrieve",
+            "knowledge.prerequisites",
             "problem.inspect",
+            "practice.generate_variant",
             "learning.record_evidence",
             "tutor.start",
             "tutor.continue",
@@ -289,7 +291,9 @@ def test_default_catalog_registers_readonly_tools():
             "error.save",
             "learner.get_profile",
             "knowledge.retrieve",
+            "knowledge.prerequisites",
             "problem.inspect",
+            "practice.generate_variant",
             "learning.record_evidence",
             "tutor.start",
             "tutor.continue",
@@ -301,9 +305,11 @@ def test_default_catalog_registers_readonly_tools():
     assert [s["function"]["name"] for s in schemas] == [
         "classroom.create",
         "error.save",
+        "knowledge.prerequisites",
         "knowledge.retrieve",
         "learner.get_profile",
         "lesson.deck.generate",
+        "practice.generate_variant",
         "problem.inspect",
         "tutor.continue",
         "tutor.start",
@@ -366,7 +372,7 @@ def test_knowledge_retrieve_passes_user_allowlist_and_scope(monkeypatch):
 
     assert fake.calls, "pipeline.retrieve 必须被调用"
     call = fake.calls[0]
-    assert call["query"] == "集合"
+    assert "集合" in call["query"]  # 经 guided_v4 组装（题意/学生问题前缀）
     assert call["scope"] == "student"
     assert call["uploader_allowlist"] == ["u-1"]
     assert result.status == "completed"
@@ -667,7 +673,7 @@ def test_tutor_start_collects_card_events_and_drops_result_meta(monkeypatch):
     # tutor_session_id 从 socratic_start 卡透传出来
     assert result.data["tutor_session_id"] == "ts-1"
     focus = result.data["focus"]
-    assert focus is not None and focus.kind == "tutor_session" and focus.id == "ts-1"
+    assert focus is not None and focus["kind"] == "tutor_session" and focus["id"] == "ts-1"
     # 委托参数与身份上下文透传
     assert fake.calls and fake.calls[0]["params"]["question"] == "解方程 x^2-2x-3=0"
     assert fake.calls[0]["ctx"].user_id == "u-1"
@@ -983,3 +989,101 @@ def test_lesson_deck_generate_returns_unavailable_without_pptx():
     assert result.object_ref is None
     assert result.cards == []
     assert result.error
+
+
+# ===================================================================== #
+#  知识图谱工具 knowledge.prerequisites（新增）
+# ===================================================================== #
+
+import uuid as _uuid  # noqa: E402
+from sqlalchemy import delete as _delete  # noqa: E402
+
+from app.agent.tools.graph import KnowledgePrerequisites, KnowledgePrerequisitesArgs  # noqa: E402
+from app.models.database import async_session_factory as _asf  # noqa: E402
+from app.models.growth import KpPrerequisite as _KpPre  # noqa: E402
+from app.models.knowledge_point import KnowledgePoint as _KP  # noqa: E402
+
+
+async def test_knowledge_prerequisites_returns_chain():
+    code = "UT-KP-QE"
+    pre = "UT-KP-FACTOR"
+    async with _asf() as db:
+        await db.execute(_delete(_KpPre).where(_KpPre.kp_code == code))
+        await db.execute(_delete(_KP).where(_KP.code.in_([code, pre])))
+        db.add(_KP(id=_uuid.uuid4(), code=code, name="一元二次方程", aliases=[]))
+        db.add(_KP(id=_uuid.uuid4(), code=pre, name="因式分解", aliases=[]))
+        db.add(_KpPre(kp_code=code, prereq_code=pre, source="seed", confidence=0.9, status="approved"))
+        await db.commit()
+        ctx = ActorContext(
+            user_id="00000000-0000-0000-0000-000000000001",
+            role="student",
+            workspace="student",
+            conversation_id="c",
+            engine="student_agent",
+            trace_id="t",
+        )
+        res = await KnowledgePrerequisites().run(ctx, KnowledgePrerequisitesArgs(kp_code=code), db)
+        assert res.status == "completed"
+        assert res.data["found"] is True
+        assert pre in {p["kp_code"] for p in res.data["prerequisites"]}
+
+
+async def test_knowledge_prerequisites_unknown_topic_is_explicit():
+    ctx = ActorContext(
+        user_id="00000000-0000-0000-0000-000000000001",
+        role="student",
+        workspace="student",
+        conversation_id="c",
+        engine="student_agent",
+        trace_id="t",
+    )
+    async with _asf() as db:
+        res = await KnowledgePrerequisites().run(ctx, KnowledgePrerequisitesArgs(topic="不存在的知识点XYZ"), db)
+    assert res.status == "completed"
+    assert res.data.get("found") is False
+
+
+# ===================================================================== #
+#  出题工具 practice.generate_variant（委托 smart_quiz）
+# ===================================================================== #
+
+async def test_practice_generate_variant_forwards_quiz_card(monkeypatch):
+    from app.agent.tools import practice as practice_mod
+
+    class _FakeQuiz:
+        async def run(self, params, ctx):
+            yield {"type": "status", "data": {"stage": "generating"}}
+            yield {"type": "card", "data": {"card_type": "quiz_set", "items": [{"stem": "x^2-7x+12=0"}]}}
+            yield {"type": "token", "data": {"text": "不该转发"}}
+
+    monkeypatch.setattr(practice_mod, "_get_smart_quiz_executor", lambda: _FakeQuiz())
+    ctx = ActorContext(
+        user_id="00000000-0000-0000-0000-000000000001", role="student", workspace="student",
+        conversation_id="c", engine="student_agent", trace_id="t",
+    )
+    res = await practice_mod.PracticeGenerateVariant().run(
+        ctx, practice_mod.PracticeGenerateVariantArgs(count=1), object()  # type: ignore[arg-type]
+    )
+    assert res.status == "completed"
+    assert any((c.get("data") or {}).get("card_type") == "quiz_set" for c in res.cards)
+    assert all(c.get("type") != "token" for c in res.cards)
+
+
+async def test_practice_generate_variant_no_card_is_failed(monkeypatch):
+    from app.agent.tools import practice as practice_mod
+
+    class _EmptyQuiz:
+        async def run(self, params, ctx):
+            if False:
+                yield {}
+            return
+
+    monkeypatch.setattr(practice_mod, "_get_smart_quiz_executor", lambda: _EmptyQuiz())
+    ctx = ActorContext(
+        user_id="00000000-0000-0000-0000-000000000001", role="student", workspace="student",
+        conversation_id="c", engine="student_agent", trace_id="t",
+    )
+    res = await practice_mod.PracticeGenerateVariant().run(
+        ctx, practice_mod.PracticeGenerateVariantArgs(), object()  # type: ignore[arg-type]
+    )
+    assert res.status == "failed"

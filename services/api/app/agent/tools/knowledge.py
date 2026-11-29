@@ -48,25 +48,30 @@ class KnowledgeRetrieve:
         if not query:
             return ToolResult(status="failed", error="empty_query")
 
-        pipeline = get_rag_pipeline()
-        result = await pipeline.retrieve(
-            query,
+        # 复用引导式解题既有的知识上下文工具集（guided_v4.knowledge）。
+        # 它是底层唯一 RAG+图谱取证入口（多 query 扩展、RRF、覆盖度、degraded、
+        # 引用只来自真实切片），新增 Agent 工具只做适配，不另造一套检索。
+        from app.skills.socratic_solver.guided_v4 import knowledge as gv_knowledge
+
+        kc = await gv_knowledge.retrieve(
             db=db,
-            scope="student",
+            rag=get_rag_pipeline(),
+            problem_text="",
+            goal_text="",
+            student_text=query,
             uploader_allowlist=[ctx.user_id],
         )
 
         chunks = [
             {
-                "chunk_id": str(chunk.chunk_id),
-                "doc_id": str(chunk.doc_id),
-                "doc_title": chunk.doc_title or "",
-                "content": chunk.content or "",
-                "score": float(chunk.score or 0.0),
-                "raw_score": float(chunk.raw_score or 0.0),
-                "meta": dict(chunk.meta or {}),
+                "chunk_id": str(c.get("chunk_id") or ""),
+                "doc_id": str(c.get("doc_id") or ""),
+                "doc_title": c.get("doc_title") or "",
+                "content": c.get("quote") or "",
+                "score": float(c.get("score") or 0.0),
+                "kp_code": c.get("kp_code"),
             }
-            for chunk in result.chunks
+            for c in (kc.chunks or [])
         ]
         top_k = getattr(args, "top_k", None)
         if top_k is not None:
@@ -86,8 +91,10 @@ class KnowledgeRetrieve:
             data={
                 "chunks": chunks,
                 "sources": sources,
-                "answerable": bool(result.answerable),
-                "refuse_reason": result.refuse_reason or "",
+                "answerable": bool(chunks),
+                "coverage": float(kc.coverage or 0.0),
+                "degraded": kc.degraded or "",
+                "kg_path": kc.kg_path or [],
             },
             citation=citation,
         )

@@ -3532,7 +3532,8 @@ async def delete_memory(
 
 
 def _sse(event_type: str, data: dict) -> str:
-    return f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    # default=str 兜底：工具/卡片载荷若混入非 JSON 对象，也不能让整条 SSE 断流。
+    return f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 async def _socratic_chat_stream(

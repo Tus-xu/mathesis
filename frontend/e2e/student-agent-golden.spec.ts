@@ -82,3 +82,78 @@ test('G12 韧性：懒加载失败可恢复，最终不白屏（真实后端）'
   expect(children).toBeGreaterThan(0)
   await page.screenshot({ path: `${dir}/01-initial.png` })
 })
+
+
+async function sendOne(page: any, message: string) {
+  await page.locator('textarea').first().fill(message)
+  await page.locator('.ci-send').click()
+  await page.waitForSelector('.ci-stop', { timeout: 30_000 })
+  await page.waitForSelector('.ci-stop', { state: 'detached', timeout: 200_000 })
+  await page.waitForTimeout(300)
+}
+
+test('KB 真检索：命中本人资料并给出出处', async ({ page }) => {
+  await login(page)
+  await sendAndCapture(page, `${OUT}/kb_retrieve_real`, '从我的资料里找一下一元二次方程求根公式的原文，并给出出处。')
+})
+
+test('知识图谱：查询前置知识链', async ({ page }) => {
+  await login(page)
+  await sendAndCapture(page, `${OUT}/graph_prereq`, '用知识图谱查一下「一元二次方程求根公式」这个知识点，需要先掌握哪些前置知识？')
+})
+
+test('高强度多轮对话：连续 6 轮上下文连续、无报错', async ({ page }) => {
+  await login(page)
+  const dir = `${OUT}/multiturn_6`
+  fs.mkdirSync(dir, { recursive: true })
+  const errors: string[] = []
+  page.on('console', (m: any) => { if (m.type() === 'error') errors.push(m.text()) })
+  page.on('pageerror', (e: any) => errors.push(String(e)))
+  await page.goto('/dialog', { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('textarea', { timeout: 30_000 })
+  const turns = [
+    '从我的资料里找一下一元二次方程求根公式。',
+    '那判别式大于0代表什么？',
+    '举个判别式等于0的例子。',
+    '用一句话总结判别式的作用。',
+    '回到 x^2-5x+6=0，用因式分解怎么做？',
+    '帮我出一道同类型的变式题练练。',
+  ]
+  for (const m of turns) await sendOne(page, m)
+  await page.screenshot({ path: `${dir}/final.png`, fullPage: false })
+  const threadText = await page.locator('.dialog-messages').innerText()
+  expect(threadText).not.toContain('服务繁忙')
+  expect(threadText).not.toContain('全部模型调用失败')
+  const bubbles = await page.locator('.dialog-messages .msg-row').count()
+  expect(bubbles).toBeGreaterThanOrEqual(10)
+  fs.writeFileSync(`${dir}/console-errors.json`, JSON.stringify(errors, null, 2))
+  expect(errors.filter((e) => /Uncaught|TypeError|ReferenceError/.test(e)), errors.join('\n')).toHaveLength(0)
+})
+
+test('知识图谱页面：/me?tab=graph 渲染', async ({ page }) => {
+  await login(page)
+  const dir = `${OUT}/graph_page`
+  fs.mkdirSync(dir, { recursive: true })
+  await page.goto('/me?tab=graph', { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('#app')
+  await page.waitForTimeout(2500)
+  await page.screenshot({ path: `${dir}/01-graph.png`, fullPage: false })
+})
+
+
+test('变式出题：真实生成题卡', async ({ page }) => {
+  await login(page)
+  const dir = `${OUT}/practice_variant`
+  fs.mkdirSync(dir, { recursive: true })
+  const errors: string[] = []
+  page.on('console', (m: any) => { if (m.type() === 'error') errors.push(m.text()) })
+  page.on('pageerror', (e: any) => errors.push(String(e)))
+  await page.goto('/dialog', { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('textarea', { timeout: 30_000 })
+  await sendOne(page, '帮我出一道同类型的变式题练练。')
+  const text = await page.locator('.dialog-messages').innerText()
+  await page.screenshot({ path: `${dir}/04-result.png`, fullPage: false })
+  fs.writeFileSync(`${dir}/console-errors.json`, JSON.stringify(errors, null, 2))
+  expect(text).not.toContain('服务繁忙')
+  expect(errors.filter((e) => /Uncaught|TypeError|ReferenceError/.test(e)), errors.join('\n')).toHaveLength(0)
+})

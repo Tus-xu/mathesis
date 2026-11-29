@@ -131,7 +131,10 @@ async def _delegate(
     return ToolResult(
         status="completed",
         cards=cards,
-        data={"tutor_session_id": resolved_session_id, "focus": focus},
+        data={
+            "tutor_session_id": resolved_session_id,
+            "focus": focus.model_dump() if focus is not None else None,
+        },
     )
 
 
