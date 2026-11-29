@@ -107,8 +107,16 @@ def _bump_blocked(st: dict) -> None:
         disclosure["blocked_leaks"] = 1
 
 
+_MULTIPART_ANSWER_RE = re.compile(r"（[0-9一二三四五六七八九十]+）|\([0-9]+\)|；|;|\n")
+
+
+def _is_multipart_answer(final_answer: str) -> bool:
+    """终答是否由多个小问/多段值组成（如「（1）…；（2）…」）。"""
+    return bool(_MULTIPART_ANSWER_RE.search(final_answer or ""))
+
+
 def _final_answer_leak(text: str, norm_text: str, final_answer: str) -> bool:
-    """最终答案泄露（直接包含 / 归一化包含 / 短数字答案语境）。"""
+    """最终答案泄露（直接包含 / 归一化包含 / 单值答案的关键量变体）。"""
     if not final_answer:
         return False
     if len(final_answer) >= 2 and final_answer in text:
@@ -116,7 +124,12 @@ def _final_answer_leak(text: str, norm_text: str, final_answer: str) -> bool:
     norm_final = normalize_for_compare(final_answer)
     if len(norm_final) >= 3 and norm_final in norm_text:
         return True
-    # 复用 find_leak 的短答案语境与等式右值关键量补偿逻辑。
+    # 多段终答的逐段泄露由 source_step_indices 的 future_step 检查负责。
+    # 共享 find_leak 的“等式右值关键量”会把「k∈Z」这类通用记号拆成答案片段，
+    # 使正常讲解被整段替换（G08：知识卡后回到定义域）。
+    if _is_multipart_answer(final_answer):
+        return False
+    # 复用 find_leak 的短答案语境与单值答案关键量补偿逻辑。
     return find_leak(text, {"final_answer": final_answer}, 0) == "final_answer"
 
 
@@ -137,7 +150,10 @@ def guard_visible_text(text: str, *, st: dict, plan: dict) -> tuple[str, int]:
     indices = _source_step_indices(_focus_milestone(state))
     if indices:
         current_step = max(indices) + 1  # find_leak 的 current_step 是 1 基
-        if find_leak(text, plan_dict, current_step):
+        # 终答已在上面按 TA 口径检查；这里只查后续步骤 assertion。
+        # 不把 final_answer 再交给 find_leak，避免多段终答片段（k∈Z 等）误报。
+        step_plan = {key: value for key, value in plan_dict.items() if key != "final_answer"}
+        if find_leak(text, step_plan, current_step):
             _bump_blocked(state)
             return SAFE_REPLACEMENT, 1
     return text, 0
