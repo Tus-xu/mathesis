@@ -599,9 +599,14 @@ class SocraticSolverExecutor(SkillExecutor):
 
             async for event in ta_engine.enter_guided(self, session, ctx, meta):
                 yield event
-            self._touch_plan(session)
-            with contextlib.suppress(Exception):
-                await ctx.db.commit()
+            # 引擎已用 JSONB 原子合并写回 plan["ta"]；这里只合并运行键并释放行锁，
+            # 绝不整列回写内存 plan（否则可能覆盖后台求解刚写回的 steps）。
+            try:
+                await self._commit_plan_safely(session, ctx)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("socratic.ta_commit_failed", error=str(exc)[:150])
+                with contextlib.suppress(Exception):
+                    await ctx.db.rollback()
             return
 
         # ⑤ 读题第一幕（先动笔，绝不先发选项——红线 a）
