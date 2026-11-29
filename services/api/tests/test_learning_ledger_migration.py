@@ -31,9 +31,8 @@ ALEMBIC_DIR = Path(__file__).resolve().parents[1] / "alembic"
 FOUR_TABLES = ("learning_events", "exam_papers", "exam_paper_items", "ai_recommendations")
 # tel 门禁同步（同 test_teacher_grading_v2_workspace 惯例）：head 随迁移链前进
 # stu_002_learning_ledger_tables -> tel_001_two_end_link -> sgv2_kp_graph_extension
-# -> curriculum_001_topic_layer -> sa_tool_invocation_unique -> sa_conversation_engine，
-# 仍为单一线性 head。
-_HEAD = "sa_conversation_engine"  # student_agent 账本唯一约束 + 会话引擎两列后的新 head
+# -> curriculum_001_topic_layer，仍为单一线性 head。
+_HEAD = "curriculum_001_topic_layer"  # kp 溯源列 + kp_resource + 课标概念层五表
 
 _scratch_url: str | None = None
 _scratch_name: str | None = None

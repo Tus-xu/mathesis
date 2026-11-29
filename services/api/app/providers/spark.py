@@ -17,7 +17,6 @@ from app.providers.base import (
     ChatResult,
     NewlineCompressor,
     ThinkingFilter,
-    build_openai_messages,
     parse_tool_calls,
     strip_thinking,
 )
@@ -70,7 +69,7 @@ class SparkProvider:
     ) -> dict:
         payload: dict = {
             "model": self._model,
-            "messages": build_openai_messages(messages),
+            "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": stream,

@@ -50,14 +50,6 @@ class Settings(BaseSettings):
     # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
     curriculum_topic_linking: bool = False
 
-    # -------------------- 学生端单 Agent 工具循环（路线 B，默认关闭，按会话灰度） --------------------
-    # 总开关：关闭时新会话写 legacy；开启时新会话（student 角色）按 percent 灰度写
-    # student_agent。旧会话引擎在创建时固定，回滚只对新会话生效。
-    student_agent_enabled: bool = False
-    # 灰度比例（0-100）：student_agent_enabled 开启后，按此百分比把新学生会话分流到
-    # 单 Agent 引擎；0 = 全 legacy，100 = 全 student_agent。
-    student_agent_percent: int = 0
-
     # -------------------- 火山方舟通道（豆包；独立供应商 = 真冗余 + 出题提速） --------------------
     # 强场景（socratic_*/smart_quiz*/qa_rag）首选；实测 doubao-seed-2.0-mini 关思考
     # 1.5~2.5s 出整道契约合规选择题（讯飞 235B 17.5s / 4B 70s）。

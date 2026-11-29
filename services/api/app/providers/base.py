@@ -3,10 +3,9 @@
 所有模型调用都走这里，禁止在别处直连模型。
 """
 
-import json
 import re
 from collections.abc import AsyncIterator
-from typing import NotRequired, Protocol, TypedDict
+from typing import Protocol, TypedDict
 
 
 class ThinkingFilter:
@@ -118,11 +117,8 @@ def strip_thinking(content: str) -> str:
 
 
 class ChatMessage(TypedDict):
-    role: str  # system/user/assistant/tool
-    content: str | None
-    # R1：工具循环透传字段（assistant 声明调用 / tool 回灌结果）
-    tool_call_id: NotRequired[str | None]
-    tool_calls: NotRequired[list | None]
+    role: str  # system/user/assistant
+    content: str
 
 
 class ChatResult(TypedDict):
@@ -132,15 +128,16 @@ class ChatResult(TypedDict):
     input_tokens: int
     output_tokens: int
     latency_ms: int
-    tool_calls: list[dict] | None  # Function Calling 结果 [{id, name, arguments: dict}]
+    tool_calls: list[dict] | None  # Function Calling 结果 [{name, arguments: dict}]
 
 
 def parse_tool_calls(message: dict) -> list[dict] | None:
     """从 OpenAI 兼容响应的 message 中解析 tool_calls。
 
-    返回 ``[{id, name, arguments: dict}]``（保留调用 id，供工具循环回灌 assistant
-    ``tool_calls`` 与 ``role="tool"`` 消息），无 tool_calls 时返回 None。
+    返回 [{name, arguments: dict}]，无 tool_calls 时返回 None。
     """
+    import json
+
     raw = message.get("tool_calls") or []
     calls: list[dict] = []
     for tc in raw:
@@ -154,54 +151,8 @@ def parse_tool_calls(message: dict) -> list[dict] | None:
                 arguments = json.loads(arguments) if arguments.strip() else {}
             except (json.JSONDecodeError, ValueError):
                 arguments = {}
-        calls.append({"id": tc.get("id"), "name": name, "arguments": arguments})
+        calls.append({"name": name, "arguments": arguments})
     return calls or None
-
-
-def _normalize_tool_call(tc: dict) -> dict:
-    """把单条 tool_call 归一为 OpenAI 兼容形态 ``{id,type,function:{name,arguments:str}}``。
-
-    兼容两种输入：
-    - 内部形态（来自 ``ChatResult.tool_calls``）：``{id, name, arguments: dict}``
-    - 已是 OpenAI 形态：``{id, type, function:{name, arguments: str}}``
-    """
-    if "function" in tc:
-        fn = dict(tc.get("function") or {})
-        name = fn.get("name")
-        arguments = fn.get("arguments")
-    else:
-        name = tc.get("name")
-        arguments = tc.get("arguments")
-
-    if isinstance(arguments, (dict, list)):
-        arguments = json.dumps(arguments, ensure_ascii=False)
-    elif arguments is None:
-        arguments = "{}"
-    return {
-        "id": tc.get("id"),
-        "type": tc.get("type") or "function",
-        "function": {"name": name, "arguments": arguments},
-    }
-
-
-def build_openai_messages(messages: list[ChatMessage]) -> list[dict]:
-    """把消息列表规范化为 OpenAI 兼容请求 payload（R1 透传）。
-
-    - 保留 ``role="tool"`` 的 ``tool_call_id``；
-    - 把 assistant 的 ``tool_calls`` 归一为 ``{id,type:function,function:{name,arguments:str}}``
-      （内部 ``arguments`` 为 dict 时序列化为 JSON 字符串，满足协议要求）；
-    - 其余消息原样透传，不额外注入 ``None`` 字段。
-    """
-    out: list[dict] = []
-    for m in messages:
-        msg: dict = dict(m)
-        if msg.get("tool_call_id") is None:
-            msg.pop("tool_call_id", None)
-        tool_calls = msg.get("tool_calls")
-        if tool_calls:
-            msg["tool_calls"] = [_normalize_tool_call(tc) for tc in tool_calls]
-        out.append(msg)
-    return out
 
 
 class LLMProvider(Protocol):
