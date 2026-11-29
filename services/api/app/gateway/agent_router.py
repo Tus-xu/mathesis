@@ -3225,8 +3225,12 @@ async def get_tutor_session_state(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """v4 引导会话快照（白名单字段）；只允许会话归属者读取。"""
-    from app.skills.socratic_solver.guided_v4.engine import snapshot_payload
+    """引导会话快照（白名单字段）；只允许会话归属者读取。
+
+    TA 会话返回 ``public_snapshot``（已剔除私有交互规格与参考步骤索引）；
+    其它会话维持 V4 快照，行为不变。
+    """
+    from app.skills.socratic_solver.teaching_agent.engine import is_ta_session
 
     try:
         sid = uuid.UUID(str(session_id))
@@ -3242,6 +3246,14 @@ async def get_tutor_session_state(
     session = result.scalar_one_or_none()
     if session is None:
         raise HTTPException(status_code=404, detail="会话不存在")
+    if is_ta_session(session):
+        from app.skills.socratic_solver.teaching_agent.state import load_state, public_snapshot
+
+        snapshot = public_snapshot(load_state(session.plan))
+        snapshot["session_id"] = str(session.id)
+        return ApiResponse(code=0, data=snapshot)
+    from app.skills.socratic_solver.guided_v4.engine import snapshot_payload
+
     return ApiResponse(code=0, data=snapshot_payload(session))
 
 

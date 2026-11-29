@@ -515,25 +515,33 @@ class SocraticSolverExecutor(SkillExecutor):
             "step_stats": {},
             "figures_planned": 0,
         }
-        # v4：只初始化题面/空 agenda/预算，不生成任何教学步骤；旧会话无此键
+        # TA / v4：只初始化题面/空 agenda/预算，不生成任何教学步骤；旧会话无此键。
+        # TA 优先于 V4：两者都开启时新会话走 teaching_agent_v1。
+        ta_mode = False
         try:
             from app.config import settings as _settings
 
-            if getattr(_settings, "guided_engine_v4", False):
+            if getattr(_settings, "teaching_agent_enabled", False):
+                from app.skills.socratic_solver.teaching_agent import engine as ta_engine
+
+                plan.update(ta_engine.initial_plan_payload(question, image_sha))
+                ta_mode = plan.get("engine") == ta_engine.ENGINE
+            elif getattr(_settings, "guided_engine_v4", False):
                 from app.skills.socratic_solver.guided_v4.engine import initial_plan_payload
 
                 plan.update(initial_plan_payload(question, image_sha))
-        except Exception as _v4_exc:  # noqa: BLE001
-            logger.warning("socratic.v4_init_failed", error=str(_v4_exc)[:160])
+        except Exception as _init_exc:  # noqa: BLE001
+            logger.warning("socratic.engine_init_failed", error=str(_init_exc)[:160])
         if image_sha:
             plan["problem_source_sha256"] = image_sha
         if image_file_ids:
             # 失败重试时仍需原图上下文（v4 retry_belief 会重新后台求解）
             plan["image_file_ids"] = list(image_file_ids)
         policy.ensure_state(plan)
-        policy.set_phase(plan, policy.PHASE_OPENING)
-        policy.set_stage(plan, policy.STAGE_READING)
-        plan["reading"] = {"act": 1}
+        if not ta_mode:
+            policy.set_phase(plan, policy.PHASE_OPENING)
+            policy.set_stage(plan, policy.STAGE_READING)
+            plan["reading"] = {"act": 1}
         if reading_plan:
             plan["reading_plan"] = reading_plan
         session = TutorSession(
@@ -554,6 +562,7 @@ class SocraticSolverExecutor(SkillExecutor):
         await ctx.db.commit()
 
         # ③ start 卡（steps_count 后台求解就绪前未知——前端卡片字段全防御渲染）
+        stage = "" if ta_mode else policy.STAGE_READING
         yield {
             "type": "card",
             "data": {
@@ -563,7 +572,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 "verified": False,
                 "draft_source": "llm",
                 "phase": policy.get_phase(plan),
-                "stage": policy.STAGE_READING,
+                "stage": stage,
             },
         }
         meta.update(
@@ -572,11 +581,30 @@ class SocraticSolverExecutor(SkillExecutor):
                 "session_id": str(session.id),
                 "solve_pending": True,
                 "phase": policy.get_phase(plan),
-                "stage": policy.STAGE_READING,
+                "stage": stage,
             }
         )
 
-        # ④ 读题第一幕（先动笔，绝不先发选项——红线 a）
+        # ④ TA 会话：跳过旧读题第一/二幕，先启动后台求解，再进入新引擎首回合。
+        if ta_mode:
+            self._launch_background_solve(
+                session,
+                question,
+                draft,
+                ctx,
+                thinking=thinking,
+                image_file_ids=image_file_ids or [],
+            )
+            from app.skills.socratic_solver.teaching_agent import engine as ta_engine
+
+            async for event in ta_engine.enter_guided(self, session, ctx, meta):
+                yield event
+            self._touch_plan(session)
+            with contextlib.suppress(Exception):
+                await ctx.db.commit()
+            return
+
+        # ⑤ 读题第一幕（先动笔，绝不先发选项——红线 a）
         async for event in self._emit_reading_act1(
             session, ctx, image_file_ids=image_file_ids or []
         ):
@@ -586,7 +614,7 @@ class SocraticSolverExecutor(SkillExecutor):
         with contextlib.suppress(Exception):
             await ctx.db.commit()
 
-        # ⑤ 求解后台化（KC/基线/tier/起步档在写回点一并完成——§3.1 ⑦⑧）
+        # ⑥ 求解后台化（KC/基线/tier/起步档在写回点一并完成——§3.1 ⑦⑧）
         self._launch_background_solve(
             session, question, draft, ctx, thinking=thinking, image_file_ids=image_file_ids or []
         )
@@ -2275,6 +2303,25 @@ class SocraticSolverExecutor(SkillExecutor):
         plan = session.plan or {}
         # V2：幂等初始化策略状态（旧会话无 phase → 缺省 guiding，零迁移；DESIGN §6.5.6）
         policy.ensure_state(plan)
+        # TA：所有后续消息（作答 / 提问 / 插话 / 交互提交）统一交给新引擎，
+        # 必须在 V4 / policy 分支之前拦截；只认 plan.engine。
+        from app.skills.socratic_solver.teaching_agent import engine as ta_engine
+
+        if ta_engine.is_ta_session(session):
+            async for ev in ta_engine.handle_message(
+                self,
+                session,
+                message,
+                tutor_action,
+                ctx,
+                meta,
+                tutor_interaction=tutor_interaction,
+                client_msg_id=client_msg_id,
+                attachment_text=attachment_text,
+                image_file_ids=image_file_ids or [],
+            ):
+                yield ev
+            return
         # v4：reading 阶段仍由旧读题链路处理；读完进入 v4 后所有后续回合由新引擎接管
         from app.skills.socratic_solver.guided_v4.engine import handle_followup, is_v4_session
 
