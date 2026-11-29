@@ -478,9 +478,15 @@ const clarifyOpts = computed(() => (props.msg?.clarify?.options || []))
 
 // R2（设计 §3.10）：student_agent 复用 socratic 兼容 UI——卡片本按 card_type 分发，
 // 仅“是否走引导式外壳/求助入口”的判定由单一 skill 放宽为两个叶子 id。
-const isSocraticSkill = computed(
-  () => ['socratic_solver', 'student_agent'].includes(String(props.msg?.skill || '')),
-)
+const isSocraticSkill = computed(() => {
+  const skill = String(props.msg?.skill || '')
+  if (skill === 'socratic_solver') return true
+  if (skill !== 'student_agent') return false
+  // 新 Agent 的普通问答不应套用引导式全宽排版；只有实际带 socratic 卡片时才用。
+  return (props.msg?.cards || []).some((card) =>
+    String(card?.card_type || card?.type || '').startsWith('socratic_'),
+  )
+})
 
 // 工具进度状态中文标签（真实后端 status：started/completed/failed/pending/unknown/cancelled）
 const TOOL_STATE_ZH = { started: '进行中', running: '进行中', completed: '完成', failed: '失败', pending: '待确认', unknown: '未知', cancelled: '已取消' }

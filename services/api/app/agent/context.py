@@ -192,6 +192,16 @@ async def build_turn_context(
     else:
         messages = _fallback_messages(text)
 
+    # Agent 纪律：无论走 ContextAssembler 还是 fallback，都必须显式告诉模型
+    # “附件内容可读、页面跳转要调工具、引用要来自真实切片”，否则模型会否认能力。
+    rules = _agent_tool_rules()
+    if messages and messages[0].get("role") == "system":
+        # 前置而非追加：persona 里残留旧 precheck 时代的“系统会自动跳转”等描述，
+        # 必须让 Agent 纪律在 system 开头以最高优先级覆盖它。
+        messages[0]["content"] = f"{rules}\n\n{messages[0]['content']}"
+    else:
+        messages.insert(0, {"role": "system", "content": rules})
+
     return AgentTurnContext(
         actor=actor,
         question=text,
@@ -199,6 +209,23 @@ async def build_turn_context(
         focus=coerce_focus(focus),
         attachments=[dict(item) for item in (attachments or []) if isinstance(item, Mapping)],
         tool_allowlist=tool_allowlist,
+    )
+
+
+def _agent_tool_rules() -> str:
+    """学生 Agent 的工具与证据纪律（对所有模型/场景生效）。"""
+    return (
+        "## 学生 Agent 工具纪律（最高优先级，覆盖下文任何相反描述）\n"
+        "1. 用户消息中的 <attachment>...</attachment> 是服务端已解析的附件正文；"
+        "你必须阅读并基于它回答，禁止声称“看不到附件/没有查看附件功能”。\n"
+        "2. 涉及打开/跳转平台页面（错题本、练题中心、学情报告、知识图谱、任务中心等）时，"
+        "必须调用 platform.open_page 并等待真实 action 回执；禁止只口头说“已为你打开/正在跳转”。"
+        "下文若写“系统会自动跳转/不要输出 JSON”，那是旧引擎规则，本引擎不适用。\n"
+        "3. 知识库/教材查询必须调用 knowledge.retrieve；引用只能来自工具返回的真实切片，"
+        "正文用【N】标注，N 与 citation 顺序一致；无切片时如实说没找到，禁止编造出处。\n"
+        "4. 学情/掌握度只能依据 learner.get_profile 的真实返回；无数据时明确说暂无数据，"
+        "禁止臆断学生已掌握。\n"
+        "5. 工具失败/降级时如实告知，不得把失败包装成成功。"
     )
 
 

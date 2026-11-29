@@ -119,6 +119,7 @@ class StudentAgentExecutor(SkillExecutor):
         request_db = getattr(ctx, "db", None)
 
         queue: asyncio.Queue[_QUEUE_ITEM] = asyncio.Queue()
+        citations: list[dict[str, Any]] = []
 
         async def emit(event: dict[str, Any]) -> None:
             await queue.put(event)
@@ -135,7 +136,12 @@ class StudentAgentExecutor(SkillExecutor):
                     max_tool_calls=max_tool_calls,
                     allow_write=allow_write,
                     db=request_db,
+                    citation_collector=citations,
                 )
+                mapped = _map_citations(citations)
+                if mapped:
+                    # citation 事件由主链路统一在技能结束后读取 SkillContext 发出。
+                    ctx.set_citations(mapped)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 回合失败必须如实回执，不假成功
@@ -236,6 +242,27 @@ def _build_tools(allowlist: frozenset[str] | None) -> StudentToolRegistry:
     if allowlist is None:
         return build_default_registry()
     return build_default_registry(tools=[tool for tool in DEFAULT_TOOLS if tool.name in allowlist])
+
+
+def _map_citations(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把工具 citation 映射为既有 citation 事件契约（n/source/kind/loc）。"""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw or []:
+        chunk_id = str(item.get("chunk_id") or "")
+        if not chunk_id or chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        out.append(
+            {
+                "n": len(out) + 1,
+                "chunk_id": chunk_id,
+                "source": str(item.get("title") or item.get("doc_title") or "教材"),
+                "kind": "教材",
+                "loc": "",
+            }
+        )
+    return out
 
 
 def _tutor_context_note(payload: Mapping[str, Any]) -> str | None:

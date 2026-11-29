@@ -75,3 +75,35 @@ def test_emit_tool_artifacts_projects_cards_and_actions():
 
     got = asyncio.run(_run())
     assert [e["type"] for e in got] == ["card", "action"]
+
+
+async def test_platform_open_page_accepts_page_name_without_verb():
+    res = await PlatformOpenPage().run(_ctx(), PlatformOpenPageArgs(page="错题本"), object())  # type: ignore[arg-type]
+    assert res.status == "completed"
+    assert res.actions and "error-book" in res.actions[0]["to"]
+
+
+def test_map_citations_dedup_and_contract():
+    from app.agent.orchestrator import _map_citations
+
+    out = _map_citations(
+        [
+            {"chunk_id": "c1", "title": "讲义"},
+            {"chunk_id": "c1", "title": "讲义"},
+            {"chunk_id": "c2", "doc_title": "教材"},
+        ]
+    )
+    assert [item["n"] for item in out] == [1, 2]
+    assert out[0]["source"] == "讲义" and out[1]["kind"] == "教材"
+
+
+async def test_build_turn_context_prepends_agent_rules_and_attachment():
+    from app.agent.context import build_turn_context
+
+    turn = await build_turn_context(actor=_ctx(), question="你好", attachment_context="公式内容")
+    system = turn.messages[0]["content"]
+    assert "最高优先级" in system
+    assert "platform.open_page" in system
+    assert "看不到附件" in system
+    assert "<attachment>" in turn.messages[-1]["content"]
+    assert "公式内容" in turn.messages[-1]["content"]

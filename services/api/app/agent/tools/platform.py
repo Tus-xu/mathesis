@@ -35,7 +35,14 @@ class PlatformOpenPage:
         text = str(getattr(args, "query", None) or getattr(args, "page", None) or "").strip()
         if not text:
             return ToolResult(status="failed", error="empty_page_query")
-        item = match_platform_item(text) or match_practice_intent(text)
+        # 模型可能只传页面名（如 page="错题本"）；平台地图要求“动作词+页面名”，
+        # 因此对纯页面名补一个“打开”再匹配，避免第一次工具调用无谓失败。
+        item = (
+            match_platform_item(text)
+            or match_platform_item(f"打开{text}")
+            or match_practice_intent(text)
+            or match_practice_intent(f"打开{text}")
+        )
         if not item:
             return ToolResult(
                 status="completed",

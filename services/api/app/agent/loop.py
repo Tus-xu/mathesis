@@ -65,6 +65,7 @@ async def run_agent_loop(
     max_tool_calls: int = 8,
     allow_write: bool = True,
     db: AsyncSession | None = None,
+    citation_collector: list[dict[str, Any]] | None = None,
 ) -> None:
     """执行一个学生 Agent 回合，事件经 ``emit`` 逐个输出。
 
@@ -78,6 +79,7 @@ async def run_agent_loop(
         max_tool_calls: 工具执行次数上限。
         allow_write: 是否允许 WRITE / TASK 工具；regenerate/edit 传 ``False``。
         db: 请求级 DB 会话（读工具使用）；缺省时读工具使用独立会话。
+        citation_collector: 收集工具返回的 citation，供编排层回填 SkillContext。
     """
     history: list[dict[str, Any]] = list(messages)
     steps = 0
@@ -138,6 +140,8 @@ async def run_agent_loop(
             tool_calls_used += 1
 
             await emit({"type": "tool_result", "data": _result_event(call, tool_result)})
+            if citation_collector is not None and tool_result.citation:
+                citation_collector.extend(tool_result.citation)
             # 工具产物必须真正投影为既有 SSE 事件：cards/figures/actions 若只留在
             # tool_result.data 里，前端不会渲染题卡/确认卡/跳转按钮（真实事故）。
             await _emit_tool_artifacts(emit, tool_result)

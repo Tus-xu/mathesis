@@ -183,7 +183,6 @@ const chat = useChat({
       conv.load().catch(() => {})
     },
     onTitle: (t) => conv.updateTitle(conv.activeId, t),
-    onAction: handleAction,
     onLatex: (d) => {
       if (d?.latex) inputRef.value?.insertText(`$${d.latex}$`)
       if (d?.ambiguous) toast.info('公式可能有歧义，请核对草稿后再发送')
