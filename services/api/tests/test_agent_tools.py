@@ -261,6 +261,8 @@ def test_default_registry_builder_without_tools_uses_default_catalog():
             "tutor.continue",
             "classroom.create",
             "lesson.deck.generate",
+            "platform.open_page",
+            "video.recommend",
         }
     )
 
@@ -299,6 +301,8 @@ def test_default_catalog_registers_readonly_tools():
             "tutor.continue",
             "classroom.create",
             "lesson.deck.generate",
+            "platform.open_page",
+            "video.recommend",
         }
     )
     schemas = registry.all_schemas()
@@ -309,10 +313,12 @@ def test_default_catalog_registers_readonly_tools():
         "knowledge.retrieve",
         "learner.get_profile",
         "lesson.deck.generate",
+        "platform.open_page",
         "practice.generate_variant",
         "problem.inspect",
         "tutor.continue",
         "tutor.start",
+        "video.recommend",
     ]
     for name in ("learner.get_profile", "knowledge.retrieve", "problem.inspect"):
         tool = registry.get(name)
