@@ -80,6 +80,18 @@ def test_disclosure_blocks_future_sub_question_assertion():
     assert st["disclosure"]["blocked_leaks"] == 1
 
 
+def test_disclosure_matches_focus_by_keyword_when_label_differs():
+    st = _state()
+    st["problem"]["sub_questions"] = []
+    st["milestones"][0]["label"] = "求出定义域"
+    st["focus"] = "第(1)问·定义域"
+    text = "顺便告诉你，当 x∈(π/2,π) 时 f(x) 单调递减。"
+    safe, blocked = guard_visible_text(text, st=st, plan=_plan())
+
+    assert blocked == 1
+    assert safe == REPLACEMENT
+
+
 def test_disclosure_allows_current_step_assertion():
     st = _state()
     text = "由 sin x ≠ 0 得 x ≠ kπ，这一步先写到这里。"

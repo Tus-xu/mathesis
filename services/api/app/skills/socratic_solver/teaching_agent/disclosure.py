@@ -11,11 +11,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..parsing import find_leak, normalize_for_compare
 
 SAFE_REPLACEMENT = "这一步先不展开完整结论，我们先看你能写到哪一步。"
+_FOCUS_SPLIT_RE = re.compile(r"[\s·•|/\\,，。;；:：()（）\[\]【】\-—_]+")
 
 
 def _text(value: Any) -> str:
@@ -46,6 +48,15 @@ def _focus_milestone(st: dict) -> dict | None:
     for milestone in milestones:
         label = _text(milestone.get("label"))
         if label and (label in focus or focus in label):
+            return milestone
+
+    # 宽松关键词回退：focus 的任一段（≥2 字）出现在 milestone label 中即视为当前目标。
+    focus_parts = [
+        part.strip() for part in _FOCUS_SPLIT_RE.split(focus) if len(part.strip()) >= 2
+    ]
+    for milestone in milestones:
+        label = _text(milestone.get("label"))
+        if label and any(part in label for part in focus_parts):
             return milestone
 
     problem = st.get("problem")
