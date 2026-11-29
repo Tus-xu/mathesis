@@ -427,6 +427,22 @@ export const STAGE_ZH = {
   transfer: '迁移出题',
 }
 
+/**
+ * 引导式解题卡片类型中文名（历史回显 / 兜底展示；未登记类型回退原文，向前兼容）。
+ * Teaching Agent v1（Task 9）：socratic_knowledge 为内联知识卡，title 缺失时以本名兜底。
+ */
+export const CARD_ZH = {
+  socratic_start: '引导开始',
+  socratic_progress: '解题进度',
+  socratic_step_choice: '思路选项',
+  socratic_interaction: '互动作答',
+  socratic_hint: '提示',
+  socratic_error_analysis: '错因分析',
+  socratic_backtrack: '知识回溯',
+  socratic_knowledge: '知识卡',
+  socratic_complete: '引导完成',
+}
+
 /** sgv3（CHAIN-DESIGN §5 形式总表）：九种免打字交互形式中文名（信封壳徽标/摘要前缀）
  *  sgv4（DESIGN §4.1 形式目录 16 种）：扩 5 新形式（判断/标注/构造低输入成本认知动作） */
 export const FORM_ZH = {

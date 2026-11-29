@@ -245,6 +245,13 @@
             :card="c"
             @act="$emit('tutorAction', $event)"
           />
+          <!-- Teaching Agent v1 §6.1：内联知识卡（真实教材/AI 来源 + 可展开讲解）。
+               展示卡无作答语义，不传 used 态；「回到题目」仅本地收起（不上后端动作）。 -->
+          <AgentKnowledgeCard
+            v-else-if="cardType(c) === 'socratic_knowledge'"
+            :card="c"
+            @dismiss="$emit('knowledgeDismiss', c)"
+          />
           <!-- v4 异步/插问/上下段卡族 -->
           <SocraticWaitCard
             v-else-if="cardType(c) === 'socratic_wait'"
@@ -435,6 +442,7 @@ import SocraticDetourCard from './SocraticDetourCard.vue'
 import SocraticInteractionCard from './SocraticInteractionCard.vue'
 import SocraticConfirmCard from './SocraticConfirmCard.vue'
 import SocraticConceptCard from './SocraticConceptCard.vue'
+import AgentKnowledgeCard from './AgentKnowledgeCard.vue'
 import SocraticThinkingStatus from './SocraticThinkingStatus.vue'
 import SocraticWaitCard from './SocraticWaitCard.vue'
 import SocraticQaCard from './SocraticQaCard.vue'
@@ -466,7 +474,7 @@ const lastStatusText = computed(() => {
 const emit = defineEmits([
   'clarify', 'socraticChoice', 'regenerate', 'feedback', 'quizEnter', 'quizExplain', 'quizWrong', 'quizAnswered', 'quizMore', 'quizChainAction', 'tutorAction',
   'answerConfirm', 'thinkMore', 'edit', 'versionSwitch', 'action', 'completeAction',
-  'interactionSubmit', 'needProblem',
+  'interactionSubmit', 'needProblem', 'knowledgeDismiss',
 ])
 
 const expandedCite = ref(0)
