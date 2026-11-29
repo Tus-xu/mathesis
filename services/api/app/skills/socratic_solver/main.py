@@ -563,18 +563,19 @@ class SocraticSolverExecutor(SkillExecutor):
 
         # ③ start 卡（steps_count 后台求解就绪前未知——前端卡片字段全防御渲染）
         stage = "" if ta_mode else policy.STAGE_READING
-        yield {
-            "type": "card",
-            "data": {
-                "card_type": "socratic_start",
-                "session_id": str(session.id),
-                "steps_count": None,
-                "verified": False,
-                "draft_source": "llm",
-                "phase": policy.get_phase(plan),
-                "stage": stage,
-            },
+        start_data = {
+            "card_type": "socratic_start",
+            "session_id": str(session.id),
+            "steps_count": None,
+            "verified": False,
+            "draft_source": "llm",
+            "phase": policy.get_phase(plan),
+            "stage": stage,
         }
+        if ta_mode:
+            # 前端据此标记 TA 会话（旧 V3/V4 卡不带该字段）。
+            start_data["engine"] = plan.get("engine") or ""
+        yield {"type": "card", "data": start_data}
         meta.update(
             {
                 "confidence": 0.9,

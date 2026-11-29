@@ -154,12 +154,13 @@ async def test_new_ta_session_sets_engine_and_skips_reading_act1(monkeypatch):
     assert solve_calls == [QUESTION]
     assert ta_calls == [session]
     assert any(e["type"] == "token" and "第一个问题" in e["data"]["text"] for e in events)
-    assert not any(
-        e["type"] == "card"
-        and e["data"].get("card_type") == "socratic_start"
-        and e["data"].get("stage") == policy.STAGE_READING
+    start_cards = [
+        e["data"]
         for e in events
-    )
+        if e["type"] == "card" and e["data"].get("card_type") == "socratic_start"
+    ]
+    assert start_cards and start_cards[0].get("engine") == ta_engine.ENGINE
+    assert start_cards[0].get("stage") != policy.STAGE_READING
     # 旧读题状态不写入 TA 会话
     assert session.plan.get("reading", {}).get("act") != 1
     assert session.plan.get("stage") != policy.STAGE_READING

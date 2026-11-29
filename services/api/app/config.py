@@ -47,9 +47,9 @@ class Settings(BaseSettings):
     # 默认关，灰度时通过 GUIDED_ENGINE_V4=1 显式开启。
     guided_engine_v4: bool = False
     # 学生端 Teaching Agent v1（Prompt-first 引导引擎）总开关：只影响新会话。
-    # 默认开启（TEACHING_AGENT_ENABLED=0 可回退旧链路）；已建立的 TA 会话按
-    # plan.engine 继续运行，旧 V3/V4 会话不受影响。
-    teaching_agent_enabled: bool = True
+    # 默认关闭（灰度）：验收 / E2E 用 TEACHING_AGENT_ENABLED=1 显式开启；
+    # 一旦开启，已建立的 TA 会话按 plan.engine 继续运行，旧 V3/V4 会话不受影响。
+    teaching_agent_enabled: bool = False
     # 题目 → 课标概念标注（kb-problem-linking）：后台标注 + v4 检索/回溯消费 tags。
     # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
     curriculum_topic_linking: bool = False
