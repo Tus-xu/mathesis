@@ -474,8 +474,8 @@ async def _turn_events(
             student=student_message if record_student else "",
             tutor=reply,
         )
-        yield _token(reply)
         await _persist_ta(executor, session, ctx, st, plan)
+        yield _token(reply)
         return
 
     # 服务端判答：
@@ -535,6 +535,38 @@ async def _turn_events(
 
     st["budget"]["turns"] = int(st["budget"].get("turns") or 0) + 1
     append_turn_summary(st, student=student_message if record_student else "", tutor=reply)
+
+    # 交互卡：只有模型明确请求时才发；choice 单独用 socratic_step_choice。
+    interaction = output.interaction
+    pending_card: dict | None = None
+    if interaction is not None:
+        pending = _pending_from(interaction)
+        st["pending_interaction"] = pending
+        pending_card = _interaction_card(session, st, pending)
+    else:
+        submitted = _text((effective_judge or {}).get("source")) == "interaction"
+        if submitted or _text(output.assessment.status) == "attempt":
+            st["pending_interaction"] = None
+
+    complete_card: dict | None = None
+    if finish_gate is not None:
+        complete_card = _complete_card(
+            session,
+            st,
+            context_plan,
+            finish_gate,
+            reason=_text((output.finish_proposal or {}).get("reason")) or "gate",
+        )
+        if finish_gate.get("allowed"):
+            if hasattr(session, "status"):
+                session.status = "completed"
+            if hasattr(session, "completed_at"):
+                from datetime import UTC, datetime
+
+                session.completed_at = datetime.now(UTC)
+
+    # 先持久化再下发：客户端流式中途断连时，本轮证据/预算/待作答卡仍可恢复。
+    await _persist_ta(executor, session, ctx, st, plan)
     yield _token(reply)
 
     # 图形：figure_request 与工具 make_figure 统一走工具的渲染结果。
@@ -581,36 +613,10 @@ async def _turn_events(
             card["session_id"] = str(session.id)
             yield _card(card)
 
-    # 交互卡：只有模型明确请求时才发；choice 单独用 socratic_step_choice。
-    interaction = output.interaction
-    if interaction is not None:
-        pending = _pending_from(interaction)
-        st["pending_interaction"] = pending
-        yield _card(_interaction_card(session, st, pending))
-    else:
-        submitted = _text((effective_judge or {}).get("source")) == "interaction"
-        if submitted or _text(output.assessment.status) == "attempt":
-            st["pending_interaction"] = None
-
-    if finish_gate is not None:
-        yield _card(
-            _complete_card(
-                session,
-                st,
-                context_plan,
-                finish_gate,
-                reason=_text((output.finish_proposal or {}).get("reason")) or "gate",
-            )
-        )
-        if finish_gate.get("allowed"):
-            if hasattr(session, "status"):
-                session.status = "completed"
-            if hasattr(session, "completed_at"):
-                from datetime import UTC, datetime
-
-                session.completed_at = datetime.now(UTC)
-
-    await _persist_ta(executor, session, ctx, st, plan)
+    if pending_card is not None:
+        yield _card(pending_card)
+    if complete_card is not None:
+        yield _card(complete_card)
 
 
 async def enter_guided(
