@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import random
 import re
 import time
 import uuid
@@ -540,22 +539,12 @@ def _engine_of_conversation(conv) -> str:
 
 
 def _resolve_agent_engine(active_role: str) -> str:
-    """新会话引擎选择（R8）：仅 ``active_role=="student"`` 且开关开启时按百分比
-    灰度到 ``student_agent``；教师/科研等其他角色恒 ``legacy``。默认开关关闭 =
-    全 legacy。会话创建后引擎不再改变（回滚只对新会话生效）。"""
-    if active_role != "student":
-        return "legacy"
-    if not settings.student_agent_enabled:
-        return "legacy"
-    try:
-        percent = int(settings.student_agent_percent or 0)
-    except (TypeError, ValueError):
-        percent = 0
-    if percent >= 100:
-        return "student_agent"
-    if percent <= 0:
-        return "legacy"
-    return "student_agent" if random.random() * 100 < percent else "legacy"
+    """新会话引擎选择（P5 退休后）：学生恒 ``student_agent``，教师/科研恒 ``legacy``。
+
+    旧编排层已删除，``student_agent_enabled/percent`` 不再是分流开关（保留字段仅为
+    兼容旧配置读取）；会话创建后引擎仍固定不变。
+    """
+    return "student_agent" if active_role == "student" else "legacy"
 
 
 def _student_agent_decision(

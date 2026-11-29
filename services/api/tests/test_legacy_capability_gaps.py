@@ -14,7 +14,6 @@
 能力一旦补齐，严格 xfail 会转为失败，提醒更新这两个哨兵（而不是静默删除）。
 """
 
-
 from app.agent.tools.catalog import build_default_registry
 from app.services.platform_context import match_platform_item
 

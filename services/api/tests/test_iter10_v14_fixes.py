@@ -260,5 +260,3 @@ class TestSolutionOcrBackfill:
 
         db = AsyncMock()
         assert await _load_file_ocr_text(db, "not-a-uuid", uuid.uuid4()) is None
-
-

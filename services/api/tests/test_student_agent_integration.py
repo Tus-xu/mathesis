@@ -425,19 +425,12 @@ async def test_student_agent_conversation_routes_to_student_agent(_student_auth)
     assert "client_msg_id" in received
 
 
-def test_resolve_agent_engine_respects_flag_percent_and_role(monkeypatch):
-    """R8：仅 student 角色 + 开关开启 + 比例命中才 student_agent，否则 legacy。"""
+def test_resolve_agent_engine_after_p5_retirement(monkeypatch):
+    """P5 退休后：学生恒 student_agent（旧开关不再分流），教师/科研 legacy。"""
     monkeypatch.setattr(settings, "student_agent_enabled", False, raising=False)
-    monkeypatch.setattr(settings, "student_agent_percent", 100, raising=False)
-    assert ar._resolve_agent_engine("student") == "legacy"  # 开关关闭
-
-    monkeypatch.setattr(settings, "student_agent_enabled", True, raising=False)
     monkeypatch.setattr(settings, "student_agent_percent", 0, raising=False)
-    assert ar._resolve_agent_engine("student") == "legacy"  # 比例 0
-
-    monkeypatch.setattr(settings, "student_agent_percent", 100, raising=False)
-    assert ar._resolve_agent_engine("student") == "student_agent"  # 全量
-    assert ar._resolve_agent_engine("teacher") == "legacy"  # 角色门控
+    assert ar._resolve_agent_engine("student") == "student_agent"
+    assert ar._resolve_agent_engine("teacher") == "legacy"
     assert ar._resolve_agent_engine("researcher") == "legacy"
 
 

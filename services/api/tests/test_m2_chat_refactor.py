@@ -196,7 +196,11 @@ async def _noop_bg(*args, **kwargs):
 
 def _patch_chat(slow: bool = False):
     return (
-        patch.object(ar, "_student_agent_decision", return_value=RouteDecision(skill_id="chat", confidence=0.95, params={})),
+        patch.object(
+            ar,
+            "_student_agent_decision",
+            return_value=RouteDecision(skill_id="chat", confidence=0.95, params={}),
+        ),
         patch.object(ar, "get_skill_registry", return_value=_FakeRegistry(slow=slow)),
         patch.object(ar, "get_model_router_for_user", side_effect=_fake_get_model_router),
         patch.object(ar, "_bg_episodic_extract", side_effect=_noop_bg),
