@@ -496,14 +496,14 @@ class TestSSEHeartbeat:
             def get(self, skill_id):
                 return _SlowSkill() if skill_id == "chat" else None
 
-        class _FakeIntentRouter:
-            async def route(self, message, **kwargs):
-                # 复用真实已注册的 chat skill_id（skill_runs 有外键约束）
-                return RouteDecision(skill_id="chat", confidence=0.99, params={"question": message})
-
         with (
             patch("app.gateway.agent_router.SSE_HEARTBEAT_SECONDS", 0.05),
-            patch("app.gateway.agent_router.get_intent_router", return_value=_FakeIntentRouter()),
+            patch(
+                "app.gateway.agent_router._student_agent_decision",
+                return_value=RouteDecision(
+                    skill_id="chat", confidence=0.99, params={"question": "测试慢事件"}
+                ),
+            ),
             patch("app.gateway.agent_router.get_skill_registry", return_value=_FakeRegistry()),
         ):
             resp = await client.post(

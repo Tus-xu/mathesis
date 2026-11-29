@@ -4,9 +4,10 @@
 A1 解答题拍照作答 OCR 回填（_load_file_ocr_text；无产物 → pending_review 占位，不判 0 分污染错题本）
 A2 引导完成后单说「举一反三」→ 变式种子回落（_recent_tutor_question 取最近 tutor_session 题干）
 A3 练题中心意图拦截疑问/指代排除（"模拟卷第3题怎么做"不再误跳页）
-A4 练题中心拦截 action 落 envelope + regenerate 重放拦截（历史回显/重新生成不丢按钮卡）
 
-A4 为集成测试，需要 PostgreSQL 运行中（与其余 tests 同环境）。
+A2+. 变式前置路由与 A4 练题中心网关拦截（action 落 envelope / regenerate 重放）
+随旧编排层退休删除：前置路由函数已不存在，student_agent 目前也没有页面跳转
+工具（capability gap 哨兵见 test_legacy_capability_gaps.py）。
 """
 
 import json
@@ -261,105 +262,3 @@ class TestSolutionOcrBackfill:
         assert await _load_file_ocr_text(db, "not-a-uuid", uuid.uuid4()) is None
 
 
-# ==================== A2+. 变式触发词前置路由 ====================
-
-
-class TestVariantPreRoute:
-    """agent_router._variant_route_decision：「举一反三」必须进 smart_quiz，
-    不能被 LLM 意图路由误判成 chat 闲聊（E2E 实测复现的真实缺口）"""
-
-    def test_trigger_routes_to_smart_quiz(self):
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision("举一反三")
-        assert d is not None and d.skill_id == "smart_quiz"
-        assert d.params["question"] == "举一反三"
-        d2 = _variant_route_decision("再来一道类似的题")
-        assert d2 is not None and d2.skill_id == "smart_quiz"
-
-    def test_normal_message_no_preroute(self):
-        from app.gateway.agent_router import _variant_route_decision
-
-        assert _variant_route_decision("什么是导数") is None
-        assert _variant_route_decision("") is None
-
-
-# ==================== A4. action 落 envelope + regenerate 重放 ====================
-
-
-class TestPracticeIntentActionPersistence:
-    """练题中心拦截：SSE 有 action 事件，envelope.blocks 落 action 块；
-    regenerate 重放拦截（新兄弟版本 + 旧版本 supersede）。"""
-
-    async def _send_mock_intent(self, client, token):
-        cmid = str(uuid.uuid4())
-        resp = await client.post(
-            "/api/agent/chat",
-            json={
-                "message": "来一场60分钟全真模拟",
-                "context": {"client_msg_id": cmid, "workspace": "student"},
-            },
-            headers=_headers(token),
-        )
-        assert resp.status_code == 200
-        return resp.text
-
-    async def test_intercept_sse_and_envelope_action_block(self, auth_client):
-        client, token, _uid = auth_client
-        text = await self._send_mock_intent(client, token)
-
-        # SSE：确认语 token + action 事件 + done
-        tokens = "".join(d["text"] for d in _sse_datas(text, "token"))
-        assert "全真模拟" in tokens
-        action = _sse_data(text, "action")
-        assert action is not None
-        assert action["kind"] == "open_page"
-        assert action["to"] == "/student/practice-lab"
-        assert "mode=exam" in action["params"]
-        done = _sse_data(text, "done")
-        assert done and done.get("message_id")
-
-        # 落库：envelope.blocks 含 action 块（历史回显可还原按钮卡）
-        meta = _sse_data(text, "meta")
-        conv_id = meta["conversation_id"]
-        resp = await client.get(
-            f"/api/agent/conversations/{conv_id}/messages", headers=_headers(token)
-        )
-        assert resp.status_code == 200
-        items = resp.json()["data"]["items"]
-        assistant = [m for m in items if m["role"] == "assistant"]
-        assert assistant, "assistant 消息应落库"
-        blocks = (assistant[-1].get("envelope") or {}).get("blocks") or []
-        action_blocks = [b for b in blocks if b.get("type") == "action"]
-        assert action_blocks, "envelope.blocks 应包含 action 块（v1.4）"
-        assert action_blocks[0]["data"]["to"] == "/student/practice-lab"
-
-    async def test_regenerate_replays_intercept(self, auth_client):
-        client, token, _uid = auth_client
-        text = await self._send_mock_intent(client, token)
-        meta = _sse_data(text, "meta")
-        conv_id = meta["conversation_id"]
-        msg_id = _sse_data(text, "done")["message_id"]
-
-        # regenerate 同一消息 → 重放拦截（action 事件仍在），不走 chat skill 自由生成
-        resp = await client.post(
-            "/api/agent/chat/regenerate",
-            json={"conversation_id": conv_id, "message_id": msg_id},
-            headers=_headers(token),
-        )
-        assert resp.status_code == 200
-        re_action = _sse_data(resp.text, "action")
-        assert re_action is not None, "regenerate 应重放 action 事件（v1.4）"
-        assert re_action["kind"] == "open_page"
-        re_tokens = "".join(d["text"] for d in _sse_datas(resp.text, "token"))
-        assert "全真模拟" in re_tokens
-
-        # 兄弟版本：旧版本 supersede，仅一个新活动版本
-        resp = await client.get(
-            f"/api/agent/conversations/{conv_id}/messages", headers=_headers(token)
-        )
-        items = resp.json()["data"]["items"]
-        assistants = [m for m in items if m["role"] == "assistant"]
-        assert len(assistants) == 1, "旧版本应被 supersede，历史仅留活动版本"
-        blocks = (assistants[0].get("envelope") or {}).get("blocks") or []
-        assert any(b.get("type") == "action" for b in blocks)

@@ -500,10 +500,6 @@ async def test_agent_chat_sse_data_intent_emits_card(client, monkeypatch):
 
     monkeypatch.setattr(settings, "butler_v2_enabled", True)
 
-    class _FakeRouter:
-        async def route(self, *args, **kwargs):
-            return RouteDecision(skill_id="chat", confidence=0.95, params={})
-
     async def _noop_bg(*args, **kwargs):
         return None
 
@@ -512,7 +508,11 @@ async def test_agent_chat_sse_data_intent_emits_card(client, monkeypatch):
 
     phone = f"138{str(uuid.uuid4().int)[:8]}"
     with (
-        patch.object(ar, "get_intent_router", return_value=_FakeRouter()),
+        patch.object(
+            ar,
+            "_student_agent_decision",
+            return_value=RouteDecision(skill_id="chat", confidence=0.95, params={}),
+        ),
         patch.object(ar, "get_model_router_for_user", side_effect=_fake_router),
         patch.object(ar, "_bg_episodic_extract", side_effect=_noop_bg),
         patch.object(ar, "_bg_summary", side_effect=_noop_bg),

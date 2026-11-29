@@ -196,7 +196,7 @@ async def _noop_bg(*args, **kwargs):
 
 def _patch_chat(slow: bool = False):
     return (
-        patch.object(ar, "get_intent_router", return_value=_FakeRouter()),
+        patch.object(ar, "_student_agent_decision", return_value=RouteDecision(skill_id="chat", confidence=0.95, params={})),
         patch.object(ar, "get_skill_registry", return_value=_FakeRegistry(slow=slow)),
         patch.object(ar, "get_model_router_for_user", side_effect=_fake_get_model_router),
         patch.object(ar, "_bg_episodic_extract", side_effect=_noop_bg),
@@ -1149,179 +1149,34 @@ def _patch_capture(registry: _CaptureRegistry):
     )
 
 
-class TestTutorContextDecision:
-    """用户实测 bug 的决策层回归：动作消息/重新生成绝不掉出 socratic 状态机"""
+class TestStudentAgentTutorContext:
+    """旧 socratic 决策回归已随旧编排层退休；保留“tutor 上下文不丢失”的契约。"""
 
-    async def test_chat_action_without_active_session_stays_socratic(self, auth_client):
-        """无 active tutor_session（会话刚结束）时发 tutor_action：
-        决策仍锁 socratic_solver（此前掉意图路由成 chat → 模型幻觉自编题目）"""
+    async def test_tutor_action_and_session_passed_to_student_agent(self, auth_client):
+        """动作消息必须把 tutor_action/tutor_session_id 交给 student_agent（不得丢上下文）。"""
         client, token, _ = auth_client
-        registry = _CaptureRegistry()
-        ps = _patch_capture(registry)
-        with patch.object(ar, "_find_active_tutor_session", return_value=None):  # noqa: SIM117
-            with ps[0], ps[1], ps[2], ps[3]:
-                resp = await client.post(
-                    "/api/agent/chat",
-                    json=_chat_body(
-                        str(uuid.uuid4()),
-                        message="直接看答案",
-                        context={
-                            "client_msg_id": str(uuid.uuid4()),
-                            "workspace": "student",
-                            "tutor_action": "answer",
-                        },
-                    ),
-                    headers=_headers(token),
-                )
-        assert resp.status_code == 200
-        assert registry.requested == ["socratic_solver"]
-        assert _CaptureSkill.last_params["tutor_action"] == "answer"
-
-    async def _seed_socratic_messages(
-        self, user_id: str, user_content: str, extra: dict | None, skill_id: str
-    ) -> tuple[str, str]:
-        """直接落库一对 user/assistant 消息（committed，端点可读），返回 (conv_id, asst_id)"""
-        async with _test_session_factory() as s:
-            conv = Conversation(user_id=uuid.UUID(user_id), active_role="student", title="已命名")
-            s.add(conv)
-            await s.flush()
-            user_msg = Message(
-                conversation_id=conv.id,
-                client_msg_id=f"u_{uuid.uuid4().hex[:12]}",
-                role="user",
-                content=user_content,
-                envelope={"msg_id": str(uuid.uuid4()), "role": "user", "blocks": []},
-                skill_id="chat",
-                parent_id=None,
-            )
-            s.add(user_msg)
-            await s.flush()
-            meta = {"extra": extra} if extra is not None else {}
-            asst = Message(
-                conversation_id=conv.id,
-                client_msg_id=f"a_{uuid.uuid4().hex[:12]}",
-                role="assistant",
-                content="完整解答…",
-                envelope={
-                    "msg_id": str(uuid.uuid4()),
-                    "role": "assistant",
-                    "blocks": [],
-                    "meta": meta,
-                },
-                skill_id=skill_id,
-                parent_id=user_msg.id,
-            )
-            s.add(asst)
-            await s.commit()
-            return str(conv.id), str(asst.id)
-
-    async def test_regenerate_recovers_socratic_context(self, auth_client):
-        """regenerate socratic 消息：tutor_action + tutor_session_id + _regenerate
-        全部从原消息 envelope.meta.extra 恢复并透传给技能"""
-        client, token, user_id = auth_client
-        session_id = str(uuid.uuid4())
-        conv_id, asst_id = await self._seed_socratic_messages(
-            user_id,
-            "确认查看完整解答",
-            {"session_id": session_id, "tutor_action": "answer_confirm"},
-            "socratic_solver",
-        )
-
         registry = _CaptureRegistry()
         ps = _patch_capture(registry)
         with ps[0], ps[1], ps[2], ps[3]:
             resp = await client.post(
-                "/api/agent/chat/regenerate",
-                json={"conversation_id": conv_id, "message_id": asst_id},
+                "/api/agent/chat",
+                json=_chat_body(
+                    str(uuid.uuid4()),
+                    message="直接看答案",
+                    context={
+                        "client_msg_id": str(uuid.uuid4()),
+                        "workspace": "student",
+                        "tutor_action": "answer",
+                        "tutor_session_id": "ts-1",
+                    },
+                ),
                 headers=_headers(token),
             )
         assert resp.status_code == 200
-        assert "done" in _sse_events(resp.text)
-        assert registry.requested == ["socratic_solver"]
-        params = _CaptureSkill.last_params
-        assert params["tutor_action"] == "answer_confirm"
-        assert params["tutor_session_id"] == session_id
-        assert params["_regenerate"] is True
-
-    async def test_regenerate_infers_action_from_legacy_content(self, auth_client):
-        """迭代10 前数据（extra 无 tutor_action）：按用户消息固定话术推断动作"""
-        client, token, user_id = auth_client
-        session_id = str(uuid.uuid4())
-        conv_id, asst_id = await self._seed_socratic_messages(
-            user_id, "来点提示", {"session_id": session_id}, "socratic_solver"
-        )
-
-        registry = _CaptureRegistry()
-        ps = _patch_capture(registry)
-        with ps[0], ps[1], ps[2], ps[3]:
-            resp = await client.post(
-                "/api/agent/chat/regenerate",
-                json={"conversation_id": conv_id, "message_id": asst_id},
-                headers=_headers(token),
-            )
-        assert resp.status_code == 200
-        params = _CaptureSkill.last_params
-        assert params["tutor_action"] == "hint"
-        assert params["tutor_session_id"] == session_id
-
-    async def test_regenerate_chat_hallucination_corrected_to_socratic(self, auth_client):
-        """原消息是动作话术但当时掉路由成了 chat（幻觉答案）：会话内有引导会话时
-        regenerate 纠正回 socratic 状态机"""
-        client, token, user_id = auth_client
-        conv_id, asst_id = await self._seed_socratic_messages(user_id, "直接看答案", None, "chat")
-
-        registry = _CaptureRegistry()
-        ps = _patch_capture(registry)
-        fake_session = SimpleNamespace(id=uuid.uuid4())
-        with (
-            patch.object(ar, "_find_latest_tutor_session", return_value=fake_session),
-            ps[0],
-            ps[1],
-            ps[2],
-            ps[3],
-        ):
-            resp = await client.post(
-                "/api/agent/chat/regenerate",
-                json={"conversation_id": conv_id, "message_id": asst_id},
-                headers=_headers(token),
-            )
-        assert resp.status_code == 200
-        assert registry.requested == ["socratic_solver"]
-        assert _CaptureSkill.last_params["tutor_action"] == "answer"
-        assert _CaptureSkill.last_params["_regenerate"] is True
-
-    async def test_edit_sticks_to_active_tutor_session(self, auth_client):
-        """active tutor_session 内编辑作答：决策锁 socratic_solver 重判（此前掉意图路由）"""
-        client, token, _ = auth_client
-        conv_id, _ = await _send_chat(client, token)
-        items = (await _get_messages(client, token, conv_id))["items"]
-        user_msg = next(m for m in items if m["role"] == "user")
-
-        registry = _CaptureRegistry()
-        ps = _patch_capture(registry)
-        fake_session = SimpleNamespace(id=uuid.uuid4())
-        with (
-            patch.object(ar, "_find_active_tutor_session", return_value=fake_session),
-            ps[0],
-            ps[1],
-            ps[2],
-            ps[3],
-        ):
-            resp = await client.post(
-                "/api/agent/chat/edit",
-                json={
-                    "conversation_id": conv_id,
-                    "message_id": user_msg["id"],
-                    "message": "改后作答：$x=3$",
-                },
-                headers=_headers(token),
-            )
-        assert resp.status_code == 200
-        assert registry.requested == ["socratic_solver"]
-        assert _CaptureSkill.last_params["question"] == "改后作答：$x=3$"
-
-
-# ==================== 6. T03 身份/重放/续跑/跨 worker ====================
+        assert registry.requested == ["student_agent"]
+        params = _CaptureSkill.last_params or {}
+        assert params.get("tutor_action") == "answer"
+        assert params.get("tutor_session_id") == "ts-1"
 
 
 class TestIdentityReceipt:

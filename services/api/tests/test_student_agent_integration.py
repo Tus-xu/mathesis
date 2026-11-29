@@ -204,46 +204,6 @@ async def test_student_agent_registered_but_not_routable():
     assert "student_agent" not in routed_ids
 
 
-async def test_kernel_active_skills_excludes_engine_only():
-    """skills 表里的 engine_only 行不得进入 L2 候选。"""
-    from sqlalchemy import delete
-
-    from app.kernel.router import IntentRouter
-    from app.models.skill import Skill
-
-    engine_only_id = "_test_engine_only_skill"
-    legacy_id = "_test_legacy_skill"
-    async with async_session_factory() as s:
-        await s.execute(delete(Skill).where(Skill.id.in_([engine_only_id, legacy_id])))
-        s.add_all(
-            [
-                Skill(
-                    id=engine_only_id,
-                    name="engine only",
-                    version="0.0.1",
-                    manifest={"id": engine_only_id, "routing": "engine_only"},
-                    status="active",
-                ),
-                Skill(
-                    id=legacy_id,
-                    name="legacy",
-                    version="0.0.1",
-                    manifest={"id": legacy_id},
-                    status="active",
-                ),
-            ]
-        )
-        await s.commit()
-
-        active = await IntentRouter()._get_active_skills(s)
-        ids = {row["id"] for row in active}
-        assert engine_only_id not in ids
-        assert legacy_id in ids
-
-        await s.execute(delete(Skill).where(Skill.id.in_([engine_only_id, legacy_id])))
-        await s.commit()
-
-
 async def test_student_agent_executor_streams_token_without_meta():
     """executor.run 走工具循环并产出 token；meta/done 由网关发，executor 不得自发。"""
     from app.agent.orchestrator import StudentAgentExecutor
@@ -395,10 +355,9 @@ async def _noop_bg(*_args, **_kwargs):
     return None
 
 
-def _patch_gateway(skill, router):
+def _patch_gateway(skill, router=None):
     return (
         patch.object(ar, "get_skill_registry", return_value=_CapturingRegistry(skill)),
-        patch.object(ar, "get_intent_router", return_value=router),
         patch.object(ar, "get_model_router_for_user", side_effect=_fake_get_model_router),
         patch.object(ar, "_start_title_task", return_value=None),
         patch.object(ar, "_bg_summary", new=_noop_bg),
@@ -406,12 +365,12 @@ def _patch_gateway(skill, router):
     )
 
 
-async def test_legacy_conversation_keeps_original_decision(_student_auth):
-    """legacy 会话（默认关闭）：新会话写 legacy，仍走原 intent 路由 decision。"""
+async def test_existing_legacy_conversation_now_uses_student_agent(_student_auth):
+    """清退 spike：库里标记 legacy 的存量会话，新回合也强制走 student_agent。"""
     client, token, _uid = _student_auth
     skill = _CapturingSkill()
-    ps = _patch_gateway(skill, _LegacyRouter())
-    with ps[0], ps[1], ps[2], ps[3], ps[4], ps[5]:
+    ps = _patch_gateway(skill)
+    with ps[0], ps[1], ps[2], ps[3], ps[4]:
         resp = await client.post(
             "/api/agent/chat",
             json={
@@ -423,27 +382,24 @@ async def test_legacy_conversation_keeps_original_decision(_student_auth):
     assert resp.status_code == 200
     meta = _sse_data(resp.text, "meta")
     assert meta is not None
-    assert meta["skill"] != "student_agent"  # legacy 不进入单 Agent 引擎
-    assert meta["skill"] == "chat"  # 来自 _LegacyRouter 的原决策
+    assert meta["skill"] == "student_agent"
     async with async_session_factory() as s:
         conv = await s.get(Conversation, uuid.UUID(meta["conversation_id"]))
-        assert conv is not None and conv.agent_engine == "legacy"
-    # 原意图路由确实被调用（legacy 原链路）。
-    assert skill.received and "allow_write" not in skill.received[0]
+        assert conv is not None
+    assert skill.received and skill.received[0].get("allow_write") is True
 
 
 async def test_student_agent_conversation_routes_to_student_agent(_student_auth):
     """student_agent 会话：新会话写 student_agent，跳过 legacy 路由/预检。"""
     client, token, _uid = _student_auth
     skill = _CapturingSkill()
-    ps = _patch_gateway(skill, _BoomRouter())
+    ps = _patch_gateway(skill)
     with (
         ps[0],
         ps[1],
         ps[2],
         ps[3],
         ps[4],
-        ps[5],
         patch.object(ar, "_resolve_agent_engine", return_value="student_agent"),
     ):
         resp = await client.post(

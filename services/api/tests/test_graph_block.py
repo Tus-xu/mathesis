@@ -206,8 +206,6 @@ class TestGraphPipeline:
             confidence=0.9,
             params={"question": "给我一道导数题"},
         )
-        mock_intent = MagicMock()
-        mock_intent.route = AsyncMock(return_value=decision)
 
         mock_router = MagicMock()
         mock_router.intended_provider = "spark"
@@ -222,7 +220,7 @@ class TestGraphPipeline:
                 "tool_calls": None,
             }
         )
-        return mock_intent, mock_router
+        return decision, mock_router
 
     async def _create_user(self) -> User:
         async with _test_session_factory() as session:
@@ -246,9 +244,9 @@ class TestGraphPipeline:
         return {"Authorization": f"Bearer {token}"}
 
     async def _chat(self, client, headers, client_msg_id: str, quiz_json: str):
-        mock_intent, mock_router = self._make_mocks(quiz_json)
+        decision, mock_router = self._make_mocks(quiz_json)
         with (
-            patch("app.gateway.agent_router.get_intent_router", return_value=mock_intent),
+            patch("app.gateway.agent_router._student_agent_decision", return_value=decision),
             patch(
                 "app.gateway.agent_router.get_model_router_for_user",
                 new=AsyncMock(return_value=mock_router),

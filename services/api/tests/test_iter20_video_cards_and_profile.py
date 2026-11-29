@@ -9,8 +9,9 @@
     ∪ kernel/router._PLATFORM_QUERY_RE（学习情况/学习状态/学习数据等新说法），
     逐句断言；空数据 → 「学情数据为空」空态引导段（非空串，不再静默返空）；
 (c) _butler_lookup 知识库分支（P3③，v1 直查链）：真实文档行注入 + 空库话术；
-(d) 路由护栏：_PLATFORM_QUERY_RE 增词后「讲题视频」不被 L0 抢进解题，
-    「这道题怎么做」仍进解题（负例回归）；butler v2 工具 student.chat 场景可见。
+(d) 平台查询护栏表（迁入 skills/chat/main.py 后）语义保持：视频/学习状态等
+    增词命中，薄弱/最弱族不在表内（并集意义）；butler v2 工具 student.chat 场景可见。
+    旧 L0「讲题视频不被抢进解题」断言随旧编排层退休删除（新 agent 由模型决策）。
 
 纯单元测试：db / 画像服务 / bilibili 检索全部 mock，不写库、不外呼。
 """
@@ -23,9 +24,8 @@ import pytest
 
 from app.butler.contracts import ActorRole
 from app.butler.tools import build_domain_registry
-from app.kernel.router import _PLATFORM_QUERY_RE, IntentRouter
 from app.skills.base import SkillContext
-from app.skills.chat.main import ChatSkill, _extract_video_keyword
+from app.skills.chat.main import _PLATFORM_QUERY_RE, ChatSkill, _extract_video_keyword
 
 # ------------------------------------------------------------------ #
 #  公共桩件
@@ -302,6 +302,7 @@ class TestButlerLookupProfile:
     @pytest.mark.parametrize(
         "question",
         [
+            "帮我分析一下我的学情可以吗",  # ← test_iter19 真机事故原句（迁入本入口回归）
             "分析我的学习情况",  # regex 新词（旧表无「学情」连续子串——回归根因句）
             "我的学习状态如何",  # regex 新词（本轮 router.py 增词）
             "我的学习数据怎么样",  # regex 新词
@@ -429,16 +430,6 @@ class TestRouterGuardAndButlerScene:
         assert not _PLATFORM_QUERY_RE.search("哪里比较薄弱")
         assert not _PLATFORM_QUERY_RE.search("我哪部分最弱")
         assert not _PLATFORM_QUERY_RE.search("我的短板是什么")
-
-    def test_l0_video_topic_not_hijacked_by_jiangti(self):
-        """「…讲题视频」含 :345「讲题」，但护栏扩词后不得抢进 socratic。"""
-        decision = IntentRouter()._check_l0("推荐几个二次函数的讲题视频", "")
-        assert decision is None
-
-    def test_l0_solve_negative_regression(self):
-        """解题负例回归：「这道题怎么做」仍进 socratic_solver。"""
-        decision = IntentRouter()._check_l0("这道题怎么做", "")
-        assert decision is not None and decision.skill_id == "socratic_solver"
 
     def test_butler_tools_visible_in_student_chat_scene(self):
         """P2 前瞻：三个学情工具在 student.chat 场景对学生可见（tools.py 扩面）。"""

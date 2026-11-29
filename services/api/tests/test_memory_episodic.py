@@ -552,11 +552,6 @@ class _FakeRegistry:
         return _FakeSkill()
 
 
-class _FakeIntentRouter:
-    async def route(self, *args, **kwargs):
-        return RouteDecision(skill_id="chat", confidence=0.95, params={})
-
-
 class TestChatEpisodicWiring:
     async def test_chat_done_triggers_episodic_extract(self, auth_client):
         """chat done 后 BackgroundTasks 提取本轮对话写库（source=chat，携带 conversation_id）"""
@@ -567,7 +562,11 @@ class TestChatEpisodicWiring:
         )
         fake = _FakeChatRouter(facts_json)
         with (
-            patch.object(ar, "get_intent_router", return_value=_FakeIntentRouter()),
+            patch.object(
+                ar,
+                "_student_agent_decision",
+                return_value=RouteDecision(skill_id="chat", confidence=0.95, params={}),
+            ),
             patch.object(ar, "get_skill_registry", return_value=_FakeRegistry()),
             patch.object(memory_mod, "get_model_router", return_value=fake),
             patch.object(ar, "get_model_router_for_user", new=AsyncMock(return_value=fake)),

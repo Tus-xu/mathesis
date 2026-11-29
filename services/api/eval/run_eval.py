@@ -1,13 +1,16 @@
 """评测脚本
 
-一键跑 router_30 / rag_30 评测，输出准确率表。
+一键跑 rag_30 评测，输出准确率表。
 
 用法：
     cd services/api
     python -m eval.run_eval [--router] [--rag] [--all]
 
 注意：
-- router 评测走真实 route() 路径（含 LLM Function Calling），约需数分钟
+- router 评测（router_30.json）随旧 IntentRouter/旧对话编排层退休一并停用：
+  新链路是 student_agent 单 Agent 工具循环，不再存在可离线评测的意图路由层。
+  ``--router`` 仅打印停用说明，不再 import IntentRouter。
+- RAG 评测仍走真实检索链路。
 - 控制台输出强制 UTF-8（Windows GBK 兼容）；JSON 兼容 BOM
 """
 
@@ -20,7 +23,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.kernel.rag import RAGPipeline
-from app.kernel.router import IntentRouter
 from app.models.database import async_session_factory
 
 EVAL_DIR = Path(__file__).parent
@@ -43,70 +45,16 @@ def load_json(filename: str) -> list[dict]:
 
 
 async def eval_router():
-    """路由评测：30 条意图标注（真实 route() 路径，含 LLM FC）"""
+    """旧路由评测已停用（IntentRouter 随旧对话编排层退休）。"""
     print("\n" + "=" * 60)
-    print("路由评测 (router_30.json) — 真实 Function Calling 路径")
+    print("路由评测 (router_30.json) — 已停用")
     print("=" * 60)
-
-    cases = load_json("router_30.json")
-    router = IntentRouter()
-
-    correct = 0
-    total = len(cases)
-    results = []
-
-    async with async_session_factory() as db:
-        for case in cases:
-            msg = case["message"]
-            expected = case["expected_skill"]
-
-            t0 = time.monotonic()
-            try:
-                decision = await router.route(
-                    msg,
-                    db=db,
-                    user_id="eval",
-                    request_id=f"eval_router_{case['id']}",
-                )
-                predicted = decision.skill_id
-                confidence = decision.confidence
-            except Exception as e:
-                predicted = "<error>"
-                confidence = 0.0
-                print(f"  [WARN] Case {case['id']} error: {e}")
-            latency = int((time.monotonic() - t0) * 1000)
-
-            hit = predicted == expected
-            if hit:
-                correct += 1
-
-            results.append(
-                {
-                    "id": case["id"],
-                    "message": msg[:30],
-                    "expected": expected,
-                    "predicted": predicted,
-                    "confidence": f"{confidence:.2f}",
-                    "hit": "✓" if hit else "✗",
-                    "latency_ms": latency,
-                    "note": case.get("note", ""),
-                }
-            )
-
-    # 输出结果表
     print(
-        f"\n{'ID':<4} {'消息':<32} {'期望':<10} {'预测':<10} {'置信':<6} {'命中':<4} {'耗时ms':<8}"
+        "旧 IntentRouter（L0/L2/L2b/L3 + 置信度闸门 + 影子评测）已随旧编排层删除；\n"
+        "新链路为 student_agent 单 Agent 工具循环，不存在可离线评测的意图路由层。\n"
+        "如需评测，请对 student_agent 回合/工具选择编写新的评测集。"
     )
-    print("-" * 100)
-    for r in results:
-        print(
-            f"{r['id']:<4} {r['message']:<32} {r['expected']:<10} {r['predicted']:<10} "
-            f"{r['confidence']:<6} {r['hit']:<4} {r['latency_ms']:<8}"
-        )
-
-    accuracy = correct / total * 100
-    print(f"\n准确率: {correct}/{total} = {accuracy:.1f}%")
-    return accuracy
+    return None
 
 
 async def eval_rag():

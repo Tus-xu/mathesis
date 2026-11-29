@@ -4,6 +4,9 @@
    "open error book" page intent merely because it contains 「错题」+「整理」.
 2. "先诊断薄弱点，再出变式" is a topic request, not a user-pasted problem;
    it must not enter the "based on your previous question" variant chain.
+
+旧 ``precheck`` / L0-L2 路由断言随旧编排层退休删除；页面意图匹配（``match_platform_item``）
+与 chat 管家知识库分支仍是真实入口，保留覆盖。
 """
 
 from __future__ import annotations
@@ -12,8 +15,6 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from app.kernel.precheck import run_precheck
-from app.kernel.router import IntentRouter, RouteDecision
 from app.services.platform_context import match_platform_item
 from app.skills.base import SkillContext
 from app.skills.chat.main import ChatSkill
@@ -41,7 +42,6 @@ class _Scalars:
 
 def test_filename_words_do_not_trigger_page_intent():
     assert match_platform_item(DOC_MESSAGE) is None
-    assert run_precheck(DOC_MESSAGE) is None
 
 
 def test_explicit_open_error_book_still_works():
@@ -61,18 +61,6 @@ def test_diagnosis_plus_variant_is_not_a_pasted_question():
 
 def test_real_question_plus_variant_is_still_detected():
     assert SmartQuizExecutor._detect_user_variant("举一反三：已知函数 $f(x)=x^2$，求其导数") is True
-
-
-async def test_personal_kb_guard_beats_l0_socratic():
-    """「我上传的资料 + 苏格拉底」必须先归 chat，不能直通 socratic（读不到文件）。"""
-    router = IntentRouter()
-    router._check_l0 = lambda message, surface: RouteDecision(  # type: ignore[method-assign]
-        skill_id="socratic_solver",
-        confidence=0.99,
-        params={"question": message},
-    )
-    decision = await router.route(DOC_MESSAGE, db=AsyncMock(), user_id=str(uuid.uuid4()))
-    assert decision.skill_id == "chat"
 
 
 async def test_kb_content_request_injects_real_chunks():

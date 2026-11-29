@@ -4,10 +4,12 @@
 K1 题干乱码：JSON 合法转义字母恰是 LaTeX 命令首字母（\frac \binom \tan \nu \rho），
    模型偶发单反斜杠时 strict loads "成功"但静默腐蚀成 \x0c/\x08/\t/\r 控制字符。
    修复 = LaTeX 感知反斜杠补全 + 解析后控制字符腐蚀检测（\n 字面换行豁免）。
-K2 讲解丢失：「基于刚才的题举一反三讲解」被变式前置路由劫去 smart_quiz 直接出题，
-   跳过引导式讲解。修复 = 讲解意图 + 题目指代 → socratic 先讲解；前端按钮 pinned 不再被劫持。
 K3 变式跑偏：种子回落只看 tutor_session，题卡场景拿到陈旧引导题干（极限题变出函数题）。
    修复 = recent_seed_question 共享助手（最近题卡 vs 最近引导，取时间更近者）。
+
+K2「讲解优先路由 / pinned 不劫持」的 ``_variant_route_decision`` 前置路由随旧编排层
+退休删除；新 student_agent 由模型自主选择 socratic/smart_quiz，无法用旧确定性函数断言，
+该节用例一并删除。
 """
 
 import uuid
@@ -64,64 +66,6 @@ class TestV111EscapeCorruption:
         assert data is not None
         assert "\\lim" in data["question_text"]
         assert "\\to" in data["question_text"]
-
-
-# ==================== K2. 讲解优先路由 + pinned 不劫持 ====================
-
-
-class TestV111VariantRouteExplainFirst:
-    def test_explain_plus_variant_goes_socratic(self):
-        """「基于刚才的题举一反三讲解」→ socratic 先引导讲解，而非直接出题"""
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision("请基于刚才的题给我逐一举一反三讲解，并出变式确认掌握")
-        assert d is not None
-        assert d.skill_id == "socratic_solver"
-
-    def test_explain_with_inline_stem_goes_socratic(self):
-        """讲解意图 + 消息自带题干 → socratic"""
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision("举一反三：已知函数 $f(x)=x^2$，求导数，先给我讲讲思路")
-        assert d is not None
-        assert d.skill_id == "socratic_solver"
-
-    def test_pinned_not_hijacked(self):
-        """前端按钮显式点亮（pinned）+ 讲解模式 → 确定性走 pinned 技能（迭代15 B2 修订）。
-
-        旧语义：return None 交给 L2 软偏好——但 L2 高置信可覆盖 pinned，
-        「讲解这道错题·举一反三」按钮被劫去 chat 自由对话（实测幻觉根因）。
-        新语义：前置路由直接产出 pinned 技能决策，L2 不参与，杜绝劫持。
-        """
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision(
-            "讲解这道错题并帮我举一反三：已知函数 $f(x)=x^2$",
-            pinned=["socratic_solver"],
-        )
-        assert d is not None
-        assert d.skill_id == "socratic_solver"
-
-    def test_pinned_non_explain_still_soft(self):
-        """pinned 但消息非讲解模式（如纯闲聊词）→ 仍交 L2 软偏好（不硬劫持）"""
-        from app.gateway.agent_router import _variant_route_decision
-
-        # 含变式触发词但无讲解意图：pinned 时不劫持，交 L2
-        assert _variant_route_decision("再来几道变式", pinned=["socratic_solver"]) is None
-
-    def test_pure_variant_still_smart_quiz(self):
-        """纯变式触发词（无讲解意图）→ smart_quiz 变式链（既有行为不变）"""
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision("举一反三")
-        assert d is not None and d.skill_id == "smart_quiz"
-
-    def test_quiz_with_analysis_stays_smart_quiz(self):
-        """「出几道变式并附讲解」要的是带解析的题卡，不是引导讲解原题"""
-        from app.gateway.agent_router import _variant_route_decision
-
-        d = _variant_route_decision("出几道变式并附讲解")
-        assert d is not None and d.skill_id == "smart_quiz"
 
 
 # ==================== K3. 题卡种子回落 ====================

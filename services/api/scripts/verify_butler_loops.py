@@ -3,7 +3,8 @@
 闭环：
 1. "我哪部分最弱" → /api/agent/chat（chat skill 管家查询注入真实学情画像）→ 回复含真实薄弱点
 2. "给我出3道导数题" → /api/agent/chat（smart_quiz 出题）→ quiz_set 卡片 ≥3 题、导数知识点
-3. "打开错题本" → /api/agent/route-intent → matched + route=/errors（navigate 跳转指令）
+3. "打开错题本" → 本地平台地图断言（旧 /api/agent/route-intent 端点已随旧编排层删除；
+   student_agent 目前没有页面跳转工具，见 capability gap）
 
 数据准备：验收专用用户 + 真实种子数据（薄弱知识点 掌握度 0.12 + 到期错题），
 结束后清理（不污染开发库）。
@@ -126,16 +127,6 @@ async def _chat(token: str, message: str) -> list[tuple[str, dict]]:
         return _parse_sse(resp.text)
 
 
-async def _route_intent(token: str, text_msg: str) -> dict:
-    headers = {"Authorization": f"Bearer {token}"}
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            f"{BASE}/api/agent/route-intent", json={"text": text_msg}, headers=headers
-        )
-        resp.raise_for_status()
-        return resp.json()["data"]
-
-
 async def main() -> int:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -184,14 +175,20 @@ async def main() -> int:
                 print(f"  第{i}次: ERROR {e}")
                 results.append({"loop": 2, "run": i, "ok": False, "detail": str(e)[:80]})
 
-        # ---- 闭环 3：打开错题本 ----
-        print("\n== 闭环3「打开错题本」×5（期望：route-intent 产生 navigate 跳转指令 /errors） ==")
+        # ---- 闭环 3：打开错题本（本地平台地图断言）----
+        # 旧 /api/agent/route-intent 已随旧编排层删除；student_agent 默认工具目录
+        # 尚无页面跳转工具（capability gap，见报告）。此处仅验证平台地图本身仍能
+        # 把「打开错题本」确定性映射到错题本路由，避免脚本引用已删端点。
+        print("\n== 闭环3「打开错题本」（本地平台地图断言；student_agent 暂无跳转工具） ==")
+        from app.services.platform_context import match_platform_item
+
         for i in range(1, RUNS + 1):
             try:
-                data = await _route_intent(token, "打开错题本")
-                ok = data.get("matched") is True and data.get("route") == "/errors"
-                print(f"  第{i}次: {'PASS' if ok else 'FAIL'} {data}")
-                results.append({"loop": 3, "run": i, "ok": ok, "detail": str(data)[:100]})
+                item = match_platform_item("打开错题本")
+                ok = bool(item) and item.get("key") == "error-book"
+                detail = {"key": item.get("key"), "to": item.get("to")} if item else None
+                print(f"  第{i}次: {'PASS' if ok else 'FAIL'} {detail}")
+                results.append({"loop": 3, "run": i, "ok": ok, "detail": str(detail)[:100]})
             except Exception as e:  # noqa: BLE001
                 print(f"  第{i}次: ERROR {e}")
                 results.append({"loop": 3, "run": i, "ok": False, "detail": str(e)[:80]})

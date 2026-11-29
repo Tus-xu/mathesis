@@ -1,10 +1,9 @@
 """迭代20 联调修复回归（三轨合流后 integration 轮）：
 
-① 个人知识库查询路由护栏（kernel/router.py）：「我知识库里有什么资料」曾被
-   L2 FC 判给 qa_rag（其技能描述含"知识库内容查询"，模型不区分平台语料与
-   学生个人资料柜），学生看到的是 qa_rag 元问题目录而非管家回复。修复后
-   带「我/我的」属主代词的资料柜查询确定性直通 chat（_butler_lookup 知识库
-   分支，直查本人文档）；泛「知识库」问题仍可走 qa_rag。
+① 个人知识库查询路由护栏（原 kernel/router.py L2 前置护栏）随旧编排层退休删除；
+   现由 chat ``_butler_lookup`` 知识库分支（直查本人文档）承担，覆盖见
+   ``test_iter20_video_cards_and_profile.py::TestButlerLookupKnowledgeBase``
+   与 ``test_routing_demo_regressions.py``。
 
 ② qa_rag 元问题目录跨用户泄露修复（skills/qa_rag/main.py）：原 SQL 无
    uploader 过滤，学生问「知识库里有什么」会列出全库所有文档——包括其他
@@ -20,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.kernel.router import IntentRouter
 
 # 与 test_student_kb_image_gate.py 同款测试库会话（conftest 已把
 # settings.database_url 指到测试库并重建表结构）
@@ -40,60 +38,8 @@ async def db_session():
             await session.close()
 
 
-@pytest.fixture()
-def router() -> IntentRouter:
-    return IntentRouter()
-
-
 # ------------------------------------------------------------------ #
-# ① 路由护栏：个人知识库/资料查询 → chat 管家
-# ------------------------------------------------------------------ #
-
-
-class TestPersonalKBRoutingGuard:
-    """「我知识库/我的资料…」直通 chat，不进 qa_rag（护栏在 L2 之前，确定性）"""
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "message",
-        [
-            "我知识库里有什么资料？",  # ← 联调实测原句（曾判给 qa_rag）
-            "我的知识库有哪些文档",
-            "看看我的资料",
-            "我上传的资料有哪些",
-            "我传的文件都有什么",
-            "我的资料库里有什么",
-        ],
-    )
-    async def test_personal_kb_routes_to_chat(self, router, message):
-        decision = await router.route(message, db=None, user_id="u-test")
-        assert (
-            decision.skill_id == "chat"
-        ), f"个人知识库查询「{message}」应走 chat 管家，实际 {decision.skill_id}"
-
-    @pytest.mark.asyncio
-    async def test_generic_kb_still_allowed_elsewhere(self, router):
-        """不含属主代词的泛知识库问题不被护栏吞掉（交 L2 正常判定，非本护栏职责）。
-
-        护栏只拦「我知识库/我的资料」族；「知识库里有什么」这类泛问不能被
-        确定性判给 chat——否则 qa_rag 的正常教材答疑面被收窄。
-        """
-        followup = "".join(["知识库里有什么"])
-        personal_words = (
-            "我知识库",
-            "我的知识库",
-            "我的资料",
-            "我上传的资料",
-            "我上传的文件",
-            "我传的文件",
-            "我的资料库",
-            "我知识库里",
-        )
-        assert not any(k in followup for k in personal_words)
-
-
-# ------------------------------------------------------------------ #
-# ② qa_rag 元问题目录：只列本人文档（跨用户泄露修复）
+# qa_rag 元问题目录：只列本人文档（跨用户泄露修复）
 # ------------------------------------------------------------------ #
 
 

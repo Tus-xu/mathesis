@@ -1,10 +1,12 @@
 """M1 修复回归测试（test_m1_fixes.py）
 
 覆盖审查发现的 P0 修复项：
-1. Function Calling 路由解析（原 bug：providers 不解析 tool_calls，FC 恒落 chat）
-2. 滚动摘要触发（原 bug：maybe_update_summary 无调用方，死代码）
-3. 幂等重放保真（原 bug：断流重发放回的是用户提问原文）
-4. RAG 拒答闸门（原 bug：trgm 用 similarity 全灭 + RRF 分对 0.35 闸门恒拒答）
+1. 滚动摘要触发（原 bug：maybe_update_summary 无调用方，死代码）
+2. 幂等重放保真（原 bug：断流重发放回的是用户提问原文）
+3. RAG 拒答闸门（原 bug：trgm 用 similarity 全灭 + RRF 分对 0.35 闸门恒拒答）
+
+原「Function Calling 路由解析 / slash 映射 / 求解偏置」两节随旧 IntentRouter
+退休删除（新 student_agent 由模型自主调工具，不再有 legacy FC 路由层）。
 
 需要 PostgreSQL 运行中（与 test_api_integration 同环境）。
 """
@@ -20,7 +22,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.kernel.router import IntentRouter
 from app.main import app
 from app.models.conversation import Conversation
 from app.models.database import get_db
@@ -84,121 +85,7 @@ async def _make_user_and_conv(session, *, message_count: int = 0):
     return user, conv
 
 
-# ========== 1. Function Calling 路由解析 ==========
-
-
-class TestFunctionCallingParse:
-    """kernel/router._parse_fc_response：优先结构化 tool_calls，content-JSON 兜底"""
-
-    def test_parse_tool_calls_preferred(self):
-        router = IntentRouter()
-        result = {
-            "content": "",
-            "tool_calls": [{"name": "qa_rag", "arguments": {"question": "什么是指数函数"}}],
-        }
-        decision = router._parse_fc_response(result, "什么是指数函数", {"qa_rag", "quiz"})
-        assert decision is not None
-        assert decision.skill_id == "qa_rag"
-        assert decision.confidence == 0.85
-        assert decision.params["question"] == "什么是指数函数"
-
-    def test_parse_arguments_string_decoded(self):
-        """arguments 为 JSON 字符串时应解码为 dict"""
-        router = IntentRouter()
-        result = {
-            "content": "",
-            "tool_calls": [{"name": "qa_rag", "arguments": '{"question": "如何求导"}'}],
-        }
-        decision = router._parse_fc_response(result, "如何求导", {"qa_rag"})
-        assert decision is not None
-        assert decision.skill_id == "qa_rag"
-        assert decision.params["question"] == "如何求导"
-
-    def test_parse_unknown_skill_returns_none(self):
-        """模型 hallucinate 不存在的函数 → None（走 chat 兜底）"""
-        router = IntentRouter()
-        result = {
-            "content": "",
-            "tool_calls": [{"name": "hallucinated_skill", "arguments": {}}],
-        }
-        decision = router._parse_fc_response(result, "你好", {"qa_rag"})
-        assert decision is None
-
-    def test_parse_content_json_fallback(self):
-        """content 中的 JSON 作为兜底路径"""
-        router = IntentRouter()
-        result = {
-            "content": '{"name": "qa_rag", "arguments": {"question": "什么是向量"}, "confidence": 0.8}',
-            "tool_calls": None,
-        }
-        decision = router._parse_fc_response(result, "什么是向量", {"qa_rag"})
-        assert decision is not None
-        assert decision.skill_id == "qa_rag"
-        assert decision.confidence == 0.8
-
-    def test_parse_plain_text_returns_none(self):
-        """模型只回了普通文本（未调工具）→ None（走 chat 兜底）"""
-        router = IntentRouter()
-        result = {"content": "我无法理解这个问题", "tool_calls": None}
-        decision = router._parse_fc_response(result, "你好", {"qa_rag"})
-        assert decision is None
-
-    def test_slash_commands_m2(self):
-        """M2 slash 映射：答疑/解题/出题三类命令齐全且指向正确 skill"""
-        from app.kernel.router import SLASH_COMMANDS
-
-        assert SLASH_COMMANDS["/qa"] == "qa_rag"
-        assert SLASH_COMMANDS["/答疑"] == "qa_rag"
-        assert SLASH_COMMANDS["/chat"] == "chat"
-        assert SLASH_COMMANDS["/solve"] == "socratic_solver"
-        assert SLASH_COMMANDS["/解题"] == "socratic_solver"
-        assert SLASH_COMMANDS["/quiz"] == "smart_quiz"
-        assert SLASH_COMMANDS["/出题"] == "smart_quiz"
-
-
-class TestRouterSolveBias:
-    """迭代02 路由修复：系统提示词明确"发题/求解→解题函数"，函数描述附 manifest 正例"""
-
-    async def test_functions_include_examples_and_solve_guidance(self):
-        from unittest.mock import patch
-
-        captured: dict = {}
-
-        class FakeRouter:
-            async def chat(self, messages, **kwargs):
-                captured["messages"] = messages
-                captured["functions"] = kwargs.get("functions")
-                return {
-                    "content": "",
-                    "tool_calls": [
-                        {"name": "socratic_solver", "arguments": {"question": "x^2=1 怎么解"}}
-                    ],
-                }
-
-        skills = [
-            {
-                "id": "socratic_solver",
-                "name": "引导式解题",
-                "manifest": {
-                    "description": "引导式解题（苏格拉底式教学）。",
-                    "examples_positive": ["帮我解这道题", "这题怎么做"],
-                },
-            }
-        ]
-        with patch("app.kernel.router.get_model_router", return_value=FakeRouter()):
-            decision = await IntentRouter()._function_calling_route(
-                "x^2=1 怎么解", skills, request_id="t"
-            )
-
-        assert decision is not None
-        assert decision.skill_id == "socratic_solver"
-        sys_prompt = captured["messages"][0]["content"]
-        assert "求解" in sys_prompt and "怎么做" in sys_prompt
-        solver_fn = next(f for f in captured["functions"] if f["name"] == "socratic_solver")
-        assert "帮我解这道题" in solver_fn["description"]
-
-
-# ========== 2. 滚动摘要触发 ==========
+# ========== 1. 滚动摘要触发 ==========
 
 
 class TestSummaryTrigger:
@@ -268,7 +155,7 @@ class TestSummaryTrigger:
             mock_router.chat.assert_not_called()
 
 
-# ========== 3. 幂等重放保真 ==========
+# ========== 2. 幂等重放保真 ==========
 
 
 class TestIdempotentReplayFidelity:
@@ -440,7 +327,7 @@ async def test_replay_preserves_web_search_source_fields(client):
     assert item["retrieved_at"] == "2026-08-21T10:00:00+00:00"
 
 
-# ========== 4. RAG 拒答闸门 ==========
+# ========== 3. RAG 拒答闸门 ==========
 
 
 class TestRagRefuseGate:

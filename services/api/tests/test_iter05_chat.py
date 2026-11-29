@@ -220,11 +220,6 @@ class _FakeRegistry:
         return _FakeSkill()
 
 
-class _FakeRouter:
-    async def route(self, *args, **kwargs):
-        return RouteDecision(skill_id="chat", confidence=0.95, params={})
-
-
 class TestFileParsedEvent:
     async def test_parsed_attachment_file_parsed_and_inject(self, auth_client):
         """parsed 附件 → file_parsed 事件（status 段）+ 内容 <attachment> 包裹注入 params"""
@@ -235,7 +230,11 @@ class TestFileParsedEvent:
 
         _FakeSkill.received_params = {}
         with (
-            patch.object(ar, "get_intent_router", return_value=_FakeRouter()),
+            patch.object(
+                ar,
+                "_student_agent_decision",
+                return_value=RouteDecision(skill_id="chat", confidence=0.95, params={}),
+            ),
             patch.object(ar, "get_skill_registry", return_value=_FakeRegistry()),
         ):
             resp = await client.post(
@@ -265,7 +264,11 @@ class TestFileParsedEvent:
         client, token, _ = auth_client
         _FakeSkill.received_params = {}
         with (
-            patch.object(ar, "get_intent_router", return_value=_FakeRouter()),
+            patch.object(
+                ar,
+                "_student_agent_decision",
+                return_value=RouteDecision(skill_id="chat", confidence=0.95, params={}),
+            ),
             patch.object(ar, "get_skill_registry", return_value=_FakeRegistry()),
         ):
             resp = await client.post(

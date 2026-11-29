@@ -1,21 +1,21 @@
-"""迭代06 三个工作流最终落地测试（wf_verify_derivation / wf_intent_router / wf_socratic_chat）
+"""迭代06 工作流落地测试（wf_verify_derivation / wf_socratic_chat）
 
 覆盖：
 1. research 端点 POST /api/research/derivations/verify：星辰优先（mock）→ 本地降级（真实沙箱）→ 学生越权 403
-2. wf_intent_router 影子评测：路由决策后 router_eval_logs 落库（agree 判定）；星辰关闭不落库
-3. wf_socratic_chat 流式通道：星辰成功 token 流 → 星辰失败降级本地 LLM → 双挂 error 事件
+2. wf_socratic_chat 流式通道：星辰成功 token 流 → 星辰失败降级本地 LLM → 双挂 error 事件
+
+原「wf_intent_router 影子评测」用例随旧编排层退休删除（ADR-022 影子评测随
+IntentRouter 一并移除，router_eval_logs 不再写入）。
 
 需要 PostgreSQL + Redis 运行中。
 """
 
-import asyncio
 import uuid
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -188,75 +188,7 @@ class TestResearchVerify:
         assert resp.status_code == 422
 
 
-# ==================== 2. wf_intent_router 影子评测 ====================
-
-
-class TestShadowEval:
-    async def test_shadow_log_written_with_agree(self, client):
-        """星辰开启 + flow 配置：路由决策后 router_eval_logs 落库（agree 判定正确）"""
-        from app.kernel.router import get_intent_router
-
-        token, user_id = await _register(client)
-        with (
-            patch.object(settings, "xingchen_enabled", True),
-            patch.object(settings, "xingchen_flow_ids", '{"wf_intent_router": "flow-1"}'),
-            patch(
-                "app.providers.xingchen.run_workflow",
-                new=AsyncMock(return_value={"intent": "chat"}),
-            ),
-        ):
-            router = get_intent_router()
-            async with _test_session_factory() as db:
-                decision = await router.route(
-                    "帮我解这道题",
-                    db=db,
-                    user_id=user_id,
-                    surface="student",
-                    request_id="t",
-                )
-            # 等待后台影子任务完成
-            await asyncio.sleep(0.5)
-
-        async with _test_session_factory() as db:
-            from app.models.m2_logs import RouterEvalLog
-
-            rows = (
-                (
-                    await db.execute(
-                        select(RouterEvalLog)
-                        .where(RouterEvalLog.utterance == "帮我解这道题")
-                        .order_by(RouterEvalLog.id.desc())
-                        .limit(1)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        assert rows, "影子评测未落库"
-        row = rows[0]
-        assert row.local_decision == decision.skill_id
-        assert row.xc_decision == "chat"
-        assert row.agree == (decision.skill_id == "chat")
-
-    async def test_no_log_when_xingchen_disabled(self, client):
-        """星辰关闭：不触发影子评测（无 router_eval_logs 记录）"""
-        from app.kernel.router import get_intent_router
-
-        token, user_id = await _register(client)
-        with (
-            patch.object(settings, "xingchen_enabled", False),
-            patch("app.providers.xingchen.run_workflow", new=AsyncMock()) as m_run,
-        ):
-            router = get_intent_router()
-            async with _test_session_factory() as db:
-                await router.route(
-                    "随便聊聊", db=db, user_id=user_id, surface="student", request_id="t"
-                )
-            await asyncio.sleep(0.3)
-        m_run.assert_not_awaited()
-
-
-# ==================== 3. wf_socratic_chat 流式通道 ====================
+# ==================== 2. wf_socratic_chat 流式通道 ====================
 
 
 class TestSocraticChatChannel:

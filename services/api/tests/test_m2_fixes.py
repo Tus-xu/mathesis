@@ -215,8 +215,6 @@ class TestQuizCardEnvelope:
             confidence=0.9,
             params={"question": user_message},
         )
-        mock_intent = MagicMock()
-        mock_intent.route = AsyncMock(return_value=decision)
 
         mock_router = MagicMock()
         mock_router.intended_provider = "spark"
@@ -231,7 +229,7 @@ class TestQuizCardEnvelope:
                 "tool_calls": None,
             }
         )
-        return mock_intent, mock_router
+        return decision, mock_router
 
     async def _create_user(self) -> User:
         async with _test_session_factory() as session:
@@ -260,10 +258,10 @@ class TestQuizCardEnvelope:
         client_msg_id = uuid.uuid4().hex[:20]
         user_message = "给我一道导数题"
 
-        mock_intent, mock_router = self._make_mocks(user_message)
+        decision, mock_router = self._make_mocks(user_message)
 
         with (
-            patch("app.gateway.agent_router.get_intent_router", return_value=mock_intent),
+            patch("app.gateway.agent_router._student_agent_decision", return_value=decision),
             patch(
                 "app.gateway.agent_router.get_model_router_for_user",
                 new=AsyncMock(return_value=mock_router),

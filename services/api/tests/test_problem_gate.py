@@ -4,8 +4,9 @@
 1. _problem_gate 三态：带题干 PASS / 出题意图 ROUTE_TO_QUIZ / 无题 NEED_PROBLEM
   （确定性路径 + LLM 四分类兜底 + 超时按 NEED_PROBLEM）；
 2. 门禁未过 → TutorSession 零创建（DB 断言，A6 核心）+ need_problem 卡四入口；
-3. kernel router 配合：出题意图 L0 直通改派 smart_quiz（共享 GENERATE_INTENT_RE）；
-   _has_task_substance 升级门（problem_gate_score<4 不回落 socratic）；
+3. 出题意图改派 smart_quiz / 题干升级门：旧 kernel router（L0 直通与
+   _has_task_substance）已随旧编排层退休，同一语义改在 socratic ``_problem_gate``
+   新入口断言（共享 GENERATE_INTENT_RE + problem_gate_score）；
 4. 带图消息直接 PASS（上传讲解能力 KEEP）；
 5. A15：seed 脚本码映射探测（SET↔MATH-G 两空间）+ assert_code_alignment 口径。
 需要 PostgreSQL（会话创建断言）。
@@ -200,46 +201,30 @@ class TestGateBlocksSessionCreation:
             assert (ts.plan or {}).get("stage") == "reading"
 
 
-# ========== 3. kernel router 配合（单一事实源） ==========
+# ========== 3. 出题意图改派 / 题干升级门（新门禁入口） ==========
 
 
-class TestRouterGate:
-    def test_quiz_intent_redirect_deterministic(self):
-        from app.kernel.router import _quiz_intent_redirect, _socratic_gate_ok
+class TestProblemGateRouting:
+    """旧 router L0 的出题改派与升级门语义，迁到 ``_problem_gate`` 新入口保留覆盖。"""
 
-        assert _quiz_intent_redirect("给我找一道数列题") == "smart_quiz"
-        assert _quiz_intent_redirect("解方程 $x^2-2x-3=0$") is None, "带题干不改派"
-        assert _socratic_gate_ok("引导我解一道二次函数题") is False, "无题干不回落 socratic"
-        assert _socratic_gate_ok("已知 f(x)=x^2, 求 f(2)") is True
-
-    async def test_l0_guide_intent_redirects_to_quiz(self):
-        """「引导我解一道二次函数题」L0 引导强意图 → 改派 smart_quiz（§9.2）"""
-        from app.kernel.router import IntentRouter
-
+    async def _gate(self, message: str) -> str:
         async with _db() as db:
             user = await _make_user(db)
-            await _make_conv(db, user)
-            router = IntentRouter()
-            decision = await router.route(
-                "引导我解一道二次函数题",
-                db=db,
-                user_id=str(user.id),
-            )
-            assert decision.skill_id == "smart_quiz", "出题意图的归宿是先出题"
+            conv = await _make_conv(db, user)
+            ex = SocraticSolverExecutor()
+            ctx = _ctx(db, MockLLM(), user, conv)
+            return await ex._problem_gate(message, [], ctx)
 
-    async def test_l0_guide_with_real_question_stays_socratic(self):
-        from app.kernel.router import IntentRouter
+    async def test_quiz_intent_redirect_deterministic(self):
+        assert await self._gate("给我找一道数列题") == "route_quiz"
+        assert await self._gate("解方程 $x^2-2x-3=0$") == "pass", "带题干不改派"
 
-        async with _db() as db:
-            user = await _make_user(db)
-            await _make_conv(db, user)
-            router = IntentRouter()
-            decision = await router.route(
-                "一步步引导我解这道题：已知 f(x)=x^2，求 f(2)",
-                db=db,
-                user_id=str(user.id),
-            )
-            assert decision.skill_id == "socratic_solver"
+    async def test_guide_intent_redirects_to_quiz(self):
+        """「引导我解一道二次函数题」引导强意图但无题干 → 先出题（§9.2）"""
+        assert await self._gate("引导我解一道二次函数题") == "route_quiz"
+
+    async def test_guide_with_real_question_stays_socratic(self):
+        assert await self._gate("一步步引导我解这道题：已知 f(x)=x^2，求 f(2)") == "pass"
 
 
 # ========== 4. 门禁打分与共享常量 ==========

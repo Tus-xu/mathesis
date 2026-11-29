@@ -7,7 +7,12 @@
 4. answer/answer_confirm 揭示流程与 answer_requests 计数
 5. 防泄题检查：含终答文本被拦截（重生成→兜底模板，leak_blocked 计数）
 6. judge JSON 解析降级；sympy 快速通道
-7. agent_router 会话粘连：活跃会话消息不走意图路由 + tutor_action 透传 + done.meta 观察信息
+
+原「agent_router 会话粘连（跳过意图路由 / tutor_action 透传）」网关级用例随旧
+编排层退休删除：新链路 tutor_action/tutor_session_id 经 `_student_agent_decision`
+params 交给 student_agent（覆盖见 test_m2_chat_refactor / test_student_agent_integration），
+tutor.continue 委托工具见 test_agent_tools；socratic 技能本体的 tutor_action 行为
+仍由下方 TestTutorContextRecovery 覆盖。
 
 需要 PostgreSQL 运行中（与 test_student_pipeline 同环境）。
 DB 会话在测试函数内创建（fixture 与测试不同事件循环，不能跨 fixture 持有连接）。
@@ -17,19 +22,14 @@ import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.main import app
 from app.models.conversation import Conversation
-from app.models.database import get_db
-from app.models.role_binding import RoleBinding
 from app.models.tutor_session import TutorSession
 from app.models.user import User
 from app.skills.base import SkillContext
@@ -40,28 +40,6 @@ _test_engine = create_async_engine(settings.database_url, poolclass=NullPool)
 _test_session_factory = async_sessionmaker(
     _test_engine, class_=AsyncSession, expire_on_commit=False
 )
-
-
-async def _override_get_db():
-    async with _test_session_factory() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-        finally:
-            await session.close()
-
-
-app.dependency_overrides[get_db] = _override_get_db
-
-
-@pytest_asyncio.fixture
-async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
 
 
 # ========== 测试物料 ==========
@@ -1044,159 +1022,6 @@ class TestJudgeParse:
         assert verdict == "partial"
         verdict, _ = executor._parse_judge(None)
         assert verdict == "partial"
-
-
-# ========== 6. agent_router 会话粘连 ==========
-
-
-def _parse_sse(text: str) -> dict[str, list[dict]]:
-    events: dict[str, list[dict]] = {}
-    current_event = None
-    for line in text.split("\n"):
-        if line.startswith("event: "):
-            current_event = line[7:]
-            events.setdefault(current_event, [])
-        elif line.startswith("data: ") and current_event:
-            events[current_event].append(json.loads(line[6:]))
-    return events
-
-
-class TestRouterSticky:
-    async def _seed(self):
-        """建用户 + 会话 + active tutor_session（committed，供 HTTP 链路读取）"""
-        from app.skills.registry import get_skill_registry
-
-        async with _test_session_factory() as session:
-            await get_skill_registry().sync_to_db(session)  # skill_runs 外键依赖
-            user = User(phone=f"138{uuid.uuid4().int % 100000000:08d}", nickname="")
-            session.add(user)
-            await session.flush()
-            session.add(RoleBinding(user_id=user.id, role="student", verified=True))
-            await session.flush()
-            conv = Conversation(user_id=user.id, active_role="student", title="新对话")
-            session.add(conv)
-            await session.flush()
-            ts = TutorSession(
-                user_id=user.id,
-                conversation_id=conv.id,
-                question_text=QUESTION,
-                status="active",
-                plan=_plan(),
-                current_step=1,
-                hint_level=0,
-                attempts_on_step=0,
-                hint_counts={"point": 0, "teach": 0, "bottom_out": 0},
-                answer_requests=0,
-                awaiting_attempt=False,
-            )
-            session.add(ts)
-            await session.commit()
-            return user, conv, ts
-
-    def _headers(self, user: User) -> dict:
-        from app.gateway.jwt import create_token_with_role
-
-        token = create_token_with_role(
-            user_id=str(user.id), role="student", roles=["student"], verified=True
-        )
-        return {"Authorization": f"Bearer {token}"}
-
-    async def test_active_session_skips_intent_router(self, client):
-        """活跃 tutor_session → 跳过 LLM 意图路由直进 socratic_solver；done.meta 带观察信息"""
-        user, conv, ts = await self._seed()
-        mock_intent = MagicMock()
-        mock_intent.route = AsyncMock(side_effect=AssertionError("不应调用意图路由"))
-        llm = MockLLM(
-            chat_by_scene={"socratic_judge": [_judge_json("correct")]},
-            stream_text="做对了！下一步想想根是多少？",
-        )
-        client_msg_id = uuid.uuid4().hex[:20]
-
-        with (
-            patch("app.gateway.agent_router.get_intent_router", return_value=mock_intent),
-            patch(
-                "app.gateway.agent_router.get_model_router_for_user",
-                new=AsyncMock(return_value=llm),
-            ),
-            patch(
-                "app.skills.socratic_solver.main.check_equivalence",
-                new=AsyncMock(return_value={"verdict": "pending_review", "method": "parse_error"}),
-            ),
-            patch("app.gateway.agent_router._bg_summary", new=AsyncMock()),
-            patch("app.gateway.agent_router._start_title_task", return_value=None),
-        ):
-            resp = await client.post(
-                "/api/agent/chat",
-                json={
-                    "conversation_id": str(conv.id),
-                    "message": "分解为 (x-3)(x+1)=0",
-                    "context": {"client_msg_id": client_msg_id, "workspace": "student"},
-                },
-                headers=self._headers(user),
-            )
-
-        assert resp.status_code == 200
-        events = _parse_sse(resp.text)
-        assert "error" not in events, events.get("error")
-        mock_intent.route.assert_not_called()
-        # meta 直选 socratic_solver；done.meta 带 steps_count/session_id（_result_meta 不再被丢弃）
-        assert events["meta"][0]["skill"] == "socratic_solver"
-        done_meta = events["done"][0].get("meta", {})
-        assert done_meta["session_id"] == str(ts.id)
-        assert done_meta["steps_count"] == 2
-        assert done_meta["verdict"] == "correct"
-        # 进度卡透传
-        assert any(c.get("card_type") == "socratic_progress" for c in events.get("card", []))
-
-        # 落库信封 meta.extra 同步（幂等重放可还原）
-        from app.models.message import Message
-
-        async with _test_session_factory() as session:
-            msg = (
-                await session.execute(
-                    select(Message).where(Message.client_msg_id == f"ai_{client_msg_id}")
-                )
-            ).scalar_one()
-            extra = (msg.envelope or {}).get("meta", {}).get("extra", {})
-            assert extra["session_id"] == str(ts.id)
-
-    async def test_tutor_action_passthrough(self, client):
-        """tutor_action=hint 经 params 透传 → 发 socratic_hint 卡"""
-        user, conv, ts = await self._seed()
-        llm = MockLLM(stream_text="回顾一下求根相关的知识点？")
-        client_msg_id = uuid.uuid4().hex[:20]
-
-        with (
-            patch(
-                "app.gateway.agent_router.get_model_router_for_user",
-                new=AsyncMock(return_value=llm),
-            ),
-            patch("app.gateway.agent_router._bg_summary", new=AsyncMock()),
-            patch("app.gateway.agent_router._start_title_task", return_value=None),
-        ):
-            resp = await client.post(
-                "/api/agent/chat",
-                json={
-                    "conversation_id": str(conv.id),
-                    "message": "给点提示",
-                    "context": {
-                        "client_msg_id": client_msg_id,
-                        "workspace": "student",
-                        "tutor_action": "hint",
-                    },
-                },
-                headers=self._headers(user),
-            )
-
-        assert resp.status_code == 200
-        events = _parse_sse(resp.text)
-        hints = [c for c in events.get("card", []) if c.get("card_type") == "socratic_hint"]
-        assert len(hints) == 1 and hints[0]["level"] == 1
-
-        async with _test_session_factory() as session:
-            ts2 = await session.get(TutorSession, ts.id)
-            assert ts2.hint_level == 1 and ts2.awaiting_attempt is True
-            assert ts2.hint_counts == {"point": 1, "teach": 0, "bottom_out": 0}
 
 
 # ========== 8. 迭代02：解析层 v2（难度行 / TIR 代码块 / 步骤验证 / 关键量防泄题） ==========
