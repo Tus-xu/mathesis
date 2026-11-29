@@ -60,6 +60,7 @@ export function newAssistantMsg(clientMsgId) {
     figures: [], // F13：figure 事件累积（可视化讲解图形，可多次）
     clarify: null, // {question, options[]}
     statuses: [], // [{stage, text}] 过程提示
+    toolCalls: [], // 学生 Agent 工具进度：[{id,name,status,argsSummary,summary}]（设计 §3.5）
     notices: [],
     unknownBlocks: [],
     usage: null,
@@ -130,6 +131,37 @@ export function applySseEvent(msg, event, data, fx = {}) {
       if (!Array.isArray(msg.figures)) msg.figures = []
       msg.figures.push(d)
       break
+    case 'tool_call':
+      // 学生 Agent 工具调用开始（设计 §3.5）：累计到 msg.toolCalls，供折叠面板显示进度。
+      upsertToolCall(msg, {
+        id: d.tool_call_id || d.id || '',
+        name: d.name || '',
+        status: d.status || 'started',
+        argsSummary: d.args_summary || '',
+      })
+      break
+    case 'tool_result':
+      // 学生 Agent 工具结果（设计 §3.5）：按 tool_call_id 归并更新状态/摘要；无对应调用则新建。
+      upsertToolCall(msg, {
+        id: d.tool_call_id || d.id || '',
+        status: d.status || 'completed',
+        summary: d.summary || '',
+      })
+      break
+    case 'plan':
+      // 回合计划（设计 §3.5）：steps 逐项转成工具进度条目（可先只展示，不驱动状态机）。
+      if (Array.isArray(d.steps)) {
+        d.steps.forEach((s, i) => {
+          const step = s && typeof s === 'object' ? s : {}
+          upsertToolCall(msg, {
+            id: step.id || step.tool_call_id || `plan_${i}`,
+            name: step.tool || step.name || '',
+            status: step.status || '',
+            argsSummary: step.intent || '',
+          })
+        })
+      }
+      break
     case 'action':
       // v1.4：open_page 功能直达挂到消息上（渲染跳转按钮卡，用户主动点击才跳）
       msg.action = d
@@ -191,6 +223,25 @@ export function applySseEvent(msg, event, data, fx = {}) {
 }
 
 /**
+ * 工具进度归并：按 id 找到已有条目更新，否则新建。结构 {id,name,status,argsSummary,summary}。
+ * 只覆盖 patch 中显式给出的字段，避免 tool_result 抹掉 tool_call 已记录的 name/args。
+ */
+function upsertToolCall(msg, patch) {
+  if (!Array.isArray(msg.toolCalls)) msg.toolCalls = []
+  const id = patch.id || ''
+  let entry = id ? msg.toolCalls.find((t) => t && t.id === id) : null
+  if (!entry) {
+    entry = { id, name: '', status: '', argsSummary: '', summary: '' }
+    msg.toolCalls.push(entry)
+  }
+  if (patch.name !== undefined) entry.name = patch.name
+  if (patch.status !== undefined) entry.status = patch.status
+  if (patch.argsSummary !== undefined) entry.argsSummary = patch.argsSummary
+  if (patch.summary !== undefined) entry.summary = patch.summary
+  return entry
+}
+
+/**
  * 卡片分发键：后端真实下发的 card_type 优先于外壳 type。
  * 历史数据曾把 card 块二次包装成 {type:'card', data:{card_type:...}}，若按 type 优先，
  * socratic_resume 等新卡会整卡落 GenericCard 原始 JSON 兜底（现场问题）。
@@ -233,6 +284,7 @@ export function fromHistory(item) {
     figures: [], // F13：envelope.blocks 的 figure 块还原（见下方循环）
     clarify: null,
     statuses: [],
+    toolCalls: [], // 学生 Agent 工具进度（envelope.blocks 的 tool 块还原）
     notices: [],
     unknownBlocks: [],
     usage: meta.usage || null,
@@ -283,6 +335,24 @@ export function fromHistory(item) {
     } else if (b.type === 'thinking') {
       // M2：envelope.blocks 末尾追加的 thinking 块（老契约通道，与新 item.thinking 并存去重）
       if (!msg.thinking) msg.thinking = b.content || ''
+    } else if (b.type === 'tool') {
+      // 学生 Agent 工具进度块（agent_router.py Task 11 落库）：tool_event 区分调用/结果，
+      // 归约到 msg.toolCalls（不得落入 unknownBlocks 占位）。
+      const data = (b.data && typeof b.data === 'object') ? b.data : {}
+      if ((b.tool_event || 'tool_result') === 'tool_call') {
+        upsertToolCall(msg, {
+          id: data.tool_call_id || data.id || '',
+          name: data.name || '',
+          status: data.status || 'started',
+          argsSummary: data.args_summary || '',
+        })
+      } else {
+        upsertToolCall(msg, {
+          id: data.tool_call_id || data.id || '',
+          status: data.status || 'completed',
+          summary: data.summary || '',
+        })
+      }
     } else if (item.role === 'assistant') {
       msg.unknownBlocks.push(b) // 未注册 block 渲染占位块，绝不白屏
     }

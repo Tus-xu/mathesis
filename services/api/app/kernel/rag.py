@@ -17,6 +17,7 @@
 import asyncio
 import hashlib
 import time
+import uuid
 from dataclasses import dataclass, field
 
 import structlog
@@ -49,6 +50,23 @@ RERANK_HEALTH_TTL_S = 60.0
 _rerank_health_cache: dict = {"ok": False, "ts": 0.0}
 # 云知识库第 4 路超时上限（秒）：超时静默跳过该通道
 CLOUD_KB_TIMEOUT_S = 8.0
+
+
+def _coerce_owner_uuids(values: list[str] | tuple[str, ...] | None) -> list[uuid.UUID]:
+    """把 owner/uploader allowlist 规整为 UUID 列表；非法值丢弃（宁可少放行）。
+
+    非 UUID 永远无法匹配 ``knowledge_docs.uploader_id``，丢弃等价于“不允许其私有切片”，
+    是安全方向；不抛异常，避免把隔离缺陷变成 500。
+    """
+    if not values:
+        return []
+    ids: list[uuid.UUID] = []
+    for value in values:
+        try:
+            ids.append(uuid.UUID(str(value)))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return ids
 
 
 def _embedding_config_fingerprint(cfg: EmbeddingConfig) -> str:
@@ -164,6 +182,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        uploader_allowlist: list[str] | None = None,
     ) -> RAGResult:
         """标准 RAG 流程：
         1. 改写：LLM 指代补全，temperature=0
@@ -184,6 +203,11 @@ class RAGPipeline:
         为 None 时 SQL/行为与旧版完全一致（既有调用点不受影响）。
         过滤后的空结果以 RAGResult.topic_filter_applied=True 标记——不得直接当作
         「教材没有」（见模块 docstring 与 RAGResult 字段注释）。
+        uploader_allowlist 为**跨用户隔离**过滤（学生单 Agent 工具前置，AGENTS.md §20）：
+        传入用户 id 列表时，私有切片（`knowledge_docs.meta->>'shared' != 'true'`）只保留
+        `uploader_id` 在该列表内的文档；全局共享教材（`meta.shared=true`）对所有学生可见。
+        默认 None 时 SQL/行为与旧版完全一致（不破坏既有调用）——**旧行为确为跨学生泄露**，
+        学生对话主链路应传入本人 allowlist。
         """
         log = logger.bind(request_id=request_id)
 
@@ -239,6 +263,7 @@ class RAGPipeline:
                     embedding_cfg,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    uploader_allowlist=uploader_allowlist,
                 )
 
         async def _run_trgm_search():
@@ -251,6 +276,7 @@ class RAGPipeline:
                     scope,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    uploader_allowlist=uploader_allowlist,
                 )
 
         async def _run_kp_search():
@@ -263,6 +289,7 @@ class RAGPipeline:
                     scope,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    uploader_allowlist=uploader_allowlist,
                 )
 
         # 云知识库第 4 路（仅 hybrid 全开模式启用；单路调试不受影响）
@@ -530,6 +557,7 @@ class RAGPipeline:
         embedding_cfg: EmbeddingConfig | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        uploader_allowlist: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """向量路召回（pgvector cosine）
 
@@ -578,6 +606,15 @@ class RAGPipeline:
                 )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+            if uploader_allowlist is not None:
+                # 跨用户隔离：私有切片仅本人可见；全局共享教材放行（见 retrieve docstring）。
+                owner_ids = _coerce_owner_uuids(uploader_allowlist)
+                shared_clause = KnowledgeDoc.meta_["shared"].astext == "true"
+                stmt = stmt.where(
+                    or_(shared_clause, KnowledgeDoc.uploader_id.in_(owner_ids))
+                    if owner_ids
+                    else shared_clause
+                )
             if topic_codes is not None:
                 # 课标概念过滤：仅信任 approved 关联（candidate 由 tagger 产生，未审核）；
                 # 显式空列表 = 空集过滤（绝不退化为不过滤）
@@ -613,6 +650,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        uploader_allowlist: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """全文路召回（pg_trgm word_similarity）
 
@@ -646,6 +684,18 @@ class RAGPipeline:
             if source_kinds:
                 where_clauses.append("c.meta->>'source_kind' = ANY(CAST(:source_kinds AS text[]))")
                 params["source_kinds"] = source_kinds.split(",")
+            if uploader_allowlist is not None:
+                # 跨用户隔离：私有切片仅本人可见；全局共享教材放行（见 retrieve docstring）。
+                owner_ids = _coerce_owner_uuids(uploader_allowlist)
+                if owner_ids:
+                    where_clauses.append(
+                        "(d.meta->>'shared' = 'true' "
+                        "OR d.uploader_id = ANY(CAST(:owner_allowlist AS uuid[])))"
+                    )
+                    params["owner_allowlist"] = [str(uid) for uid in owner_ids]
+                else:
+                    # allowlist 为空（或全非法）：私有切片一律不可见，仅共享教材可召回。
+                    where_clauses.append("(d.meta->>'shared' = 'true')")
             if topic_codes is not None:
                 # 课标概念过滤：仅信任 approved 关联（candidate 未审核，不得当作事实）；
                 # 显式空列表 = 空集过滤（绝不退化为不过滤）
@@ -688,23 +738,37 @@ class RAGPipeline:
         except Exception as e:
             logger.warning("rag.trgm_error", error=str(e)[:200])
             self._record_degrade(e)  # G6：有 ILIKE 兜底，但结果可能不全，须可区分
-            # 降级：使用 ILIKE 模糊搜索
-            return await self._fallback_text_search(query, db)
+            # 降级：使用 ILIKE 模糊搜索（仍须遵守跨用户隔离，不因降级放行他人私有切片）
+            return await self._fallback_text_search(
+                query, db, uploader_allowlist=uploader_allowlist
+            )
 
-    async def _fallback_text_search(self, query: str, db: AsyncSession) -> list[ScoredChunk]:
+    async def _fallback_text_search(
+        self,
+        query: str,
+        db: AsyncSession,
+        *,
+        uploader_allowlist: list[str] | None = None,
+    ) -> list[ScoredChunk]:
         """降级文本搜索（当 pg_trgm 不可用时）：查询前缀 ILIKE
 
         用户查询中的 %/_/反斜杠须转义，否则通配符注入导致结果失真。
+        传入 ``uploader_allowlist`` 时仍强制跨用户隔离（降级不得绕过 owner 过滤）。
         """
         escaped = query[:20].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        result = await db.execute(
-            select(Chunk)
-            .where(
-                Chunk.deleted_at.is_(None),
-                Chunk.content.ilike(f"%{escaped}%", escape="\\"),
-            )
-            .limit(RECALL_TOP_K)
+        stmt = select(Chunk).where(
+            Chunk.deleted_at.is_(None),
+            Chunk.content.ilike(f"%{escaped}%", escape="\\"),
         )
+        if uploader_allowlist is not None:
+            owner_ids = _coerce_owner_uuids(uploader_allowlist)
+            shared_clause = KnowledgeDoc.meta_["shared"].astext == "true"
+            stmt = stmt.join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id).where(
+                or_(shared_clause, KnowledgeDoc.uploader_id.in_(owner_ids))
+                if owner_ids
+                else shared_clause
+            )
+        result = await db.execute(stmt.limit(RECALL_TOP_K))
         chunks = result.scalars().all()
         return [self._to_scored_chunk(c, 0.5, raw_score=0.5) for c in chunks]
 
@@ -717,6 +781,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        uploader_allowlist: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """知识点标签路召回：查询文本包含知识点别名即命中；支持元数据过滤（SSOT §5.9）
 
@@ -793,6 +858,15 @@ class RAGPipeline:
                 )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+            if uploader_allowlist is not None:
+                # 跨用户隔离：私有切片仅本人可见；全局共享教材放行（见 retrieve docstring）。
+                owner_ids = _coerce_owner_uuids(uploader_allowlist)
+                shared_clause = KnowledgeDoc.meta_["shared"].astext == "true"
+                stmt = stmt.where(
+                    or_(shared_clause, KnowledgeDoc.uploader_id.in_(owner_ids))
+                    if owner_ids
+                    else shared_clause
+                )
             chunk_result = await db.execute(stmt.limit(RECALL_TOP_K))
             rows = chunk_result.all()
             return [

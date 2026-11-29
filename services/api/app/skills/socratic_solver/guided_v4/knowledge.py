@@ -101,6 +101,7 @@ def _chunk_to_dict(chunk: Any) -> dict | None:
         score = 0.0
     return {
         "chunk_id": str(chunk_id),
+        "doc_id": str(_field(chunk, "doc_id", "") or meta.get("doc_id") or ""),
         "doc_title": str(_field(chunk, "doc_title", "") or meta.get("book_name") or "教材"),
         "kp_code": str(kp_code) if kp_code else None,
         "quote": _clean_quote(content),
@@ -345,6 +346,7 @@ async def _call_rag(
     kp_codes: list[str] | None,
     topic_codes: list[str] | None,
     trace_id: str = "",
+    uploader_allowlist: list[str] | None = None,
 ) -> tuple[Any, str]:
     """单次 RAG 调用；provider 级失败返回 ``(None, "retrieval_error")``，不抛出。"""
     try:
@@ -355,6 +357,7 @@ async def _call_rag(
             content_type="textbook",
             scope="student",
             topic_codes=topic_codes,
+            uploader_allowlist=uploader_allowlist,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning(
@@ -378,6 +381,7 @@ async def retrieve(
     topics: list[Any] | None = None,
     topic_queries: list[str] | None = None,
     chat_fn: Any = None,
+    uploader_allowlist: list[str] | None = None,
 ) -> KnowledgeContext:
     """构造一次知识动作的 ``KnowledgeContext``。
 
@@ -424,6 +428,7 @@ async def retrieve(
                 kp_codes=kp_filter,
                 topic_codes=topic_codes,
                 trace_id=trace_id,
+                uploader_allowlist=uploader_allowlist,
             )
             degraded_reason = degraded_reason or reason
             if result is None:

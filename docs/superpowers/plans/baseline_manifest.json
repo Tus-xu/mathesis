@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-29",
+  "commit": "32ec671",
+  "python": "3.12.13 (services/api/.venv)",
+  "node": "22.23.2",
+  "pnpm": "9.0.0",
+  "infra": {
+    "postgres": "container zxsy-postgres (pgvector/pgvector:pg15) on 127.0.0.1:54329",
+    "redis": "127.0.0.1:6379 open",
+    "api": "not running at capture",
+    "frontend": "not running at capture"
+  },
+  "flags": {
+    "STUDENT_AGENT_ENABLED": "unset -> 0",
+    "BUTLER_V2_ENABLED": "false",
+    "M3_ENABLE_TEACHER": "true",
+    "GUIDED_ENGINE_V4": "unset -> false"
+  },
+  "models": {
+    "DEEPSEEK_MODEL": "deepseek-v4.1-flash",
+    "ARK_MODEL": "deepseek-v4.1-flash",
+    "ARK_MODEL_MINI": "doubao-seed-2.0-mini",
+    "SPARK_MODEL": "doubao-seed-2.0-mini",
+    "EMBEDDING_MODEL": "xop3qwen8bembedding"
+  },
+  "alembic": {
+    "head_after_upgrade": "curriculum_001_topic_layer",
+    "note_utf8": "迁移链已 upgrade head；输出乱码为终端 GBK 显示问题，非迁移失败"
+  },
+  "tests_baseline": {
+    "services/api tests/test_m2_chat_refactor.py": "37 passed",
+    "frontend vitest": "1169 passed / 115 files"
+  },
+  "probe_function_calling": {
+    "provider": "ark (volces)",
+    "endpoint_host": "ark.cn-beijing.volces.com",
+    "model": "deepseek-v4.1-flash",
+    "http_status": 200,
+    "native_tool_calls": true,
+    "tool_call_id_present": true,
+    "conclusion": "R1 原生工具调用可用，无需退化 structured fallback"
+  },
+  "known_debt": [
+    "RAG 无 owner/uploader 过滤，跨学生召回风险（P3 修复）",
+    "输出 guard 在流之后、仅覆盖正文",
+    "messages 无活动分支唯一约束",
+    "socratic run() 在流内多次 ctx.db.commit()（554/587/8962/8989/9004），委托时沿用请求会话"
+  ]
+}

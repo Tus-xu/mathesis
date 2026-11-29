@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import random
 import re
 import time
 import uuid
@@ -534,6 +535,80 @@ async def chat(
         raise
 
 
+# ========== 会话引擎选择与 student_agent 决策（Task 11 / 设计 R3/R8）==========
+
+
+def _engine_of_conversation(conv) -> str:
+    """返回会话引擎（缺省 / NULL 一律视为 legacy）。"""
+    return str(getattr(conv, "agent_engine", None) or "legacy")
+
+
+def _resolve_agent_engine(active_role: str) -> str:
+    """新会话引擎选择（R8）：仅 ``active_role=="student"`` 且开关开启时按百分比
+    灰度到 ``student_agent``；教师/科研等其他角色恒 ``legacy``。默认开关关闭 =
+    全 legacy。会话创建后引擎不再改变（回滚只对新会话生效）。"""
+    if active_role != "student":
+        return "legacy"
+    if not settings.student_agent_enabled:
+        return "legacy"
+    try:
+        percent = int(settings.student_agent_percent or 0)
+    except (TypeError, ValueError):
+        percent = 0
+    if percent >= 100:
+        return "student_agent"
+    if percent <= 0:
+        return "legacy"
+    return "student_agent" if random.random() * 100 < percent else "legacy"
+
+
+def _student_agent_decision(
+    *,
+    user_message: str,
+    client_msg_id: str,
+    workspace: str | None = None,
+    page: str | None = None,
+    tutor_session_id: str | None = None,
+    tutor_action: str | None = None,
+    tutor_step_no: int | None = None,
+    kb_doc_ids: list[str] | None = None,
+    attachments: list[dict] | None = None,
+    attachment_texts: list[str] | None = None,
+    focus: dict | None = None,
+    allow_write: bool = True,
+) -> RouteDecision:
+    """构造 ``student_agent`` 的 RouteDecision（跳过 legacy 四层路由）。
+
+    会话上下文（tutor 会话/动作、知识库、附件、workspace/page、client_msg_id、
+    focus）全部作为 params 传入编排器，而不是技能锁。``allow_write=False`` 用于
+    regenerate / edit 回合（R3：WRITE 工具禁用，不重放已提交写）。
+    """
+    params: dict = {
+        "question": user_message,
+        "student_intent": user_message,
+        "client_msg_id": client_msg_id,
+        "workspace": workspace or "student",
+        "allow_write": allow_write,
+    }
+    if page:
+        params["page"] = page
+    if tutor_session_id:
+        params["tutor_session_id"] = tutor_session_id
+    if tutor_action:
+        params["tutor_action"] = tutor_action
+    if tutor_step_no is not None:
+        params["tutor_step_no"] = tutor_step_no
+    if kb_doc_ids:
+        params["kb_doc_ids"] = list(kb_doc_ids)
+    if attachments:
+        params["attachments"] = [dict(a) for a in attachments if isinstance(a, dict)]
+    if attachment_texts:
+        params["attachment_context"] = "\n".join(attachment_texts)
+    if focus:
+        params["focus"] = focus
+    return RouteDecision(skill_id="student_agent", confidence=0.99, params=params)
+
+
 async def _build_chat_stream(
     *,
     body: ChatRequest,
@@ -741,7 +816,13 @@ async def _build_chat_stream(
         # 会话处理
         is_new_conv = not conversation_id
         if is_new_conv:
-            conv = Conversation(user_id=user_id, active_role=active_role, title="新对话")
+            conv = Conversation(
+                user_id=user_id,
+                active_role=active_role,
+                title="新对话",
+                # R8：首条消息自动建会话同样按角色 + 开关写入引擎；之后固定不变。
+                agent_engine=_resolve_agent_engine(active_role),
+            )
             db.add(conv)
             await db.flush()
             conversation_id = str(conv.id)
@@ -925,7 +1006,7 @@ async def _build_chat_stream(
         # 直接把消息交给 socratic_solver 状态机（tutor_action 经 params 透传）
         active_tutor = (
             None
-            if body.context.tutor_session_id
+            if body.context.tutor_session_id or _engine_of_conversation(conv) == "student_agent"
             else await _find_active_tutor_session(db, conversation_id, user_id)
         )
         # om5 修复轮 D6：活跃会话里学生发「举一反三/来一道变式」时不再粘连判答
@@ -937,7 +1018,25 @@ async def _build_chat_stream(
                 tutor_session_id=str(active_tutor.id),
             )
             active_tutor = None
-        if body.context.tutor_session_id:
+        if _engine_of_conversation(conv) == "student_agent":
+            # R8 / §3.2：student_agent 会话跳过 active-tutor / precheck / L0/L2/L2b，
+            # 直接把上下文交给学生 Agent（模型自主决策）；legacy 原逻辑一行不改。
+            log.info("chat.engine.student_agent", conversation_id=conversation_id)
+            decision = _student_agent_decision(
+                user_message=user_message,
+                client_msg_id=body.context.client_msg_id,
+                workspace=body.context.workspace,
+                page=body.context.page,
+                tutor_session_id=body.context.tutor_session_id,
+                tutor_action=body.context.tutor_action,
+                tutor_step_no=body.context.tutor_step_no,
+                kb_doc_ids=body.context.kb_doc_ids,
+                attachments=attachments_meta or None,
+                attachment_texts=attachment_texts or None,
+                focus=getattr(conv, "focus", None),
+                allow_write=True,
+            )
+        elif body.context.tutor_session_id:
             log.info(
                 "chat.tutor_choice_resume",
                 tutor_session_id=body.context.tutor_session_id,
@@ -1365,6 +1464,8 @@ async def _reply_events(
     card_payloads: list[dict] = []
     action_payloads: list[dict] = []  # v1.4：action 事件留存（落信封还原跳转按钮卡）
     figure_payloads: list[dict] = []  # F13：figure 事件留存（落信封还原可视化图形卡）
+    # Task 11：tool_call/tool_result 事件留存（落信封 tool 块，重放可还原工具进度）
+    tool_payloads: list[dict] = []
     skill_id = decision.skill_id
     confidence = decision.confidence
     params: dict = {}
@@ -1538,6 +1639,28 @@ async def _reply_events(
                 if figure_block:
                     figure_payloads.append(figure_block)
                     yield _sse("figure", figure_block)
+            elif evt_type in ("tool_call", "tool_result"):
+                # 学生 Agent 工具事件（Task 11 / 设计 §3.5）：前端透传 + 落信封 tool 块，
+                # 历史回显/重放可还原工具进度（前端 Task 12 折叠面板消费）。
+                tool_payloads.append({"tool_event": evt_type, "data": event.get("data", {})})
+                yield _sse(evt_type, event.get("data", {}))
+            elif evt_type == "plan":
+                # 回合计划（可先不渲染）：透传前端，不落正文块（避免污染回答）。
+                yield _sse("plan", event.get("data", {}))
+            elif evt_type == "degraded":
+                # RAG / 能力降级（设计 §3.5）：归约为 notice 语义，明确告知不伪造成功。
+                degraded_data = event.get("data", {}) or {}
+                result_meta.setdefault("degraded", True)
+                if degraded_data.get("reason") and not result_meta.get("notice"):
+                    result_meta["notice"] = str(degraded_data["reason"])
+                yield _sse("degraded", degraded_data)
+            else:
+                # 未知事件不静默丢弃（设计 §3.5 / I6）：记录并透传，交前端安全忽略。
+                if evt_type:
+                    log.debug("chat.event.unknown", event_type=evt_type)
+                    yield _sse(evt_type, event.get("data", {}))
+                else:
+                    log.warning("chat.event.missing_type", keys=list(event.keys())[:8])
 
             pending_event = asyncio.ensure_future(stream_iter.__anext__())
 
@@ -1660,6 +1783,9 @@ async def _reply_events(
             # F13：figure block 按发射顺序落库（历史回显/幂等重放还原图形卡）
             for fg in figure_payloads:
                 blocks.append({"type": "figure", **fg})
+            # Task 11：tool_call/tool_result 事件按发射顺序落信封 tool 块
+            for tool_block in tool_payloads:
+                blocks.append({"type": "tool", **tool_block})
             if graph_block:
                 blocks.append({"type": "graph", **graph_block})
             if result_meta.get("notice"):
@@ -2286,7 +2412,20 @@ async def _build_regenerate_stream(
     # M2.2 修复：socratic 消息必须恢复 tutor 上下文（tutor_action + tutor_session_id +
     # _regenerate 快照语义），否则状态机掉出后模型会幻觉自编题目重解
     inferred_action = _TUTOR_ACTION_BY_CONTENT.get((user_message or "").strip())
-    if target.skill_id == "socratic_solver":
+    if _engine_of_conversation(conv) == "student_agent":
+        # R3：regenerate 也按引擎分流；WRITE 禁用（allow_write=False），不重放写入——
+        # 已提交写仅从账本回执显示，新的写只在新的用户回合经确认执行。
+        log.info("chat.regenerate.student_agent", conversation_id=str(conv.id))
+        decision = _student_agent_decision(
+            user_message=user_message,
+            client_msg_id=str(user_msg.client_msg_id or ""),
+            workspace=getattr(conv, "active_role", "student") or "student",
+            attachments=user_msg.attachments or None,
+            attachment_texts=attachment_texts or None,
+            focus=getattr(conv, "focus", None),
+            allow_write=False,
+        )
+    elif target.skill_id == "socratic_solver":
         route_info = target.route_info or {}
         extra = ((target.envelope or {}).get("meta") or {}).get("extra") or {}
         params: dict = {"question": user_message, "_regenerate": True}
@@ -2568,8 +2707,26 @@ async def _build_edit_stream(
     # 引导式解题会话粘连（与 chat 同一规则，M2.2 补齐）：
     # 会话内有 active tutor_session 时编辑后的作答直接交 socratic 状态机重判，
     # 跳过 LLM 意图路由（掉路由会丢引导上下文）
-    active_tutor = await _find_active_tutor_session(db, str(conv.id), user_id)
-    if active_tutor is not None:
+    engine = _engine_of_conversation(conv)
+    active_tutor = (
+        None
+        if engine == "student_agent"
+        else await _find_active_tutor_session(db, str(conv.id), user_id)
+    )
+    if engine == "student_agent":
+        # R3：edit 也按引擎分流；WRITE 禁用（allow_write=False），避免模型在本回合
+        # 随意产生历史副作用（新写只在明确的新用户回合经确认执行）。
+        log.info("chat.edit.student_agent", conversation_id=str(conv.id))
+        decision = _student_agent_decision(
+            user_message=new_text,
+            client_msg_id=str(new_user_msg.client_msg_id or ""),
+            workspace=getattr(conv, "active_role", "student") or "student",
+            attachments=new_user_msg.attachments or None,
+            attachment_texts=attachment_texts or None,
+            focus=getattr(conv, "focus", None),
+            allow_write=False,
+        )
+    elif active_tutor is not None:
         log.info("chat.edit_tutor_session_sticky", tutor_session_id=str(active_tutor.id))
         decision = RouteDecision(
             skill_id="socratic_solver",
@@ -2949,7 +3106,13 @@ async def create_conversation(
     db: AsyncSession = Depends(get_db),
 ):
     user_id = current_user["sub"]
-    conv = Conversation(user_id=user_id, active_role=body.workspace, title="新对话")
+    conv = Conversation(
+        user_id=user_id,
+        active_role=body.workspace,
+        title="新对话",
+        # R8：显式建会话按角色 + 开关写入引擎；教师/科研恒 legacy。
+        agent_engine=_resolve_agent_engine(body.workspace),
+    )
     db.add(conv)
     await db.flush()
     return ApiResponse(
@@ -3368,7 +3531,8 @@ async def delete_memory(
 
 
 def _sse(event_type: str, data: dict) -> str:
-    return f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    # default=str 兜底：工具/卡片载荷若混入非 JSON 对象，也不能让整条 SSE 断流。
+    return f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 async def _socratic_chat_stream(
@@ -3510,6 +3674,10 @@ def _replay_response(msg: Message, request_id: str):
                     replay_figure = validate_figure_block(block)
                     if replay_figure:
                         yield _sse("figure", replay_figure)
+                elif btype == "tool":
+                    # Task 11：tool_call/tool_result 落信封后原样回放（保持工具进度可见）
+                    tool_event = block.get("tool_event") or "tool_result"
+                    yield _sse(tool_event, block.get("data", {}))
                 elif btype == "citation":
                     yield _sse("citation", {"items": block.get("items", [])})
                 elif btype == "notice":

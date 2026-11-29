@@ -189,7 +189,12 @@ class ModelRouter:
         request_id: str,
         scene: str,
     ) -> ChatResult:
-        """先星火；失败则降级 DeepSeek。thinking=None 时按 provider 默认/全局配置"""
+        """先星火；失败则降级 DeepSeek。thinking=None 时按 provider 默认/全局配置
+
+        R1：非流式工具循环。``messages`` 原样透传给各候选 provider（含 assistant
+        ``tool_calls`` 与 ``role="tool"`` + ``tool_call_id`` 消息），``functions`` 也
+        原样透传；返回的 ``ChatResult.tool_calls`` 保留每个调用的 ``id``，供上层回灌。
+        """
         log = logger.bind(request_id=request_id, scene=scene)
 
         # PHASE 5.1：classroom_* 场景优先走课堂大模型通道；失败继续走主/备通道（不熔断）
