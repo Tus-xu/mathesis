@@ -17,7 +17,16 @@ import { sanitizeDeckText, useDeckEditorStore } from '@/features/teacher-prep-ce
 import { COMPOSER } from '@/features/teacher-prep-center/copy/prepCopy'
 import { textbookDisplayName } from '@/features/teacher-prep-center/workspace/classroom/TextbookCover.vue'
 import { useSpeechInput } from '../classroom/useSpeechInput'
-import { clearEditTarget, submitDraft, useConversation } from './useConversation'
+import {
+  addFiles,
+  clearEditTarget,
+  formatBytes,
+  MAX_DRAFT_ATTACHMENTS,
+  removeAttachment,
+  retryAttachment,
+  submitDraft,
+  useConversation,
+} from './useConversation'
 
 const props = withDefaults(defineProps<{ overlay?: boolean }>(), { overlay: false })
 const route = useRoute()
@@ -25,6 +34,8 @@ const { state } = useConversation()
 const store = usePrepSessionStore()
 const deck = useDeckEditorStore()
 const textarea = ref<HTMLTextAreaElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+const dragging = ref(false)
 
 /* ── 当前引用 chip（S3）：只读 deckStore 当前页，不改变发送语义 ─────────
  * 点击页预览卡/缩略图 → selectPage → currentIndex 变化 → chip 同步；
@@ -82,9 +93,17 @@ const generating = computed(() => (store.current?.available_actions ?? []).some(
 /** 上一轮在途（busy / 在途生成）：点发送时行内提示，不发送（诚实可见，不静默丢弃）。 */
 const inFlight = computed(() => !pageMode.value && (state.busy || generating.value))
 
-const canSend = computed(() =>
-  pageMode.value ? !!state.draft.trim() && !deck.aiBusy : !!state.draft.trim(),
-)
+/** 图片仍在上传（S4）：禁止发送（按钮禁用 + 通知条给原因），避免把半成品发出去。 */
+const uploadingAttachments = computed(() => state.attachments.some((a) => a.status === 'uploading'))
+/** 附件上限 4 张（到达上限后入口禁用并说明）。 */
+const canAddAttachments = computed(() => state.attachments.length < MAX_DRAFT_ATTACHMENTS)
+
+const canSend = computed(() => {
+  if (pageMode.value) return !!state.draft.trim() && !deck.aiBusy
+  // 附件可在页签间保留；上传中任何模式下都不得发送（通知条给出原因）
+  if (uploadingAttachments.value) return false
+  return !!state.draft.trim()
+})
 
 /** 在途点击发送 → 行内提示「上一条还在处理中」；本轮结束后自动恢复（不静默丢弃）。 */
 const sendBlocked = ref(false)
@@ -99,6 +118,9 @@ const notice = computed<{ kind: 'info' | 'error' | 'warn'; text: string } | null
     if (deck.aiError) return { kind: 'error', text: deck.aiError }
     return null
   }
+  // S4 附件提示：可读原因优先（类型/超限/上传中发送被阻止），上传中常驻说明
+  if (state.attachmentsError) return { kind: 'error', text: state.attachmentsError }
+  if (uploadingAttachments.value) return { kind: 'info', text: '图片上传中，完成后即可发送' }
   if (sendBlocked.value) return { kind: 'info', text: '上一条还在处理中' }
   if (state.stage) return { kind: 'info', text: state.stage }
   if (generating.value) return { kind: 'info', text: '正在生成，生成完成后可继续对话' }
@@ -152,6 +174,45 @@ function onClearTarget(): void {
   clearEditTarget()
 }
 
+/* ── S4 图片附件入口（chatMode）：选择 / 粘贴 / 拖拽；上传与状态由 useConversation 收口 ── */
+function pickFiles(): void {
+  if (!chatMode.value || !canAddAttachments.value) return
+  fileInput.value?.click()
+}
+function onFileChange(e: Event): void {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  // 允许再次选择同一文件（input 不清空时 change 不触发）
+  input.value = ''
+  if (files.length) void addFiles(files)
+}
+function onPaste(e: ClipboardEvent): void {
+  if (!chatMode.value) return
+  const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'))
+  if (!files.length) return
+  e.preventDefault()
+  void addFiles(files)
+}
+function onDragOver(e: DragEvent): void {
+  if (!chatMode.value) return
+  if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  dragging.value = true
+}
+function onDragLeave(e: DragEvent): void {
+  if (!chatMode.value) return
+  const related = e.relatedTarget as Node | null
+  if (related && (e.currentTarget as Node)?.contains?.(related)) return
+  dragging.value = false
+}
+function onDrop(e: DragEvent): void {
+  dragging.value = false
+  if (!chatMode.value) return
+  const files = Array.from(e.dataTransfer?.files || [])
+  if (files.length) void addFiles(files)
+}
+
 /* ── composer 三 chips（golden1 S2；仅对话页渲染，全部真实行为/诚实禁用）──────
  * 引用教材 → 把当前教材章节的真实引用写入输入框（可编辑，随消息发出）；
  * 数学图形 → 插入可编辑椭圆方程模板（消息正文经 KaTeXText 渲染为行内公式）；
@@ -187,7 +248,13 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 </script>
 
 <template>
-  <div class="pc-composer" :class="{ 'is-overlay': props.overlay }">
+  <div
+    class="pc-composer"
+    :class="{ 'is-overlay': props.overlay, 'is-dragover': dragging && chatMode }"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop.prevent="onDrop"
+  >
     <!-- S3 当前引用 chip：来自 deckStore 当前页；清除后显示整节课范围（不伪造页引用）。 -->
     <div
       class="pc-composer__ref"
@@ -209,6 +276,64 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
       <span v-else class="pc-composer__ref-text">{{ referenceText }}</span>
     </div>
 
+    <!-- S4 草稿附件 chips：缩略图 + 文件名 + 上传真实状态 + 删除/重试 -->
+    <div
+      v-if="chatMode && state.attachments.length"
+      class="pc-composer__attachments"
+      data-testid="composer-attachments"
+    >
+      <div
+        v-for="item in state.attachments"
+        :key="item.id"
+        class="pc-composer__attachment"
+        :class="`is-${item.status}`"
+        :data-testid="`attachment-chip-${item.id}`"
+      >
+        <img v-if="item.previewUrl" :src="item.previewUrl" class="pc-composer__attachment-thumb" alt="" />
+        <span v-else class="pc-composer__attachment-thumb is-empty" aria-hidden="true">图</span>
+        <span class="pc-composer__attachment-info">
+          <span class="pc-composer__attachment-name" :title="item.name">{{ item.name }}</span>
+          <span
+            class="pc-composer__attachment-sub"
+            :class="{ 'is-error': item.status === 'failed' }"
+          >
+            <template v-if="item.status === 'uploading'">
+              <span
+                class="pc-composer__attachment-bar"
+                :class="{ 'is-indeterminate': typeof item.progress !== 'number' }"
+                aria-hidden="true"
+              >
+                <span
+                  :style="typeof item.progress === 'number' ? { width: `${Math.round(item.progress * 100)}%` } : undefined"
+                ></span>
+              </span>
+              {{ typeof item.progress === 'number' ? `上传中 ${Math.round(item.progress * 100)}%` : '上传中…' }}
+            </template>
+            <template v-else-if="item.status === 'failed'">{{ item.error || '上传失败' }}</template>
+            <template v-else>已就绪 · {{ formatBytes(item.size) }}</template>
+          </span>
+        </span>
+        <button
+          v-if="item.status === 'failed'"
+          type="button"
+          class="pc-composer__attachment-act"
+          data-testid="attachment-retry"
+          @click="retryAttachment(item.id)"
+        >
+          重试
+        </button>
+        <button
+          type="button"
+          class="pc-composer__attachment-x"
+          :aria-label="`移除 ${item.name}`"
+          :data-testid="`attachment-remove-${item.id}`"
+          @click="removeAttachment(item.id)"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+
     <div v-if="notice" class="pc-composer__notice" :class="`pc-composer__notice--${notice.kind}`">
       <span class="pc-composer__notice-dot" aria-hidden="true"></span>{{ notice.text }}
     </div>
@@ -217,16 +342,30 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
         <svg viewBox="0 0 16 16"><path d="M8 1.6 9.6 6 14 7.6 9.6 9.2 8 13.6 6.4 9.2 2 7.6 6.4 6z" fill="currentColor" /></svg>
       </span>
 
-      <!-- 对话页三 chips（golden1）：上传文件=诚实禁用（无附件后端能力）；引用教材/数学图形=真实写入输入框 -->
+      <!-- 对话页三 chips（golden1）：上传图片=真实入口（S4）；引用教材/数学图形=真实写入输入框 -->
       <span v-if="chatMode" class="pc-composer__chips">
         <button
           type="button"
-          class="pc-composer__chip"
-          disabled
-          title="对话暂不支持上传文件"
+          class="pc-composer__chip pc-composer__chip--attach"
+          data-testid="composer-attach-button"
+          :disabled="!canAddAttachments"
+          :title="canAddAttachments ? '上传图片（PNG/JPEG/WebP/GIF，最多 4 张；也可粘贴或拖入）' : '最多添加 4 张图片'"
+          @click="pickFiles"
         >
-          上传文件
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M10.9 5.1 6.3 9.7a1.8 1.8 0 0 0 2.6 2.6l4.4-4.4a3.2 3.2 0 0 0-4.6-4.6L4 7.9a4.6 4.6 0 0 0 6.5 6.5l3-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          </svg>
+          上传图片
         </button>
+        <input
+          ref="fileInput"
+          type="file"
+          class="pc-composer__file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          data-testid="composer-file-input"
+          @change="onFileChange"
+        />
         <button
           type="button"
           class="pc-composer__chip"
@@ -260,6 +399,7 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
         :placeholder="placeholder"
         @keydown="onKeydown"
         @input="resize"
+        @paste="onPaste"
       ></textarea>
 
       <button
@@ -282,6 +422,7 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
         class="pc-composer__send"
         :class="{ 'pc-composer__send--sq': classroomMode }"
         :disabled="!canSend"
+        :title="uploadingAttachments ? '图片上传中，完成后即可发送' : '发送给 AI'"
         aria-label="发送给 AI"
         @click="send"
       >
@@ -289,6 +430,10 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
           <path d="M2.2 8 13.8 2.4 9.8 13.8 7.9 8.9 2.2 8Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
         </svg>
       </button>
+    </div>
+
+    <div v-if="dragging && chatMode" class="pc-composer__drop" aria-hidden="true">
+      松开即可添加图片
     </div>
   </div>
 </template>
@@ -451,6 +596,151 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 .pc-composer__chip:disabled {
   color: var(--pc-text-faint, #9ca3af);
   cursor: not-allowed;
+}
+.pc-composer__chip--attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pc-composer__chip--attach svg {
+  width: 12px;
+  height: 12px;
+}
+.pc-composer__file {
+  display: none;
+}
+/* S4 草稿附件 chips（缩略图 + 状态 + 删除/重试；紧凑不溢出） */
+.pc-composer__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  max-width: 860px;
+}
+.pc-composer__attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  padding: 4px 6px;
+  border: 1px solid var(--pc-line, #e5e9f2);
+  border-radius: 10px;
+  background: var(--pc-panel, #fff);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.pc-composer__attachment.is-failed {
+  border-color: #f3c7c7;
+  background: #fff8f8;
+}
+.pc-composer__attachment-thumb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--pc-bg, #f6f8fb);
+}
+.pc-composer__attachment-thumb.is-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--pc-text-faint, #9ca3af);
+}
+.pc-composer__attachment-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 150px;
+}
+.pc-composer__attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--pc-text-2, #1f2937);
+}
+.pc-composer__attachment-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--pc-text-muted, #6b7280);
+  white-space: nowrap;
+}
+.pc-composer__attachment-sub.is-error {
+  color: var(--pc-danger, #dc2626);
+}
+.pc-composer__attachment-bar {
+  display: inline-block;
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--pc-line, #e5e9f2);
+  overflow: hidden;
+}
+.pc-composer__attachment-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--pc-primary, #2563eb);
+  transition: width 0.2s ease;
+}
+.pc-composer__attachment-bar.is-indeterminate > span {
+  width: 45%;
+  animation: pc-composer-attachment-indeterminate 1s ease-in-out infinite;
+}
+@keyframes pc-composer-attachment-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(230%);
+  }
+}
+.pc-composer__attachment-act {
+  flex: none;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--pc-primary, #2563eb);
+  font-size: 11px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pc-composer__attachment-x {
+  flex: none;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--pc-text-muted, #6b7280);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pc-composer__attachment-x:hover {
+  color: var(--pc-danger, #dc2626);
+}
+/* 拖拽落点提示（仅 chatMode；不拦截指针） */
+.pc-composer__drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--pc-primary, #2563eb);
+  border-radius: 18px;
+  background: rgba(239, 244, 255, 0.94);
+  color: var(--pc-primary, #2563eb);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.pc-composer.is-dragover .pc-composer__pill {
+  border-color: var(--pc-primary, #2563eb);
 }
 .pc-composer__target {
   flex: none;

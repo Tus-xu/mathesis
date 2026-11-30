@@ -179,6 +179,30 @@ export interface PrepSessionSummary {
   last_event_seq?: number
 }
 
+/**
+ * 会话消息附件 props（S4；`component.props.attachments`）。
+ * 宽松类型：服务端新增字段不破坏既有读取；`url` 为读取时重签的短期 GET URL。
+ */
+export interface PrepMessageAttachment {
+  key?: string | null
+  name?: string | null
+  content_type?: string | null
+  size?: number | null
+  width?: number | null
+  height?: number | null
+  analysis_status?: 'pending' | 'done' | 'failed' | string | null
+  analysis?: string | null
+  url?: string | null
+}
+
+/** 随消息发送的附件元数据（key 必须来自受控上传；≤4 张）。 */
+export interface PrepSendAttachmentPayload {
+  key: string
+  name?: string
+  content_type?: string
+  size?: number
+}
+
 /** 会话消息（timeline 单元）。component 为服务端投影的 UI 组件。 */
 export interface PrepTimelineMessage {
   message_id: string
@@ -405,6 +429,8 @@ export function sendMessage(
     selection?: { textbook_id?: string; section_id?: string; class_id?: string }
     /** R3 AI 定向修改：lesson_flow 节点下标（十进制字符串）——存在即走节点修订链路 */
     target_node_id?: string | null
+    /** S4 图片附件（additive；旧客户端不传不受影响；服务端校验归属/类型/≤4）。 */
+    attachments?: PrepSendAttachmentPayload[]
   },
   signal?: AbortSignal,
 ) {

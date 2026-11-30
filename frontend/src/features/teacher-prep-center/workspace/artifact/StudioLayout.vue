@@ -256,6 +256,22 @@ onBeforeUnmount(() => {
   border-color: var(--pc-studio-accent, #5041e8);
 }
 
+/* V2 教师消息语言：紫底白字（仅 Studio 作用域；chat 全宽视图保持既有 token）。 */
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble) {
+  background: var(--pc-studio-accent, #5041e8);
+  border-color: transparent;
+  color: #fff;
+  border-radius: 18px 18px 8px 18px;
+  box-shadow: 0 3px 8px rgba(80, 65, 232, 0.18);
+}
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble a),
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble .katex),
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble .pc-msg__md),
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble .pc-msg__md p),
+.pc-studio :deep(.pc-msg--user .pc-msg__bubble .pc-msg__prose-lead) {
+  color: #fff;
+}
+
 /* 窄屏：右栏收起为抽屉（定位基准 = Studio 容器，绝不使用 fixed/100vw）。 */
 .pc-studio--narrow {
   grid-template-columns: minmax(0, 1fr);

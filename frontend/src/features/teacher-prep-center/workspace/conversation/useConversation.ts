@@ -23,15 +23,57 @@ import {
   type PrepBlueprintStage,
   type PrepSseFrame,
   type PrepTimelineMessage,
-} from '../../api/prepCenterApi'
+} from '@/features/teacher-prep-center/api/prepCenterApi'
 import { newIdempotencyKey } from '../../api/deckApi'
 import type { PrepStreamStatus } from '../../api/eventsClient'
 import { usePrepSessionStore } from '../../stores/prepSession'
+import { uploadFile } from '@/api/teacherV3Upload'
 
 /** 消息本地发送态（服务端消息恒为 undefined）。
  *  `queued` = 服务端「上一条仍在处理中」拒绝（会话串行化）→ 排队等空闲自动续发，
- *  与 `failed` 严格区分：排队不是失败，教师的字不能丢、也不该看见红色错误。 */
+ *  与 `failed` 严格区分：排队不是失败、教师的字不能丢、也不该看见红色错误。 */
 export type PrepMessagePending = 'sending' | 'sent' | 'failed' | 'queued'
+
+/** 草稿图片附件（S4，模块级单例，与 draft 同生命周期）。
+ *  - `uploading`：`uploadFile` 在途（禁止发送）；
+ *  - `ready`：已有受控 key，可随消息发送；
+ *  - `failed`：上传失败，保留 File 可重试（红色原因 + 重试入口，不静默丢弃）。 */
+export interface DraftAttachment {
+  id: string
+  key?: string
+  name: string
+  size: number
+  content_type: string
+  /** `URL.createObjectURL` 本地预览（随 chip/乐观消息展示；不发往服务端）。 */
+  previewUrl?: string
+  status: 'uploading' | 'ready' | 'failed'
+  /** 真实上传进度（0-1）；服务端中转路由无分片进度时不设置（不造百分比）。 */
+  progress?: number
+  error?: string
+}
+
+/** 随消息发送的附件元数据（key 来自 `/teacher-v3/upload/file`）。 */
+export interface PrepSendAttachment {
+  key: string
+  name?: string
+  content_type?: string
+  size?: number
+  /** 仅本地乐观展示用的预览 URL（deliver 构造请求体时必须剥离）。 */
+  url?: string
+}
+
+/** 服务端消息附件 props（读取时 `url` 为短期重签 GET URL）。 */
+export interface MessageAttachment {
+  key?: string
+  name?: string | null
+  content_type?: string | null
+  size?: number | null
+  width?: number | null
+  height?: number | null
+  analysis_status?: 'pending' | 'done' | 'failed' | string
+  analysis?: string | null
+  url?: string | null
+}
 
 /** 对话面消息（服务端 MessageView + 本地乐观层）。 */
 export interface PrepChatMessage {
@@ -49,6 +91,12 @@ export interface PrepChatMessage {
   requestText?: string
   selection?: { textbook_id?: string; section_id?: string } | null
   targetNodeId?: number | null
+  /** 随消息发送的图片附件（重试/排队续发复用同一元数据）。 */
+  attachments?: PrepSendAttachment[]
+  /** 受理成功回调（submitDraft 用来清空草稿附件）。 */
+  onDelivered?: () => void
+  /** 永久失败回调（submitDraft 用来恢复草稿附件，避免教师重传）。 */
+  onRejected?: () => void
   /** 进入排队态的时刻（ms epoch）；超时兜底用（见 flushQueue）。 */
   enqueuedAt?: number
 }
@@ -74,6 +122,10 @@ export interface ConversationState {
   lastSelectionId: string | null
   /** 是否已至少加载过一次消息（区分「加载中」与「空对话」）。 */
   loaded: boolean
+  /** 草稿图片附件（S4；与 draft 同生命周期，发送成功清空 / 失败保留可重试）。 */
+  attachments: DraftAttachment[]
+  /** 附件可读提示（类型不支持 / 超限 / 上传中发送被阻止等）。 */
+  attachmentsError: string | null
 }
 
 const state = reactive<ConversationState>({
@@ -89,7 +141,206 @@ const state = reactive<ConversationState>({
   draft: '',
   lastSelectionId: null,
   loaded: false,
+  attachments: [],
+  attachmentsError: null,
 })
+
+/* ── 草稿附件（S4）────────────────────────────────────────────────────
+ * File 只在内存 Map 里（刷新即失，spec §4.5：刷新前必须已发送或提示）；
+ * 预览 URL 全部由本模块创建/回收，避免泄漏。 */
+export const MAX_DRAFT_ATTACHMENTS = 4
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const EXT_TO_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+}
+let draftAttachmentSeq = 0
+const draftAttachmentFiles = new Map<string, File>()
+/** 本模块创建的全部 blob 预览 URL（发送后乐观消息仍引用；由服务端消息替换时回收）。 */
+const previewUrlPool = new Set<string>()
+
+/** 文件 → 受支持图片 MIME（浏览器 MIME 缺失时按扩展名判定）；不支持返回 null。 */
+function resolveImageType(file: File): string | null {
+  const type = String(file.type || '').trim().toLowerCase()
+  if (ALLOWED_IMAGE_TYPES.has(type)) return type
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  return EXT_TO_MIME[ext] ?? null
+}
+
+function createPreviewUrl(file: File): string | undefined {
+  try {
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined
+    const url = URL.createObjectURL(file)
+    previewUrlPool.add(url)
+    return url
+  } catch {
+    return undefined
+  }
+}
+
+function revokePreviewUrl(url: string | undefined): void {
+  if (!url) return
+  previewUrlPool.delete(url)
+  try {
+    URL.revokeObjectURL?.(url)
+  } catch {
+    /* 回收失败不影响 UI */
+  }
+}
+
+/** 回收某条本地消息里的 blob 预览（服务端消息替换乐观消息后调用）。 */
+function releaseMessagePreviewUrls(message: PrepChatMessage): void {
+  const raw = message.component?.props?.attachments
+  if (!Array.isArray(raw)) return
+  for (const item of raw) {
+    const url = (item as { url?: unknown } | null)?.url
+    if (typeof url === 'string' && url.startsWith('blob:')) revokePreviewUrl(url)
+  }
+}
+
+/** 会话切换 / 重置：回收剩余 blob 预览（已发送乐观消息的预览也在此释放）。 */
+function releaseAllPreviewUrls(): void {
+  for (const url of [...previewUrlPool]) revokePreviewUrl(url)
+  previewUrlPool.clear()
+}
+
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size <= 0) return '0 B'
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** 上传错误 → 教师可读中文（不把后端原文/堆栈上屏）。 */
+function uploadErrorText(e: unknown): string {
+  const status = (e as { status?: number })?.status
+  const raw = (e as Error)?.message || ''
+  if (status === 415) return '不支持的图片格式（仅 PNG/JPEG/WebP/GIF）'
+  if (status === 422) return '图片无法解析或超过大小限制'
+  if (status === 401) return '登录状态已失效，请重新登录后再上传'
+  if (raw.includes('20MB')) return '图片超过 20MB 上限'
+  if (raw.includes('网络') || raw.includes('Network')) return '上传失败：网络中断，可重试'
+  return '上传失败，可重试'
+}
+
+/** 单张图片上传（新建 / 重试共用）：成功置 ready + key；失败保留 File 供重试。 */
+async function uploadDraftAttachment(item: DraftAttachment): Promise<void> {
+  const file = draftAttachmentFiles.get(item.id)
+  if (!file) {
+    item.status = 'failed'
+    item.error = '图片已失效，请重新选择'
+    return
+  }
+  item.status = 'uploading'
+  item.error = undefined
+  item.progress = undefined
+  try {
+    const handle = await uploadFile(file, {
+      onProgress: (fraction) => {
+        if (item.status === 'uploading' && Number.isFinite(fraction)) item.progress = fraction
+      },
+    })
+    item.key = handle.key
+    item.status = 'ready'
+    item.progress = 1
+  } catch (e) {
+    item.key = undefined
+    item.status = 'failed'
+    item.error = uploadErrorText(e)
+  }
+}
+
+/**
+ * 添加图片附件（选择器 / 粘贴 / 拖拽共用）。
+ * 仅图片、单张 ≤20MB、总数 ≤4；超出的文件不创建 chip，并给出可读提示。
+ * 上传并行进行；失败不抛出（chip 自呈现失败态 + 重试）。
+ */
+export async function addFiles(files: File[]): Promise<void> {
+  const list = Array.from(files || [])
+  if (!list.length) return
+  state.attachmentsError = null
+  const remaining = MAX_DRAFT_ATTACHMENTS - state.attachments.length
+  if (remaining <= 0) {
+    state.attachmentsError = `最多添加 ${MAX_DRAFT_ATTACHMENTS} 张图片`
+    return
+  }
+  const accepted: File[] = []
+  let invalidType = false
+  let tooLarge = false
+  let overflow = false
+  for (const file of list) {
+    if (!resolveImageType(file)) {
+      invalidType = true
+      continue
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      tooLarge = true
+      continue
+    }
+    if (accepted.length >= remaining) {
+      overflow = true
+      continue
+    }
+    accepted.push(file)
+  }
+  if (invalidType) state.attachmentsError = '仅支持 PNG/JPEG/WebP/GIF 图片'
+  else if (tooLarge) state.attachmentsError = '图片超过 20MB 上限'
+  else if (overflow) state.attachmentsError = `最多添加 ${MAX_DRAFT_ATTACHMENTS} 张图片`
+
+  const items = accepted.map((file) => {
+    const id = `att-${++draftAttachmentSeq}`
+    draftAttachmentFiles.set(id, file)
+    const item: DraftAttachment = {
+      id,
+      name: file.name || `图片-${draftAttachmentSeq}`,
+      size: file.size,
+      content_type: resolveImageType(file) as string,
+      previewUrl: createPreviewUrl(file),
+      status: 'uploading',
+    }
+    state.attachments.push(item)
+    // 取回 reactive 代理：直接改原始对象不会触发视图更新（上传状态会停在「上传中」）
+    return state.attachments[state.attachments.length - 1] as DraftAttachment
+  })
+  await Promise.all(items.map((item) => uploadDraftAttachment(item)))
+}
+
+/** 重试失败附件（复用原 File，不要求教师重新选择）。 */
+export async function retryAttachment(id: string): Promise<void> {
+  const item = state.attachments.find((a) => a.id === id)
+  if (!item || item.status === 'uploading') return
+  state.attachmentsError = null
+  await uploadDraftAttachment(item)
+}
+
+/** 移除草稿附件（同时回收本地预览 URL）。 */
+export function removeAttachment(id: string): void {
+  const index = state.attachments.findIndex((a) => a.id === id)
+  if (index < 0) return
+  const [item] = state.attachments.splice(index, 1)
+  revokePreviewUrl(item?.previewUrl)
+  draftAttachmentFiles.delete(id)
+  state.attachmentsError = null
+}
+
+/** 清空草稿附件（发送成功 / 切换会话 / 组件卸载）。 */
+export function clearAttachments(): void {
+  for (const item of state.attachments) revokePreviewUrl(item.previewUrl)
+  state.attachments = []
+  draftAttachmentFiles.clear()
+  state.attachmentsError = null
+}
+
+/** 草稿附件是否仍有上传在途（composer 据此禁用发送并给原因）。 */
+export function hasUploadingAttachments(): boolean {
+  return state.attachments.some((a) => a.status === 'uploading')
+}
+
+export { formatBytes }
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 /**
@@ -243,6 +494,8 @@ function mergeServerMessages(items: PrepTimelineMessage[]): void {
       (s) => s.role === local.role && (s.text ?? '').trim() === (local.text ?? '').trim(),
     )
     if (!reflected) kept.push(local)
+    // 已受理的乐观消息被服务端权威消息替换 → 回收其 blob 预览（服务端用重签 URL）
+    else if (local.pending === 'sent') releaseMessagePreviewUrls(local)
   }
   state.messages = [...server, ...kept]
 }
@@ -304,6 +557,9 @@ export function bootstrapConversation(sessionId: string): void {
   state.draft = ''
   state.lastSelectionId = null
   state.loaded = false
+  // 附件属于「当前会话的草稿」：切换会话必须清空（预览 URL 一并回收）
+  clearAttachments()
+  releaseAllPreviewUrls()
   void reloadMessages()
 }
 
@@ -497,6 +753,12 @@ export async function sendConversationMessage(
     selection?: { textbook_id?: string; section_id?: string }
     targetNodeId?: number | null
     idempotencyKey?: string
+    /** S4：随消息发送的图片附件元数据（key 来自服务端中转上传）。 */
+    attachments?: PrepSendAttachment[]
+    /** 202 受理成功（发送成功清空草稿附件）。 */
+    onDelivered?: () => void
+    /** 永久失败（恢复草稿附件，可重试）。 */
+    onRejected?: () => void
   },
 ): Promise<void> {
   const sid = state.sessionId
@@ -505,13 +767,29 @@ export async function sendConversationMessage(
 
   const key = opts?.idempotencyKey ?? newIdempotencyKey()
   const localId = `local-${key}`
+  const attachments = opts?.attachments?.length ? opts.attachments.slice() : undefined
+  // 乐观消息立即展示本地预览（服务端刷新后用重签 URL 替换）
+  const optimisticAttachments: MessageAttachment[] | undefined = attachments?.map((a) => ({
+    key: a.key,
+    name: a.name ?? null,
+    content_type: a.content_type ?? null,
+    size: a.size ?? null,
+    analysis_status: 'pending',
+    url: a.url ?? null,
+  }))
 
   state.messages.push({
     id: localId,
     seq: Number.MAX_SAFE_INTEGER,
     role: 'user',
     kind: 'text',
-    component: { type: 'user_text', props: { text: message } },
+    component: {
+      type: 'user_text',
+      props: {
+        text: message,
+        ...(optimisticAttachments ? { attachments: optimisticAttachments } : {}),
+      },
+    },
     text: message,
     createdAt: new Date().toISOString(),
     pending: 'sending',
@@ -519,6 +797,9 @@ export async function sendConversationMessage(
     requestText: message,
     selection: opts?.selection ?? null,
     targetNodeId: opts?.targetNodeId ?? null,
+    attachments,
+    onDelivered: opts?.onDelivered,
+    onRejected: opts?.onRejected,
   })
   // 最近一次点选的选项 id（章节卡 = 章节 id；教材卡 = 教材源 id）：
   // 非活跃历史卡据此回显真实选中项（对勾 + 名称），教材卡点选同样要能回显
@@ -551,6 +832,13 @@ async function deliver(sid: string, local: PrepChatMessage): Promise<void> {
   const message = local.requestText as string
   const selection = local.selection
   const targetNodeId = local.targetNodeId ?? null
+  // URL 只用于本地预览，绝不随消息持久化（spec §4.5）
+  const attachments = (local.attachments ?? []).map((a) => ({
+    key: a.key,
+    name: a.name,
+    content_type: a.content_type,
+    size: a.size,
+  }))
 
   local.pending = 'sending'
   local.errorText = undefined
@@ -565,6 +853,7 @@ async function deliver(sid: string, local: PrepChatMessage): Promise<void> {
     expected_revision: revision,
     ...(selection ? { selection } : {}),
     ...(targetNodeId !== null ? { target_node_id: String(targetNodeId) } : {}),
+    ...(attachments.length ? { attachments } : {}),
   })
 
   try {
@@ -589,6 +878,9 @@ async function deliver(sid: string, local: PrepChatMessage): Promise<void> {
     }
 
     local.pending = 'sent'
+    local.onDelivered?.()
+    local.onDelivered = undefined
+    local.onRejected = undefined
     // 受理成功（202）：全程有指示——阶段胶囊即刻给出真实状态（等待助手回复由下函数驱动）
     state.stage = '已受理·正在理解你的要求'
     await waitForAssistantReply(sid, baselineSeq)
@@ -613,6 +905,9 @@ async function deliver(sid: string, local: PrepChatMessage): Promise<void> {
     }
     local.pending = 'failed'
     local.errorText = productError(e)
+    local.onRejected?.()
+    local.onDelivered = undefined
+    local.onRejected = undefined
     pendingReply = null
     state.stage = ''
     state.busy = false
@@ -626,7 +921,11 @@ function waitForAssistantReply(sid: string, baselineSeq: number): Promise<void> 
     const round: PendingReply = { sid, baselineSeq, startedAt: Date.now(), degraded: false }
     pendingReply = round
     const started = round.startedAt
+    /** 幂等收口：立即探针与轮询/降级收口可能并发触发，Promise 只允许 resolve 一次。 */
+    let settled = false
     const finish = async () => {
+      if (settled) return
+      settled = true
       if (pendingReply === round) pendingReply = null
       stopPolling()
       state.busy = false
@@ -663,9 +962,11 @@ function waitForAssistantReply(sid: string, baselineSeq: number): Promise<void> 
       })()
     }, POLL_INTERVAL_MS)
     // 立即探一次（服务端可能已同步落库）
+    // 注意：reloadMessages 的 finally 会先经 settlePendingReply 收口（pendingReply 置空），
+    // 此处不能再以 `pendingReply === round` 为条件，否则 Promise 永不 resolve（发送调用悬挂）。
     void (async () => {
       await reloadMessages()
-      if (pendingReply === round && hasReplySince(baselineSeq)) await finish()
+      if (hasReplySince(baselineSeq)) await finish()
     })()
   })
 }
@@ -710,14 +1011,46 @@ export async function pickSection(
   await sendConversationMessage(option.label, { selection })
 }
 
-/** 底部输入条提交（进入对话面的通用续备消息；带「正在修改」目标时走节点修订）。 */
+/**
+ * 底部输入条提交（进入对话面的通用续备消息；带「正在修改」目标时走节点修订）。
+ *
+ * S4：附件状态机在此收口——
+ * - 有 `uploading` → 阻止发送并给可读原因（不静默丢弃草稿）；
+ * - 仅 `ready` 的附件进入 payload；发送成功清空附件，失败恢复 chips 供重试。
+ */
 export async function submitDraft(): Promise<void> {
   const text = state.draft.trim()
   if (!text || state.busy) return
+  if (hasUploadingAttachments()) {
+    state.attachmentsError = '图片仍在上传中，请等待上传完成后再发送。'
+    return
+  }
+  const snapshot = state.attachments.slice()
+  const attachments: PrepSendAttachment[] = snapshot
+    .filter((a) => a.status === 'ready' && a.key)
+    .map((a) => ({
+      key: a.key as string,
+      name: a.name,
+      content_type: a.content_type,
+      size: a.size,
+      url: a.previewUrl,
+    }))
   state.draft = ''
+  state.attachments = []
+  state.attachmentsError = null
   const target = state.editTarget
   await sendConversationMessage(text, {
     targetNodeId: target ? target.nodeIndex : null,
+    attachments: attachments.length ? attachments : undefined,
+    onDelivered: () => {
+      // 已随消息发出：释放内存中的 File（预览 URL 留给乐观消息/服务端刷新替换）
+      for (const item of snapshot) draftAttachmentFiles.delete(item.id)
+    },
+    onRejected: () => {
+      // 发送失败：恢复草稿附件（预览 URL 仍有效），教师无需重新选择
+      state.attachments = snapshot
+      state.attachmentsError = '发送失败，图片已保留，可直接重试。'
+    },
   })
 }
 
@@ -736,6 +1069,11 @@ export function useConversation() {
     retryMessage,
     pickSection,
     submitDraft,
+    addFiles,
+    retryAttachment,
+    removeAttachment,
+    clearAttachments,
+    hasUploadingAttachments,
   }
 }
 
