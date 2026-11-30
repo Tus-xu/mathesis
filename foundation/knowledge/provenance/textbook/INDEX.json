@@ -1,0 +1,558 @@
+{
+  "dataset": "高中数学教材切片数据集（人教A版2019，5 册，含图片）",
+  "version": "v2",
+  "generated_at": "2026-11-18T00:30:12+08:00",
+  "generator": "tools/build_dataset.py + tools/rebuild_from_mirror.py",
+  "summary": {
+    "books": 5,
+    "slices": 792,
+    "sections": 296,
+    "chars_total": 888927,
+    "image_files_in_curated_batches": 2548,
+    "image_refs": 897,
+    "image_refs_missing": 0,
+    "embedding_dims": [
+      1024
+    ],
+    "with_embedding": 790,
+    "without_embedding": 2,
+    "knowledge_points_used": 296,
+    "latex_dollar_odd_chunks": 0,
+    "mirror_batches_total": 27,
+    "mirror_images_total": 11432,
+    "mirror_chunks_total": 4721
+  },
+  "books": [
+    {
+      "book_order": 1,
+      "book_id": "bixi1",
+      "book_name": "数学必修第一册（人教A版2019）",
+      "volume": "必修第一册",
+      "batch_id": "20260726-A-bixi1-01",
+      "publisher": "人教A版",
+      "edition": "2019",
+      "chunk_count": 145,
+      "section_count": 73,
+      "char_count": 185083,
+      "kp_count": 73,
+      "image_count": 124,
+      "image_ref_count": 121,
+      "embedding_dim": [
+        1024
+      ],
+      "files": {
+        "manifest": "batches/20260726-A-bixi1-01/manifest.json",
+        "chunks_jsonl": "batches/20260726-A-bixi1-01/chunks.jsonl",
+        "images": [
+          "batches/20260726-A-bixi1-01/images"
+        ],
+        "readable_md": "books/bixi1.md"
+      },
+      "sha256": {
+        "chunks_jsonl": "52c24ecfe576d770b1075cb2134cfec0e982ae4cf3346821dbc0fca5cd699186",
+        "readable_md": "3dada93dc885c5aa73d80404e0212343cda6c271dc42f7f3569705957872629f"
+      }
+    },
+    {
+      "book_order": 2,
+      "book_id": "bixi2",
+      "book_name": "数学必修第二册（人教A版2019）",
+      "volume": "必修第二册",
+      "batch_id": "20260729-A-bixi2-01",
+      "publisher": "人教A版",
+      "edition": "2019",
+      "chunk_count": 246,
+      "section_count": 92,
+      "char_count": 244572,
+      "kp_count": 92,
+      "image_count": 749,
+      "image_ref_count": 334,
+      "embedding_dim": [
+        1024
+      ],
+      "files": {
+        "manifest": "batches/20260729-A-bixi2-01/manifest.json",
+        "chunks_jsonl": "batches/20260729-A-bixi2-01/chunks.jsonl",
+        "images": [
+          "batches/20260729-A-bixi2-01/images"
+        ],
+        "readable_md": "books/bixi2.md"
+      },
+      "sha256": {
+        "chunks_jsonl": "98b0c3fd910a4beb859e7f3f4d8856f5c16a42efdef069d646338f41d798e91d",
+        "readable_md": "acf91d2209e9254edbaaf9fa9207ec4146632ce4981f33577c91d0177a54c53f"
+      }
+    },
+    {
+      "book_order": 3,
+      "book_id": "xbixi1",
+      "book_name": "数学选择性必修第一册（人教A版2019）",
+      "volume": "选择性必修第一册",
+      "batch_id": "20260729-A-xbixi1-01",
+      "publisher": "人教A版",
+      "edition": "2019",
+      "chunk_count": 145,
+      "section_count": 40,
+      "char_count": 163226,
+      "kp_count": 40,
+      "image_count": 670,
+      "image_ref_count": 189,
+      "embedding_dim": [
+        1024
+      ],
+      "files": {
+        "manifest": "batches/20260729-A-xbixi1-01/manifest.json",
+        "chunks_jsonl": "batches/20260729-A-xbixi1-01/chunks.jsonl",
+        "images": [
+          "batches/20260729-A-xbixi1-01/images"
+        ],
+        "readable_md": "books/xbixi1.md"
+      },
+      "sha256": {
+        "chunks_jsonl": "b83f9899252ea7ce12f9fc214047f7183ebac18bbaf8ba4135c81f6cbe6c646c",
+        "readable_md": "be21b4c0ad0ad3130624f4473abe239acef9a84a59f9a1723cea7d0e58af2777"
+      }
+    },
+    {
+      "book_order": 4,
+      "book_id": "xbixi2",
+      "book_name": "数学选择性必修第二册（人教A版2019）",
+      "volume": "选择性必修第二册",
+      "batch_id": "20260729-A-xbixi2-01",
+      "publisher": "人教A版",
+      "edition": "2019",
+      "chunk_count": 105,
+      "section_count": 32,
+      "char_count": 117245,
+      "kp_count": 32,
+      "image_count": 456,
+      "image_ref_count": 108,
+      "embedding_dim": [
+        1024
+      ],
+      "files": {
+        "manifest": "batches/20260729-A-xbixi2-01/manifest.json",
+        "chunks_jsonl": "batches/20260729-A-xbixi2-01/chunks.jsonl",
+        "images": [
+          "batches/20260729-A-xbixi2-01/images"
+        ],
+        "readable_md": "books/xbixi2.md"
+      },
+      "sha256": {
+        "chunks_jsonl": "bbba539a927a94bb9393f112b1c2b1d20fc456f4ebf123c9b9d32866a790a002",
+        "readable_md": "565d972b62f94f88f05ac3ceecfdda3534addf59357cb9a1f3c42e7812f6d8a5"
+      }
+    },
+    {
+      "book_order": 5,
+      "book_id": "xbixi3",
+      "book_name": "数学选择性必修第三册（人教A版2019）",
+      "volume": "选择性必修第三册",
+      "batch_id": "20260729-A-xbixi3-01",
+      "publisher": "人教A版",
+      "edition": "2019",
+      "chunk_count": 151,
+      "section_count": 59,
+      "char_count": 178801,
+      "kp_count": 59,
+      "image_count": 549,
+      "image_ref_count": 145,
+      "embedding_dim": [
+        1024
+      ],
+      "files": {
+        "manifest": "batches/20260729-A-xbixi3-01/manifest.json",
+        "chunks_jsonl": "batches/20260729-A-xbixi3-01/chunks.jsonl",
+        "images": [
+          "batches/20260729-A-xbixi3-01/images"
+        ],
+        "readable_md": "books/xbixi3.md"
+      },
+      "sha256": {
+        "chunks_jsonl": "16fa9cea280b56336cac846f41168852e9cd92bda8e4738127c69b6a08d17d91",
+        "readable_md": "2e438497e82ff1e46f6d21f2755ecf922ffb8a12949a8a2fea290c3bbfb21ffa"
+      }
+    }
+  ],
+  "mirror": {
+    "path": "mirror/",
+    "recovered_from": "服务器 115.29.242.162:/opt/math-arena/textbook-slices（2026-11-18 打包拉回，MD5 已核对）",
+    "batch_count": 27,
+    "image_count": 11432,
+    "chunk_count": 4721,
+    "batches": [
+      {
+        "group": "processed",
+        "batch_id": "20260726-A-bixi1-01",
+        "book_name": "数学必修第一册（人教A版2019）",
+        "volume": "必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 145,
+        "image_count": 124,
+        "image_ref_count": 121,
+        "curated_in_dataset": true,
+        "path": "mirror/processed/20260726-A-bixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-bbixi1-01",
+        "book_name": "数学必修第一册（北师大版）",
+        "volume": "必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 235,
+        "image_count": 522,
+        "image_ref_count": 281,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-bbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-bbixi2-01",
+        "book_name": "数学必修第二册（北师大版）",
+        "volume": "必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 261,
+        "image_count": 926,
+        "image_ref_count": 512,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-bbixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-bixi2-01",
+        "book_name": "数学必修第二册（人教A版2019）",
+        "volume": "必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 246,
+        "image_count": 749,
+        "image_ref_count": 334,
+        "curated_in_dataset": true,
+        "path": "mirror/processed/20260729-A-bixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-bxbixi1-01",
+        "book_name": "数学选择性必修第一册（北师大版）",
+        "volume": "选择性必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 239,
+        "image_count": 878,
+        "image_ref_count": 379,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-bxbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-bxbixi2-01",
+        "book_name": "数学选择性必修第二册（北师大版）",
+        "volume": "选择性必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 94,
+        "image_count": 426,
+        "image_ref_count": 139,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-bxbixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-dwei-1802",
+        "book_name": "MIT 18.02 double Variable Calculus Fall 2007",
+        "volume": "Fall 2007",
+        "book_type": "lecture",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 39,
+        "image_count": 94,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-dwei-1802"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-kebiao-01",
+        "book_name": "普通高中数学课程标准(2017 版 2020 年修)",
+        "volume": "数学课程标准",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 197,
+        "image_count": 120,
+        "image_ref_count": 57,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-kebiao-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-sbixi1-01",
+        "book_name": "数学必修第一册（苏教版）",
+        "volume": "必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 98,
+        "image_count": 616,
+        "image_ref_count": 164,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-sbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-sbixi2-01",
+        "book_name": "数学必修第二册（苏教版）",
+        "volume": "必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 155,
+        "image_count": 1164,
+        "image_ref_count": 311,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-sbixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-swei-1801",
+        "book_name": "MIT 18.01 single Variable Calculus Fall 2006",
+        "volume": "Fall 2006",
+        "book_type": "lecture",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 120,
+        "image_count": 965,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-swei-1801"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-sxbixi1-01",
+        "book_name": "数学选择性必修第一册（苏教版）",
+        "volume": "选择性必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 103,
+        "image_count": 839,
+        "image_ref_count": 141,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-sxbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-sxbixi2-01",
+        "book_name": "数学选择性必修第二册（苏教版）",
+        "volume": "选择性必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 84,
+        "image_count": 648,
+        "image_ref_count": 109,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260729-A-sxbixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-xbixi1-01",
+        "book_name": "数学选择性必修第一册（人教A版2019）",
+        "volume": "选择性必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 145,
+        "image_count": 670,
+        "image_ref_count": 189,
+        "curated_in_dataset": true,
+        "path": "mirror/processed/20260729-A-xbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-xbixi2-01",
+        "book_name": "数学选择性必修第二册（人教A版2019）",
+        "volume": "选择性必修第二册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 105,
+        "image_count": 456,
+        "image_ref_count": 108,
+        "curated_in_dataset": true,
+        "path": "mirror/processed/20260729-A-xbixi2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260729-A-xbixi3-01",
+        "book_name": "数学选择性必修第三册（人教A版2019）",
+        "volume": "选择性必修第三册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 151,
+        "image_count": 549,
+        "image_ref_count": 145,
+        "curated_in_dataset": true,
+        "path": "mirror/processed/20260729-A-xbixi3-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-A-gailv-18600",
+        "book_name": "MIT 18.600  Probability and Random Variables Fall 2019",
+        "volume": "Fall 2019",
+        "book_type": "lecture",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 245,
+        "image_count": 61,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-A-gailv-18600"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-A-kebiao2-01",
+        "book_name": "课程方案",
+        "volume": "2017 版 2020 修",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 23,
+        "image_count": 0,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-A-kebiao2-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-A-tbixi1-01",
+        "book_name": "数学教师用书必修第一册（人教A版2019）",
+        "volume": "必修第一册",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 463,
+        "image_count": 352,
+        "image_ref_count": 128,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-A-tbixi1-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-A-weifen-1803",
+        "book_name": "MIT 18.03 Differential Equations",
+        "volume": "Fall 2010",
+        "book_type": "lecture",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 67,
+        "image_count": 0,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-A-weifen-1803"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-A-xiandai-1806",
+        "book_name": "MIT 18.06  Linear Algebra",
+        "volume": "Fall 2011",
+        "book_type": "lecture",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 47,
+        "image_count": 0,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-A-xiandai-1806"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-C-moban-01",
+        "book_name": "自编教案模板",
+        "volume": "教研自编",
+        "book_type": "textbook",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 6,
+        "image_count": 0,
+        "image_ref_count": 0,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-C-moban-01"
+      },
+      {
+        "group": "processed",
+        "batch_id": "20260730-C-peixun-01",
+        "book_name": "【人教A版】2019新教材《教师培训手册》",
+        "volume": "数学人教版",
+        "book_type": "lesson_plan",
+        "rights": "授权学生教材（可用）",
+        "chunk_count": 235,
+        "image_count": 74,
+        "image_ref_count": 39,
+        "curated_in_dataset": false,
+        "path": "mirror/processed/20260730-C-peixun-01"
+      },
+      {
+        "group": "quarantine",
+        "batch_id": "20260730-A-tbixi2-01",
+        "book_name": "数学教师用书必修第二册（人教A版2019）",
+        "volume": "必修第二册",
+        "book_type": "textbook",
+        "rights": "QUARANTINED（教师用书，禁止入库）",
+        "chunk_count": 421,
+        "image_count": 511,
+        "image_ref_count": 174,
+        "curated_in_dataset": false,
+        "path": "mirror/quarantine/20260730-A-tbixi2-01"
+      },
+      {
+        "group": "quarantine",
+        "batch_id": "20260730-A-txbixi1-01",
+        "book_name": "数学教师用书选择性必修第一册（人教A版2019）",
+        "volume": "选择性必修第一册",
+        "book_type": "textbook",
+        "rights": "QUARANTINED（教师用书，禁止入库）",
+        "chunk_count": 293,
+        "image_count": 240,
+        "image_ref_count": 93,
+        "curated_in_dataset": false,
+        "path": "mirror/quarantine/20260730-A-txbixi1-01"
+      },
+      {
+        "group": "quarantine",
+        "batch_id": "20260730-A-txbixi2-01",
+        "book_name": "数学教师用书选择性必修第二册（人教A版2019）",
+        "volume": "选择性必修第二册",
+        "book_type": "textbook",
+        "rights": "QUARANTINED（教师用书，禁止入库）",
+        "chunk_count": 203,
+        "image_count": 151,
+        "image_ref_count": 48,
+        "curated_in_dataset": false,
+        "path": "mirror/quarantine/20260730-A-txbixi2-01"
+      },
+      {
+        "group": "quarantine",
+        "batch_id": "20260730-A-txbixi3-01",
+        "book_name": "数学教师用书选择性必修第三册（人教A版2019）",
+        "volume": "选择性必修第三册",
+        "book_type": "textbook",
+        "rights": "QUARANTINED（教师用书，禁止入库）",
+        "chunk_count": 301,
+        "image_count": 297,
+        "image_ref_count": 93,
+        "curated_in_dataset": false,
+        "path": "mirror/quarantine/20260730-A-txbixi3-01"
+      }
+    ]
+  },
+  "provenance": {
+    "original_authorized_source": "D:\\知识库\\AC切片（本机已不在线）",
+    "local_mirror_deleted": "D:\\ppt-rescue-control\\20260909-R05\\教材切片\\AC切片镜像（2026-10-12~10-20 之间被删除）",
+    "recovered_from_server": "/opt/math-arena/textbook-slices（与生产 teacher_platform 挂载一致）",
+    "recovered_from_db_export": "D:\\math-arena\\exports\\20260914\\math_arena_csv\\chunks.csv（向量来源）",
+    "server_teacher_db": "teacher_platform: textbook_sources=22, textbook_chunks=4202",
+    "knowledge_point_whitelist": "source/kp_whitelist.csv（301 节点）",
+    "rights_note": "授权教材切片；教师用书 4 批在 mirror/quarantine，禁止入库；教师端 768 维需重嵌"
+  },
+  "verification": {
+    "content_from_mirror": true,
+    "image_refs_resolved": 897,
+    "image_refs_total": 897,
+    "note": "图片文件名为 sha256 形态，但并非文件内容哈希（实测 776/776 不一致），不要用文件名当校验和；完整性以 image_inventory.csv 的 sha256 为准。"
+  },
+  "source_sha256": {
+    "chunks.csv": "bdfa901aff75247f2913c50a29f9792eaced11931822f914bb525cd4d8a638f2",
+    "knowledge_docs.csv": "5ba4e04ed65b4f551fda28acc0074d1048a7711713e5a2410d26def6d986da35",
+    "kp_whitelist.csv": "c851db73f15bf25ef90e8f57814e60801117b94641e25222de6f1744f34b81f5",
+    "CORPUS-RECONCILIATION.json": "bfedc1724197486f4cd47c77d52a56960c94d516ab2c88a4ef3817d13f428fd0"
+  }
+}
