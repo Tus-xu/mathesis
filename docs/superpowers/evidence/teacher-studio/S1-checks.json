@@ -1,0 +1,238 @@
+{
+  "started_at": "2026-11-30T18:50:14.944Z",
+  "base": "http://127.0.0.1:5176",
+  "phone": "13800001006",
+  "steps": [
+    {
+      "step": "S1-1440-classroom",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-classroom.png",
+      "at": "2026-11-30T18:50:19.039Z"
+    },
+    {
+      "step": "S1-1440-ppt",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-ppt.png",
+      "at": "2026-11-30T18:50:19.706Z"
+    },
+    {
+      "step": "S1-1440-plan",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-plan.png",
+      "at": "2026-11-30T18:50:20.372Z"
+    },
+    {
+      "step": "S1-1440-classroom-again",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-classroom-again.png",
+      "at": "2026-11-30T18:50:21.033Z"
+    },
+    {
+      "step": "S1-1440-materials",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-materials.png",
+      "at": "2026-11-30T18:50:21.707Z"
+    },
+    {
+      "step": "S1-1440-default-ppt",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-default-ppt.png",
+      "at": "2026-11-30T18:50:22.866Z"
+    },
+    {
+      "step": "S1-1440-pptedit",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-1440-pptedit.png",
+      "at": "2026-11-30T18:50:24.120Z"
+    },
+    {
+      "step": "S1-800-drawer-closed",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-800-drawer-closed.png",
+      "at": "2026-11-30T18:50:25.554Z"
+    },
+    {
+      "step": "S1-800-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-800-drawer.png",
+      "at": "2026-11-30T18:50:26.093Z"
+    },
+    {
+      "step": "S1-800-drawer-closed-after-escape",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-800-drawer-closed-after-escape.png",
+      "at": "2026-11-30T18:50:26.618Z"
+    },
+    {
+      "step": "S1-720-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S1-720-drawer.png",
+      "at": "2026-11-30T18:50:27.775Z"
+    }
+  ],
+  "checks": {
+    "login": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep"
+    },
+    "session": {
+      "title": "椭圆及其标准方程",
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/classroom",
+      "created": false
+    },
+    "geometry_1440": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "studio": {
+        "x": 216,
+        "y": 112,
+        "width": 1224,
+        "height": 788,
+        "right": 1440,
+        "bottom": 900
+      },
+      "artifact": {
+        "x": 947.203125,
+        "y": 124,
+        "width": 476.796875,
+        "height": 764,
+        "right": 1424,
+        "bottom": 888
+      },
+      "navHitInsideNav": true,
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "tab_ppt": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/ppt",
+      "aria_selected": "PPT 课件"
+    },
+    "tab_plan": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/plan",
+      "aria_selected": "教案"
+    },
+    "tab_classroom": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/classroom",
+      "aria_selected": "教学设计"
+    },
+    "tab_materials": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/materials",
+      "aria_selected": "教材依据"
+    },
+    "default_tab": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee",
+      "aria_selected": "PPT 课件"
+    },
+    "edit_back": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep/w/aec25d82-ac82-42cc-9354-69fc762b86ee/ppt",
+      "label": "返回成果"
+    },
+    "drawer_closed_artifact_visible": false,
+    "geometry_800": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "studio": {
+        "x": 216,
+        "y": 112,
+        "width": 584,
+        "height": 788,
+        "right": 800,
+        "bottom": 900
+      },
+      "artifact": {
+        "x": 240,
+        "y": 112,
+        "width": 560,
+        "height": 788,
+        "right": 800,
+        "bottom": 900
+      },
+      "navHitInsideNav": true,
+      "scrollWidth": 892,
+      "innerWidth": 800
+    },
+    "overflow_800": {
+      "viewport": 800,
+      "scrollWidth": 892,
+      "offenders": [
+        {
+          "tag": "DIV",
+          "cls": "pc-header__right",
+          "right": 892
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "pc-header__tool",
+          "right": 811
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "pc-header__tool",
+          "right": 892
+        },
+        {
+          "tag": "svg",
+          "cls": "[object SVGAnimatedString]",
+          "right": 848
+        },
+        {
+          "tag": "circle",
+          "cls": "[object SVGAnimatedString]",
+          "right": 846
+        },
+        {
+          "tag": "path",
+          "cls": "[object SVGAnimatedString]",
+          "right": 842
+        },
+        {
+          "tag": "DIV",
+          "cls": "pc-composer",
+          "right": 848
+        },
+        {
+          "tag": "DIV",
+          "cls": "pc-composer__pill",
+          "right": 848
+        }
+      ]
+    },
+    "drawer_closed_after_escape": true,
+    "focus_after_close": {
+      "tag": "BUTTON",
+      "testid": "studio-drawer-toggle",
+      "text": "展开成果"
+    },
+    "geometry_720": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "studio": {
+        "x": 216,
+        "y": 112,
+        "width": 504,
+        "height": 788,
+        "right": 720,
+        "bottom": 900
+      },
+      "artifact": {
+        "x": 216,
+        "y": 112,
+        "width": 504,
+        "height": 788,
+        "right": 720,
+        "bottom": 900
+      },
+      "navHitInsideNav": true,
+      "scrollWidth": 892,
+      "innerWidth": 720
+    }
+  },
+  "errors": [],
+  "network_errors": []
+}

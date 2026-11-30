@@ -3,7 +3,8 @@
  * 工作台路由组件（/teacher-v3/prep/w/:sessionId/:tab?）。
  *
  * - 挂载即拉权威快照（刷新/重进还原）；
- * - tab ∈ classroom|ppt|plan|materials|overview|chat（缺省 classroom），切换由 Shell 写 URL，
+ * - tab ∈ ppt|plan|classroom|materials（Studio 分栏，缺省 ppt）以及
+ *   chat|overview|pptedit|planedit|classroomedit（全宽旧布局）；切换由 Shell 写 URL，
  *   本组件渲染对应 pane；chat = S2 对话三栏主面（R4b）；
  * - 顶栏 = PrepCenterShell（黄金图 §1）；
  * - 实时事件 = SSE（durable+live 双通道；选择卡/蓝图/AI 阶段实时驱动）；
@@ -20,9 +21,12 @@ import PrepCenterShell from '@/features/teacher-prep-center/shell/PrepCenterShel
 import ClassroomPane from '@/features/teacher-prep-center/workspace/ClassroomPane.vue'
 import DeckPane from '@/features/teacher-prep-center/workspace/DeckPane.vue'
 import LessonPlanPane from '@/features/teacher-prep-center/workspace/LessonPlanPane.vue'
-import MaterialsPane from '@/features/teacher-prep-center/workspace/MaterialsPane.vue'
 import OverviewPane from '@/features/teacher-prep-center/workspace/OverviewPane.vue'
+import StudioLayout from '@/features/teacher-prep-center/workspace/artifact/StudioLayout.vue'
+import ArtifactPane from '@/features/teacher-prep-center/workspace/artifact/ArtifactPane.vue'
+import { isStudioTabKey, type StudioTabKey } from '@/features/teacher-prep-center/workspace/artifact/types'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
+import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
 import { openPrepEventStream, type PrepEventStream } from '@/features/teacher-prep-center/api/eventsClient'
 import ChatComposer from '@/features/teacher-prep-center/workspace/conversation/ChatComposer.vue'
 import ConversationStream from '@/features/teacher-prep-center/workspace/conversation/ConversationStream.vue'
@@ -37,8 +41,26 @@ import {
 
 const route = useRoute()
 const store = usePrepSessionStore()
+const deckStore = useDeckEditorStore()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
+
+/* Studio 右栏 / 顶栏动作与 deck 编辑 store 共享同一份权威 deck 快照：
+ * 原先仅 DeckPane 挂载时同步；S1 起 Studio 不再挂载 DeckPane，因此在工作台层同步一次，
+ * 与 DeckPane 的 watcher 幂等共存（syncFromWorkspace 自带编辑临界保护）。 */
+watch(
+  () => store.current?.artifact.teaching_deck ?? null,
+  (deck) => {
+    if (deck) deckStore.syncFromWorkspace(deck)
+  },
+  { immediate: true, deep: false },
+)
+watch(
+  () => store.currentSessionId,
+  (id, old) => {
+    if (id !== old) deckStore.reset()
+  },
+)
 
 /* 权威快照 timeline 变化（SSE 快照 / 等待 AI 回复轮询 / 发送响应）→ 重载消息流。
  * 与 useConversation 内部兜底轮询并列，作为 SSE 在开发代理下被缓冲时的第二道自愈通道。 */
@@ -122,16 +144,47 @@ watch(
   { immediate: true },
 )
 
-const activeTab = computed(() => {
+/** 工作台路由 tab 白名单（S1 起）：四个成果页签走 Studio 分栏，
+ *  编辑器/对话/本次备课保留全宽旧布局；无 tab 缺省 ppt（设计 §4.1）。 */
+type WorkspaceTab =
+  | 'chat'
+  | 'classroom'
+  | 'ppt'
+  | 'plan'
+  | 'materials'
+  | 'overview'
+  | 'pptedit'
+  | 'planedit'
+  | 'classroomedit'
+
+const WORKSPACE_TABS = new Set<WorkspaceTab>([
+  'chat',
+  'classroom',
+  'ppt',
+  'plan',
+  'materials',
+  'overview',
+  'pptedit',
+  'planedit',
+  'classroomedit',
+])
+
+const activeTab = computed<WorkspaceTab>(() => {
   const t = route.params.tab
-  if (t === 'ppt' || t === 'plan' || t === 'materials' || t === 'overview' || t === 'chat') return t
-  return 'classroom'
+  return typeof t === 'string' && WORKSPACE_TABS.has(t as WorkspaceTab)
+    ? (t as WorkspaceTab)
+    : 'ppt'
 })
 
-/** 底部 AI 条渲染白名单：对话 / 课堂设计 / PPT / 教材与资料。
- *  教案页输入在右面板 PlanAiPanel（§3-S5.4）；本次备课/导出页无底部 AI 条（golden3）。 */
-const COMPOSER_TABS = new Set(['chat', 'classroom', 'ppt', 'materials'])
-const showComposer = computed(() => !!store.current && COMPOSER_TABS.has(activeTab.value))
+/** Studio 四页签之一（左对话 + 右成果栏）；编辑路由等仍走旧全宽布局。 */
+const isStudio = computed(() => isStudioTabKey(activeTab.value))
+const studioTab = computed<StudioTabKey>(() =>
+  isStudioTabKey(activeTab.value) ? activeTab.value : 'ppt',
+)
+
+/** 底部 AI 条渲染白名单（S1）：Studio 四页签 + chat 对话主面。
+ *  编辑器路由（pptedit/planedit/classroomedit）与本次备课页保留各自既有输入/无输入设计。 */
+const showComposer = computed(() => !!store.current && (isStudio.value || activeTab.value === 'chat'))
 
 /* ── 后台 job 轮询（真实 job_summary 驱动；终态停） ─────────────────── */
 const ACTIVE_JOB_STATES = new Set(['PENDING', 'CLAIMED', 'STARTED', 'RETRYING'])
@@ -260,17 +313,26 @@ onBeforeUnmount(() => {
         {{ store.currentError }}
       </div>
       <template v-else>
-        <!-- S2 对话三栏主面（R4b，golden1）：左 备课导航+最近备课（PrepSideNav chat 形态，
-             固定于内容区左缘）｜ 中 消息流（composer+阶段标签+确认卡行为原样保留）｜
-             右 教材依据面板 ≈300px。抽屉形态已移除（单实现冻结 G2）。 -->
-        <div v-if="activeTab === 'chat'" class="pc-chat3">
+        <!-- S1 Studio 分栏（设计 §4.1）：左对话列 + 右成果四页签；只替换工作台内容区，
+             不重绘平台 Shell。深度编辑仍走下面全宽旧布局路由。 -->
+        <StudioLayout v-if="isStudio" :session-id="sessionId">
+          <template #conversation>
+            <ConversationStream class="pc-studio__stream" expanded />
+          </template>
+          <template #artifact>
+            <ArtifactPane :session-id="sessionId" :tab="studioTab" />
+          </template>
+        </StudioLayout>
+        <!-- S2 对话三栏主面（R4b，golden1）：中 消息流 ｜ 右 教材依据面板 ≈300px。
+             抽屉形态已移除（单实现冻结 G2）。 -->
+        <div v-else-if="activeTab === 'chat'" class="pc-chat3">
           <ConversationStream class="pc-chat3__stream" expanded />
           <TextbookEvidencePanel class="pc-chat3__evidence" :session-id="sessionId" />
         </div>
-        <ClassroomPane v-else-if="activeTab === 'classroom'" />
-        <DeckPane v-else-if="activeTab === 'ppt'" />
-        <LessonPlanPane v-else-if="activeTab === 'plan'" />
-        <MaterialsPane v-else-if="activeTab === 'materials'" />
+        <!-- 深度编辑 / 本次备课：保持既有全宽布局（设计 §3 方案 A）。 -->
+        <ClassroomPane v-else-if="activeTab === 'classroomedit'" />
+        <DeckPane v-else-if="activeTab === 'pptedit'" />
+        <LessonPlanPane v-else-if="activeTab === 'planedit'" />
         <OverviewPane v-else />
       </template>
     </main>
@@ -323,5 +385,14 @@ onBeforeUnmount(() => {
 }
 .pc-chat3__evidence {
   min-height: 0;
+}
+
+/* S1 Studio 左列：消息流撑满列高，内部滚动；底部固定 composer 的安全距。 */
+.pc-studio__stream {
+  flex: 1;
+  min-height: 0;
+}
+.pc-studio__stream :deep(.pc-conv__scroll) {
+  padding-bottom: 96px;
 }
 </style>

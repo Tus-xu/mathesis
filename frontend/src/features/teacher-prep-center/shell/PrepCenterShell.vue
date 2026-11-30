@@ -4,7 +4,8 @@
  *
  * 左→右：课程标题「{课题}·第{n}课时」→ 元信息「{版本} · {班级} · {时长}分钟」
  * （品牌区属平台外框 TeacherV3Layout；宪法 §3 品牌只出现一次，内容区顶栏不再自绘 logo/品牌名）
- * 中部：三 Tab（激活 = 蓝字 + 2px 蓝下划线 + 浅蓝底；资料/历史/对话视图无对应 tab → 不高亮）
+ * 中部：四成果 Tab（PPT 课件 / 教案 / 教学设计 / 教材依据；激活 = 蓝字 + 2px 蓝下划线 + 浅蓝底；
+ *   资料/历史/对话视图无对应 tab → 不高亮）；编辑路由显示「返回成果」。
  * 右侧：对话（S2 三栏主面入口）/ 资料（真实 evidence 抽屉）/ 历史（R3.7 真实版本面板）。
  * 教师身份 chip 不在此渲染（平台顶栏已有，R4b IA ②）。
  *
@@ -24,6 +25,11 @@ import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import HistoryPanel from '@/features/teacher-prep-center/workspace/classroom/HistoryPanel.vue'
 import TextbookViewerDrawer from '@/features/teacher-prep-center/workspace/classroom/TextbookViewerDrawer.vue'
 import { useConversation } from '@/features/teacher-prep-center/workspace/conversation/useConversation'
+import {
+  STUDIO_EDIT_TAB_PARENT,
+  STUDIO_TABS,
+  type StudioTabKey,
+} from '@/features/teacher-prep-center/workspace/artifact/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,22 +37,36 @@ const store = usePrepSessionStore()
 const deckStore = useDeckEditorStore()
 const toast = useToastStore()
 
-const TABS = [
-  { key: 'classroom', label: '课堂设计' },
-  { key: 'ppt', label: 'PPT' },
-  { key: 'plan', label: '教案' },
-] as const
+/** S1：四个成果页签顺序由 Studio 类型统一（PPT 课件 / 教案 / 教学设计 / 教材依据）。 */
+const TABS = STUDIO_TABS
 
-type TabKey = (typeof TABS)[number]['key']
+type TabKey = StudioTabKey
 
-/** 活动 tab：仅 课堂设计/PPT/教案 三视图有对应 tab；
- *  资料/历史/对话视图无 tab 对应 → null（不再错误高亮「课堂设计」，R4b IA ③）。 */
+/** 活动成果页签：四页签之一；对话/本次备课/编辑路由无对应页签 → null；
+ *  无 tab（缺省路由）与 PrepWorkspace 同口径默认 ppt，保证顶栏与右栏选中一致。 */
 const activeTab = computed<TabKey | null>(() => {
   const t = route.params.tab
-  if (t === 'ppt' || t === 'plan') return t
-  if (t === 'materials' || t === 'overview' || t === 'chat') return null
-  return 'classroom'
+  if (t === 'ppt' || t === 'plan' || t === 'classroom' || t === 'materials') return t
+  if (t === 'chat' || t === 'overview' || t === 'pptedit' || t === 'planedit' || t === 'classroomedit') {
+    return null
+  }
+  return 'ppt'
 })
+
+/** 深度编辑路由的归属成果页签（用于「返回成果」与动作组继承）。 */
+const editParent = computed<TabKey | null>(() => {
+  const t = route.params.tab
+  if (t === 'pptedit') return STUDIO_EDIT_TAB_PARENT.pptedit
+  if (t === 'planedit') return STUDIO_EDIT_TAB_PARENT.planedit
+  if (t === 'classroomedit') return STUDIO_EDIT_TAB_PARENT.classroomedit
+  return null
+})
+
+/** 顶栏动作按「当前视图等价页签」判断：编辑路由继承其成果页签的既有动作组。 */
+const viewTab = computed<TabKey | null>(() => editParent.value ?? activeTab.value)
+
+/** Studio 分栏视图：页签由右栏 ArtifactTabs 唯一承载，顶栏不重复渲染同名 Tab。 */
+const studioView = computed<boolean>(() => activeTab.value !== null && editParent.value === null)
 
 /** 对话三栏主面（S2）：/w/:sid/chat（R4b：抽屉形态移除，唯一实现在内容区三栏）。 */
 const onChatView = computed(() => route.params.tab === 'chat')
@@ -55,6 +75,13 @@ const sessionId = computed(() => String(route.params.sessionId || store.currentS
 
 function switchTab(key: TabKey) {
   if (key === activeTab.value) return
+  void router.replace(`/teacher-v3/prep/w/${sessionId.value}/${key}`)
+}
+
+/** 编辑路由（pptedit/planedit/classroomedit）→ 返回对应成果页签。 */
+function backToArtifact() {
+  const key = editParent.value
+  if (!key || !sessionId.value) return
   void router.replace(`/teacher-v3/prep/w/${sessionId.value}/${key}`)
 }
 
@@ -522,7 +549,7 @@ interface OverflowItem {
   run: () => void
 }
 const overflowItems = computed<OverflowItem[]>(() => {
-  if (collapseLevel.value < 1 || activeTab.value !== 'ppt' || !deckStore.deckId) return []
+  if (collapseLevel.value < 1 || viewTab.value !== 'ppt' || !deckStore.deckId) return []
   return [
     { key: 'preview', label: '预览演示', title: '全屏预览当前课件', disabled: false, run: () => deckStore.openPreview() },
     {
@@ -542,7 +569,7 @@ watch(overflowItems, (items) => {
   if (!items.length) showMoreMenu.value = false
 })
 watch(
-  () => [activeTab.value, courseTitleText.value, courseMetaText.value, deckStore.deckId, deckStore.savedClockText] as const,
+  () => [viewTab.value, courseTitleText.value, courseMetaText.value, deckStore.deckId, deckStore.savedClockText] as const,
   () => void measureHeader(),
   { flush: 'post' },
 )
@@ -583,8 +610,23 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 中：三 Tab 分段控件（flex: none；容器浅灰胶囊，激活项白底 + 主蓝字 + 2px 蓝下划线） -->
-    <nav ref="tabsEl" class="pc-header__tabs" role="tablist" aria-label="备课工作台视图">
+    <!-- 中：四成果 Tab 分段控件（编辑路由替换为「返回成果」）。
+         flex: none；容器浅灰胶囊，激活项白底 + 主蓝字 + 2px 蓝下划线。 -->
+    <button
+      v-if="editParent"
+      type="button"
+      class="pc-header__back"
+      @click="backToArtifact"
+    >
+      <svg class="pc-header__back-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M9.8 3.4 5.2 8l4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      返回成果
+    </button>
+    <!-- Studio 视图（ppt/plan/classroom/materials）的页签由右栏 ArtifactTabs 唯一承载：
+         顶栏不再重复第二组同名 Tab（2026-12-01 S1 视觉复核）。 -->
+    <span v-else-if="studioView" class="pc-header__studio-spacer" aria-hidden="true"></span>
+    <nav v-else ref="tabsEl" class="pc-header__tabs" role="tablist" aria-label="备课工作台视图">
       <button
         v-for="tab in TABS"
         :key="tab.key"
@@ -602,7 +644,7 @@ onBeforeUnmount(() => {
     <!-- 右：动作组（按空间收敛）+ 教师区（flex: 0 0 auto，永不折叠） -->
     <div ref="rightEl" class="pc-header__right">
       <!-- PPT Tab：已保存 / 预览演示 / 同步到教案（R6.5 真实一键同步：可用性由 available_actions 推导） -->
-      <template v-if="activeTab === 'ppt' && deckStore.deckId">
+      <template v-if="viewTab === 'ppt' && deckStore.deckId">
         <!-- 保存态：仅真实持久化时间可呈现；无时间则整项隐藏（不出现「已保存 」空值）。
              空间不足时收敛为绿勾图标 + tooltip（真实时间不丢）。 -->
         <span v-if="deckStore.saveState === 'saving'" class="pc-header__save is-saving">保存中…</span>
@@ -647,7 +689,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <template v-if="activeTab === 'ppt' && deckStore.deckId && collapseLevel === 0">
+      <template v-if="viewTab === 'ppt' && deckStore.deckId && collapseLevel === 0">
         <button type="button" class="pc-header__tool pc-header__tool--outline" @click="deckStore.openPreview()">
           <svg class="pc-header__tool-icon" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M5.4 3.8 12.1 8l-6.7 4.2V3.8Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
@@ -673,7 +715,7 @@ onBeforeUnmount(() => {
            一键把当前课堂设计投影为教案与课件两份 spec）。
            保存态不在此渲染：教案编辑器（usePlanEditor）无真实「最近保存时间」来源，
            禁止借用课件侧 deckStore 时间伪造（诚实省略，反空壳 §8）。 -->
-      <template v-if="activeTab === 'plan'">
+      <template v-if="viewTab === 'plan'">
         <button
           type="button"
           class="pc-header__tool"
@@ -691,7 +733,7 @@ onBeforeUnmount(() => {
       </template>
       <!-- 导出（R5 / §6.4）：居中对话框；课件 + 教案全部格式 -->
       <button
-        v-if="activeTab === 'ppt' || activeTab === 'plan'"
+        v-if="viewTab === 'ppt' || viewTab === 'plan'"
         type="button"
         class="pc-header__tool pc-header__tool--outline"
         aria-haspopup="dialog"
@@ -901,7 +943,35 @@ onBeforeUnmount(() => {
   max-width: 360px;
 }
 
+/* 编辑路由「返回成果」（替代中部 Tab，保持同一垂直居中位置） */
+.pc-header__back {
+  flex: 0 0 auto;
+  margin: 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--pc-line);
+  border-radius: var(--pc-radius-full);
+  background: var(--pc-panel);
+  color: var(--pc-text-2);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.pc-header__back:hover {
+  border-color: var(--pc-primary);
+  color: var(--pc-primary);
+  background: var(--pc-primary-soft);
+}
+.pc-header__back-icon {
+  width: 14px;
+  height: 14px;
+}
+
 /* 中部 Tab 分段控件（flex: none 居中；容器浅灰胶囊，激活项白底 + 主蓝字 + 2px 蓝下划线） */
+.pc-header__studio-spacer { flex: 1 1 auto; min-width: 0; }
 .pc-header__tabs {
   flex: 0 0 auto;
   margin: 0 auto;

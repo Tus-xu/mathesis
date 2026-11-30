@@ -121,3 +121,27 @@
   --pc-warning-soft: #fffbeb;
   --pc-danger-soft: #fef2f2;
 }
+
+/* =====================================================================
+ * Studio（对话式备课工作台）scoped token · 仅 .pc-studio 容器内生效
+ *
+ * 来源：docs/superpowers/specs/2026-12-01-teacher-prep-conversational-studio-design.md §4.1
+ * V2 紫蓝体系。只供新 Studio 区域（artifact/StudioLayout）消费；
+ * 不覆盖任何既有 --pc-* 全局值，既有平台 Shell / 编辑器保持原 token。
+ * ===================================================================== */
+.pc-studio {
+  --pc-studio-accent: #5041e8; /* 主操作紫（选中 Tab / 新区域主按钮） */
+  --pc-studio-accent-hover: #4335cf;
+  --pc-studio-accent-soft: #eeeefe; /* 紫底浅色（选中/空态图标底） */
+  --pc-studio-blue: #2463eb; /* 选中/链接蓝（焦点/次要强调） */
+  --pc-studio-text: #14213a; /* 正文 */
+  --pc-studio-muted: #8796ad; /* 次级文本 */
+  --pc-studio-line: #e1e8f1; /* 边线 */
+  --pc-studio-bg: #f4f7fa; /* Studio 内容区底 */
+  --pc-studio-surface: #ffffff; /* 成果卡/抽屉面板白 */
+  --pc-studio-radius-lg: 14px;
+  --pc-studio-radius-sm: 10px;
+  --pc-studio-radius-pill: 999px;
+  --pc-studio-fs: 14px;
+  --pc-studio-line-height: 1.6;
+}
