@@ -143,6 +143,24 @@ def build_router(settings: LlmSettings):
                 }
             )
 
+    # DeepSeek 官方部署（active_profile='deepseek'）：openai 兼容端点，单部署覆盖全部用例。
+    # model_deepseek 不在 USE_CASE_ROUTES 矩阵内，需单独注册；base_url 缺省走官方地址。
+    if settings.active_profile == "deepseek" and settings.deepseek_available:
+        _ds_model = (settings.model_deepseek or "").strip()
+        if _ds_model and _ds_model not in {m["model_name"] for m in model_list}:
+            model_list.append(
+                {
+                    "model_name": _ds_model,
+                    "litellm_params": {
+                        "model": f"openai/{_ds_model}",
+                        "api_base": settings.base_url_deepseek or "https://api.deepseek.com",
+                        "api_key": settings.api_key_deepseek,
+                        "timeout": 180,
+                        "max_retries": 0,
+                    },
+                }
+            )
+
     registered = {m["model_name"] for m in model_list}
     # 救援部署（openai 兼容自定义端点）：主通道欠费/额度耗尽/持续故障时的兜底（2026-09-23）。
     if settings.rescue_available and settings.model_rescue not in registered:
@@ -266,6 +284,18 @@ class LlmGateway:
             # 实测不生效——同一提示下 reasoning token 反而翻倍（1726→8687）、
             # 延迟 25.4s→108.4s，而 enable_thinking:false 为 16.3s / 964 token。
             kwargs["extra_body"] = {"enable_thinking": self._settings.spark_thinking}
+        elif (
+            self._settings.active_profile == "deepseek"
+            and resolved == self._settings.model_deepseek
+            and not self._settings.omit_thinking_extra_body
+        ):
+            # DeepSeek v4 官方端点：默认关思考（2026-12-01 实测 {"thinking":{"type":"disabled"}}
+            # 生效：reasoning_content 为空、回复 1 token）；结构化 Blueprint/回复任务
+            # 禁止把隐藏推理透传到前端，思考仅显式配置时开启。
+            if self._settings.deepseek_thinking:
+                kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
+            else:
+                kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         return kwargs
 
     async def _record(self, meta: AiRunMeta, model: str, started: float, response: Any = None, error: str | None = None, temperature: float | None = None, *, input_payload: Any = None, output_payload: Any = None) -> None:
