@@ -94,6 +94,15 @@ class SelectionIds(BaseModel):
     class_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
 
 
+class AttachmentIn(BaseModel):
+    """随消息发送的图片附件（服务端上传返回的 key；≤4；additive 可选字段）。"""
+
+    key: str = Field(min_length=1, max_length=512)
+    name: str | None = Field(default=None, max_length=200)
+    content_type: str | None = Field(default=None, max_length=100)
+    size: int | None = Field(default=None, ge=0)
+
+
 class SendMessageRequest(_Idem):
     # session_id is already authoritative in the REST path; keep the body field
     # optional for older clients that still echo it.
@@ -101,6 +110,8 @@ class SendMessageRequest(_Idem):
     expected_revision: int = Field(ge=1)
     message: str = Field(min_length=1, max_length=4000)
     selection: SelectionIds | None = None
+    # S4：对话图片附件（归属/类型/大小在 accept_message 收口校验；旧客户端不传不受影响）
+    attachments: list[AttachmentIn] | None = Field(default=None, max_length=4)
     # R3 AI 定向修改：lesson_flow 节点下标（十进制字符串；存在即走节点修订链路）
     target_node_id: str | None = Field(default=None, pattern=r"^\d{1,3}$")
 
@@ -261,6 +272,11 @@ async def send_message(
     # R3 AI 定向修改：body 带 target_node_id → 节点修订链路（LLM 只重写该节点）。
     # 必须在 wait 分支之前判定：该链路不走通用意图解析（POST 语义 = 「改这个环节」）。
     if body.target_node_id is not None:
+        if body.attachments:
+            # 节点修订只重写该环节，不消费图片（避免附件被静默忽略）
+            raise ApiError(
+                ErrorCode.VALIDATION, "教学环节定向修改暂不支持图片附件，请作为普通消息发送"
+            )
         adapter = _adapter()
         token = _bearer_token(request)
         receipt = await svc.accept_message(
@@ -312,6 +328,11 @@ async def send_message(
         )
 
     if wait:
+        if body.attachments:
+            # 同步兼容路径不消费图片（vision 分析是后台步骤）；明确拒绝，不静默丢弃
+            raise ApiError(
+                ErrorCode.VALIDATION, "同步模式暂不支持图片附件，请使用默认异步发送"
+            )
         # 兼容开关：旧 FE / 回归 —— 同步等待 LLM（响应体形状不变）
         ws = await svc.send_message(
             session,
@@ -341,6 +362,7 @@ async def send_message(
         expected_revision=body.expected_revision,
         idempotency_key=body.idempotency_key,
         request_hash=request_hash,
+        attachments=[a.model_dump() for a in body.attachments] if body.attachments else None,
     )
     _spawn_processing(
         svc,
@@ -353,6 +375,7 @@ async def send_message(
         token=token,
         adapter=adapter,
         selection_ids=body.selection.model_dump() if body.selection else None,
+        attachments=receipt.get("attachments"),
     )
     return await _accepted_response(
         request, svc, session, adapter=adapter, token=token, teacher_id=user.id, receipt=receipt
@@ -613,6 +636,7 @@ def _spawn_processing(
     token: str,
     adapter: Api8000Adapter,
     selection_ids: dict[str, str | None] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> None:
     """spawn 受理后台任务（进程内 asyncio；异常在任务体内捕获并发布 error 事件）。"""
     background.spawn_message_processing(
@@ -629,6 +653,7 @@ def _spawn_processing(
             token=token,
             adapter=adapter,
             selection_ids=selection_ids,
+            attachments=attachments,
         )
     )
 

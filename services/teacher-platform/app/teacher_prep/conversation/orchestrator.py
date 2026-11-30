@@ -69,6 +69,7 @@ from app.teacher_prep_v2.contracts.errors import (
 )
 
 from .. import state_machines as sm
+from .attachments import validate_attachment_items
 from .catalog import validate_component
 from .intent import (
     IntentParseFailure,
@@ -406,9 +407,14 @@ class ConversationService:
         expected_revision: int | None,
         idempotency_key: str,
         request_hash: str,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """受理制（D4）：用户消息立即落库 + message.accepted / conversation.updated 事件
         → 返回受理回执（router 映射为 202 + code=0 信封）。
+
+        `attachments`（S4）：随消息发送的图片附件；归属/类型/大小校验在此收口（422），
+        校验后的 props 写入 `user_text.component_props.attachments`，并把 props 放进
+        受理回执交给后台（vision 分析）；用户消息 `text` 始终是教师原话。
 
         - 不做意图解析/上下文构建（LLM 73~165s 移至后台任务，首响 ≤ 数秒）；
         - 同一会话串行化：后台任务在途 / 受理在途消息 / 生成在途 run → 明确 409；
@@ -421,6 +427,9 @@ class ConversationService:
             raise ApiError(ErrorCode.VALIDATION, "消息不能为空")
         if len(message) > 4000:
             raise ApiError(ErrorCode.VALIDATION, "消息过长（≤4000 字符）")
+
+        # S4：附件校验在幂等壳外完成（非法输入不占用幂等键；越权 key → 422）。
+        attachment_props = validate_attachment_items(actor_id, attachments) if attachments else []
 
         from . import background as bg
 
@@ -460,6 +469,9 @@ class ConversationService:
             )
             now = _now()
             msg_seq = await self._next_message_seq(session, srow.id)
+            user_props: dict[str, Any] = {"text": message}
+            if attachment_props:
+                user_props["attachments"] = attachment_props
             user_msg = ConversationMessageRow(
                 id=uuid.uuid4(),
                 session_id=srow.id,
@@ -467,7 +479,7 @@ class ConversationService:
                 role="user",
                 kind="text",
                 component_type="user_text",
-                component_props=validate_component("user_text", {"text": message}),
+                component_props=validate_component("user_text", user_props),
                 text=message,
                 status="accepted",  # 后台任务接管后置 applied / basic_mode / failed
             )
@@ -494,6 +506,8 @@ class ConversationService:
                 "seq": msg_seq,
                 "revision": srow.revision,
                 "member_role": member_role,
+                # S4：校验后的附件 props（pending）→ 后台 vision 分析输入
+                "attachments": attachment_props,
             }
 
         return await self._dispatch(

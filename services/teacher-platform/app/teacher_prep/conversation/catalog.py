@@ -25,6 +25,7 @@ from app.core.errors import ApiError, ErrorCode
 
 from ..text_safety import HTML_TAG_RE as _HTML_TAG_RE  # noqa: E402  -- E-1
 from ..text_safety import strip_media_syntax  # noqa: E402  -- T2.5 引文图片串清洗
+from .attachments import AttachmentProp  # noqa: E402  -- S4 对话图片附件 props
 
 # ── 禁止模式（服务端硬闸门，不依赖前端）───────────────────────────────────────
 # HTML 标记：真标签白名单（含自闭合/注释）——数学不等式文本（0<a<1 时 f(a)>0）
@@ -158,6 +159,9 @@ CopyKeys = dict[str, str]
 class UserTextProps(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=4000)
+    # S4：随消息发送的图片附件元数据（additive；旧消息无该字段仍合法）。
+    # URL 不落库（读取时重签）；analysis 仅存模型输出文本。
+    attachments: list[AttachmentProp] | None = Field(default=None, max_length=4)
 
 
 class AssistantTextProps(BaseModel):
@@ -433,6 +437,10 @@ def validate_component(component_type: str | None, props: dict[str, Any] | None)
         )
     issues: list[str] = []
     normalized = _normalize_brace_artifacts(validated.model_dump(mode="json"))
+    if component_type == "user_text" and normalized.get("attachments") is None:
+        # 向后兼容：无附件的消息保持既有 props 形状（{"text": ...}），
+        # 不新增 attachments:null 字段（旧契约测试与存量读路径零变化）。
+        normalized.pop("attachments", None)
     _scan_strings(normalized, "props", issues)
     if issues:
         raise ComponentSpecInvalid("; ".join(issues[:5]))

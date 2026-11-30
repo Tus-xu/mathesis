@@ -32,6 +32,7 @@ from app.core.config import get_settings
 from app.core.events import get_publisher
 from app.teacher_prep.models import SessionEventRow, TeachingSessionRow
 
+from .attachments import analyze_attachments, build_attachment_context
 from .models import ConversationMessageRow
 from .orchestrator import IdempotencyInFlightError
 
@@ -277,6 +278,62 @@ async def find_inflight_accepted(
     return datetime.now(UTC) - created < INFLIGHT_TTL
 
 
+# ── S4：附件分析结果写回用户消息（不改 text；新 session 短事务提交）───────────
+
+async def persist_attachment_analysis(
+    factory: async_sessionmaker[AsyncSession],
+    message_id: str,
+    analyzed: list[dict[str, Any]],
+) -> None:
+    """把 vision 分析结果写回 `user_text.component_props.attachments`（新 session）。
+
+    铁律：用户消息 `text` 与 `props.text` 始终是教师原话 —— 图片分析只用于
+    LLM 理解与 UI 展示，不得改写教师消息。校验失败（模型输出触发 HTML/表达式
+    闸门）→ 降级为 failed 且丢弃 analysis，保证消息仍可下发。
+    """
+    from .catalog import validate_component
+
+    try:
+        mid = uuid.UUID(message_id)
+    except (TypeError, ValueError):
+        return
+    async with factory() as session:
+        row = (
+            await session.execute(
+                select(ConversationMessageRow).where(ConversationMessageRow.id == mid)
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return
+        original_text = row.text or (row.component_props or {}).get("text") or ""
+        props: dict[str, Any] | None = None
+        try:
+            props = validate_component(
+                "user_text", {"text": original_text, "attachments": analyzed}
+            )
+        except Exception:  # noqa: BLE001 —— 模型输出未过闸门 → 诚实降级（不阻断）
+            logger.warning(
+                "attachment analysis props rejected; downgrading to failed",
+                extra={"message_id": message_id},
+            )
+            safe = [
+                {**item, "analysis": None, "analysis_status": "failed"}
+                for item in analyzed
+            ]
+            try:
+                props = validate_component(
+                    "user_text", {"text": original_text, "attachments": safe}
+                )
+            except Exception:  # noqa: BLE001 —— 连降级都失败：保留原行（分析仅缺失）
+                logger.warning(
+                    "attachment analysis fallback props rejected",
+                    extra={"message_id": message_id},
+                )
+                return
+        row.component_props = props
+        await session.commit()
+
+
 # ── 后台处理主体（受理后接管：意图解析 LLM → 复用同步事务链）───────────────────
 
 async def process_accepted_message(
@@ -293,9 +350,13 @@ async def process_accepted_message(
     token: str,
     adapter: Any,
     selection_ids: dict[str, str | None] | None = None,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> None:
     """受理后任务体：意图解析（LLM）→ send_message 事务链（与同步版完全一致）。
 
+    - S4：有图片附件时，先在意图解析前逐张 vision 分析并写回消息 props；
+      `【图片资料分析】` 只追加到**送给 LLM 的文本**（llm_message），
+      `send_message(message=...)` 仍传教师原话 → timeline 文本不被改写；
     - 事件序列由本协程（analyzing/locate_textbook/blueprint_proposing/done）+
       worker（drafting/done/assistant.message.completed/conversation.updated/error）
       共同拼出；durable 全落 tp_session_events，SSE replay 可补齐；
@@ -305,9 +366,38 @@ async def process_accepted_message(
     lock = session_lock(session_id)
     async with lock:
         try:
-            parsed: Any = None
+            llm_message = message
+            # analyzing 先发：图片识别与意图解析同属「理解教师输入」阶段，
+            # 教师能立即看到真实进度（vision 最长 60s，不能静默等待）。
             if selection_ids is None:
                 await emit_stage(factory, session_id, "analyzing")
+            if attachments:
+                try:
+                    analyzed = await analyze_attachments(factory, attachments, message)
+                except Exception:  # noqa: BLE001 —— 分析层兜底：绝不阻断主链路
+                    logger.warning(
+                        "attachment analysis crashed; continuing without context",
+                        extra={"session_id": session_id, "message_id": accepted_msg_id},
+                        exc_info=True,
+                    )
+                    analyzed = [
+                        {**item, "analysis": None, "analysis_status": "failed"}
+                        for item in attachments
+                    ]
+                try:
+                    await persist_attachment_analysis(factory, accepted_msg_id, analyzed)
+                except Exception:  # noqa: BLE001 —— 分析持久化失败不阻断对话
+                    logger.warning(
+                        "attachment analysis persist failed",
+                        extra={"session_id": session_id, "message_id": accepted_msg_id},
+                        exc_info=True,
+                    )
+                attachment_context = build_attachment_context(analyzed)
+                if attachment_context:
+                    llm_message = f"{message}\n\n{attachment_context}"
+
+            parsed: Any = None
+            if selection_ids is None:
                 # R2 对话快路径（闲聊/确认/提问/质疑）先行：确定性、零 LLM；
                 # 未命中才走 LLM 意图解析（不持 DB 连接等待慢调用）
                 from .intent import dialog_fast_intent
@@ -317,7 +407,7 @@ async def process_accepted_message(
                     # 只读输入先行并关闭会话 → 不持 DB 连接等待 LLM（73~165s）
                     async with factory() as parse_session:
                         inputs = await service.load_intent_inputs(parse_session, session_id=session_id)
-                    parsed = await service.parse_intent_with(inputs, message=message)
+                    parsed = await service.parse_intent_with(inputs, message=llm_message)
             if not is_intent_failure(parsed):
                 await emit_stage(factory, session_id, "locate_textbook")
 
@@ -445,6 +535,7 @@ __all__ = [
     "emit_stage",
     "emit_processing_error",
     "find_inflight_accepted",
+    "persist_attachment_analysis",
     "process_accepted_message",
     "process_node_revision_message",
     "is_intent_failure",
