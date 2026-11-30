@@ -234,3 +234,15 @@ def test_normalize_claim_accepts_equivalent_notation():
     assert normalize_claim("T = π") == normalize_claim("t = pi")
     assert normalize_claim("") == ""
     assert normalize_claim(None) == ""
+
+
+def test_parse_turn_output_repairs_unescaped_latex_backslashes():
+    # 模型常见错误：JSON 字符串里直接写 \sin / \pi（单反斜杠），严格 JSON 非法。
+    raw = (
+        r'{"reply_md":"由 $\sin x=0$ 得 $x=k\pi$。","assessment":'
+        r'{"status":"attempt","observed":"学生写出零点","evidence":[]}}'
+    )
+    output = parse_turn_output(raw)
+    assert output is not None
+    assert "\\sin" in output.reply_md
+    assert output.assessment.status == "attempt"

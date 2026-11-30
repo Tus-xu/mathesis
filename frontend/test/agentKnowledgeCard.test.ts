@@ -113,6 +113,23 @@ describe('AgentKnowledgeCard 内容与来源徽标', () => {
     expect(bad.find('.soc-knowledge').exists()).toBe(true)
   })
 
+  it('显示外部课标图谱命中的 curriculum_topics chips', () => {
+    const w = track(mount(AgentKnowledgeCard, {
+      props: {
+        card: knowledgeCard({
+          curriculum_topics: [
+            { code: 'cnm_h066', name: '正弦函数的图象与性质', confidence: 0.9 },
+            { code: 'cnm_h067', name: '正弦函数的单调区间', confidence: 0.88 },
+          ],
+        }),
+      },
+    }))
+    expect(w.find('[data-soc-curriculum]').exists()).toBe(true)
+    expect(w.text()).toContain('课程图谱')
+    expect(w.text()).toContain('正弦函数的图象与性质')
+    expect(w.text()).toContain('正弦函数的单调区间')
+  })
+
   it('展开/收起切换正文；「回到题目」emit dismiss 并本地收起', async () => {
     const w = track(mount(AgentKnowledgeCard, { props: { card: knowledgeCard() } }))
     expect(w.find('.sk-body').exists()).toBe(true)

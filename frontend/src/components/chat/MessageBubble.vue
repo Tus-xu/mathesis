@@ -66,7 +66,9 @@
 
       <div class="bubble ai-bubble glass-card">
         <!-- 正文 markdown：增量流式渲染（AI 先提问/讲解，用户再看下方选项） -->
-        <IncrementalMarkdown v-if="msg.text" :text="msg.text" :streaming="msg.status === 'streaming'" />
+        <div v-if="msg.text" class="ta-prose" :class="{ 'is-socratic-prose': msg.skill === 'socratic_solver' }">
+          <IncrementalMarkdown :text="msg.text" :streaming="msg.status === 'streaming'" />
+        </div>
         <!-- P1-9：选项在正文之后（先让 AI 把问题讲清楚，用户再选择） -->
         <div v-if="msg.clarify" class="clarify-box">
           <div v-if="msg.clarify.question" class="clarify-q">
@@ -853,6 +855,29 @@ function stageName(stage) {
   border-radius: 0;
 }
 .msg-row.ai.is-socratic .ai-bubble :deep(.md-body) { color: var(--ink); }
+/* Teaching Agent 的“导师讲解”统一纸面：让文字、公式和下方交互卡有明确层级，
+   而不是裸文字漂在聊天背景上。普通 chat 消息不套这层，避免全局换肤。 */
+.ta-prose { min-width: 0; }
+.msg-row.ai.is-socratic .ta-prose {
+  padding: 15px 18px 14px;
+  border: 1px solid #e5e9f8;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.055);
+}
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body) {
+  font-size: 15px;
+  line-height: 1.88;
+  letter-spacing: 0.003em;
+  color: #1f2937;
+}
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body p) { margin: 0 0 0.72em; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body p:last-child) { margin-bottom: 0; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body strong) { color: #111827; font-weight: 700; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body .katex) { font-size: 1.045em; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body .katex-display) { margin: 0.55em 0; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body ul),
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body ol) { margin: 0.45em 0 0.7em; }
 .msg-row.ai.is-socratic .msg-foot { padding-left: 0; }
 .typing { color: var(--text-muted); font-size: var(--text-sm); display: flex; align-items: center; gap: var(--space-2); }
 

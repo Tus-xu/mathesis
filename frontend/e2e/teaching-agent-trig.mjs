@@ -57,6 +57,11 @@ async function login() {
   }
   await page.goto(`${base}/dialog`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
+  const newConv = page.getByRole('button', { name: /新对话/ }).first()
+  if (await newConv.count()) {
+    await newConv.click().catch(() => {})
+    await page.waitForTimeout(500)
+  }
 }
 
 async function observe() {
@@ -156,7 +161,7 @@ async function submitLiveForm(answer) {
  */
 function chooseAnswer(lastText) {
   const t = lastText || ''
-  if (/知识卡|知识回溯|概念卡|sin\s*x\s*=\s*0|正弦函数.*零点/.test(t)) {
+  if (/知识卡|知识回溯|概念卡/.test(t)) {
     return '我忘了 sin x=0 的解，给我一张知识卡，看完我再回到题目继续。'
   }
   if (/单调|递减|递增|区间/.test(t) && /第[（(]?2[）)]?|第二|减区间|单调递减区间/.test(t)) {

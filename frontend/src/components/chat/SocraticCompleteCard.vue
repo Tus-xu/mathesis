@@ -26,7 +26,7 @@
         :class="`is-${g.statusKey}`"
       >
         <span class="sc-v4-dot">{{ g.statusKey === 'done' ? '✓' : (i + 1) }}</span>
-        <span class="sc-v4-name">{{ g.label || g.text || '目标' }}</span>
+        <span class="sc-v4-name"><LatexText :text="safeLabel(g.label || g.text || '目标')" /></span>
         <span class="sc-v4-status">{{ g.statusZh }}</span>
       </div>
     </div>
@@ -131,6 +131,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MarkdownView from '@/components/MarkdownView.vue'
+import LatexText from '@/components/LatexText.vue'
 import { wrapBareLatex } from '@/utils/latex'
 import { difficultyName } from '@/components/student/labels'
 
@@ -147,14 +148,30 @@ const tex = (v) => wrapBareLatex(stripStepMarks(v))
 
 const steps = computed(() => (Array.isArray(props.card.steps) ? props.card.steps : []))
 
+// 后端 label 可能被截断，留下未闭合的 $；去掉奇数个定界符，避免整行原样显示 TeX。
+function safeLabel(value) {
+  const text = String(value ?? '')
+  const dollars = (text.match(/\$/g) || []).length
+  if (dollars % 2 === 0) return text
+  const last = text.lastIndexOf('$')
+  return last > 0 ? text.slice(0, last).trim() : text.replace(/\$/g, '')
+}
+
 // 多小问最终答案是“一整段”时，KaTeX 会把它渲染成一个不可换行的行内公式，
 // 在卡片宽度内被裁掉。按分号拆成多行，既保留小问结构又可读。
+// 同时去掉模型 solver 常见的 \begin{gathered} / $$ 包裹：它们一旦被按分号
+// 拆开就会变成未闭合的 $$，页面会原样显示 TeX 源码（验收截图实锤）。
 const answerParts = computed(() => {
-  // 归一化 LaTeX 的显式空格（\ ），否则按分号拆开后第二段会以 “\ (3)”
-  // 开头，被 wrapBareLatex 当成非法公式原样显示。
-  const raw = String(props.card.final_answer || '').replace(/\\\s+/g, ' ').trim()
+  const raw = String(props.card.final_answer || '')
+    .replace(/\\begin\{gathered\}/g, '')
+    .replace(/\\end\{gathered\}/g, '')
+    .replace(/\\\\\s*\[[^\]]*\]/g, '；')
+    .replace(/\\\\/g, '\n')
+    .replace(/\$\$/g, '')
+    .replace(/\\\s+/g, ' ')
+    .trim()
   if (!raw) return []
-  const parts = raw.split(/[；;]/).map((s) => s.trim()).filter(Boolean)
+  const parts = raw.split(/[；;\n]/).map((s) => s.trim()).filter(Boolean)
   return parts.length ? parts : [raw]
 })
 

@@ -76,6 +76,12 @@ _LATEX_REPLACEMENTS = (
     ("\\mathbb{c}", "c"),
     ("\\varnothing", "empty"),
     ("\\emptyset", "empty"),
+    ("\\sin", "sin"),
+    ("\\cos", "cos"),
+    ("\\tan", "tan"),
+    ("\\cot", "cot"),
+    ("\\sec", "sec"),
+    ("\\csc", "csc"),
     ("\\neq", "!="),
     ("\\ne", "!="),
     ("\\leq", "<="),
@@ -132,6 +138,13 @@ def normalize_claim(text: str) -> str:
     if not isinstance(text, str):
         return ""
     value = unicodedata.normalize("NFKC", text).casefold()
+    # 常见 LaTeX 结构先转成学生手写的等价形式，避免 \frac{3π}{8} 与 3π/8 无法相遇。
+    value = re.sub(
+        r"\\d?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}",
+        lambda match: f"{match.group(1).strip()}/{match.group(2).strip()}",
+        value,
+    )
+    value = value.replace("\\sqrt", "√")
     value = value.translate(_TRANSLATIONS)
     for source, target in _LATEX_REPLACEMENTS:
         value = value.replace(source, target)

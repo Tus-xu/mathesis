@@ -94,6 +94,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 生产环境安全配置校验（弱 JWT 密钥等直接拒绝启动）
     settings.validate_production()
     logger.info("app.starting", env=settings.app_env)
+    if settings.guided_engine_v4 and not settings.teaching_agent_enabled:
+        # 旧 V4 只能作为旧会话/回归兼容通道，启动时显式告警，避免被误当成新路线。
+        logger.warning(
+            "socratic.legacy_guided_engine_enabled",
+            engine="guided_v4",
+            note="LEGACY COMPAT ONLY; set TEACHING_AGENT_ENABLED=1 for new sessions",
+        )
     # 表结构由 Alembic 迁移管理，禁止 create_all 双轨
     # 注册内置 Skills
     register_builtin_skills()

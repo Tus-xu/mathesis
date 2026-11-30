@@ -75,3 +75,9 @@ async def test_textbook_layers_keep_citations(monkeypatch):
     assert card["source"] == "textbook"
     assert card["citations"][0]["chunk_id"] == "c1"
     assert "x=k" in card["body_md"]
+    assert card["layers"][0]["title"] == "正弦函数零点"
+    assert card["layers"][0]["citations"][0]["doc_title"] == "人教A版必修一"
+    # 三角知识卡内嵌真实单位圆动态图（不额外发第二张重复 figure）
+    assert card["blocks"]
+    assert card["blocks"][0]["type"] == "figure"
+    assert card["blocks"][0]["figure"]["frames"]

@@ -97,6 +97,17 @@ class FakeExecutor:
         )
         if scene == "socratic_ta_turn":
             return self.responses.pop(0) if self.responses else None
+        if scene == "socratic_ta_interaction":
+            # 交互设计器（AI 驱动）在测试里返回一个最小可渲染卡，避免真实模型调用。
+            return json.dumps(
+                {
+                    "form": "expr_input",
+                    "prompt": "用符号键写出这一步",
+                    "spec": {"prompt": "写出你的结论", "expected": "x", "keypad": ["x"]},
+                    "allow_text_fallback": False,
+                },
+                ensure_ascii=False,
+            )
         return None
 
     async def _write_plan_merge(self, db, session_id, payload):
@@ -188,7 +199,7 @@ def _stub_free_text_judge(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-async def test_enter_guided_emits_natural_text_and_no_default_choice_card():
+async def test_enter_guided_emits_natural_text_and_structured_interaction_card():
     plan = make_plan()
     session = FakeSession(plan)
     executor = FakeExecutor([_turn("我们从定义域开始。先看分母 sin x，它什么时候为零？")])
@@ -196,10 +207,26 @@ async def test_enter_guided_emits_natural_text_and_no_default_choice_card():
     events = await _collect(ta_engine.enter_guided(executor, session, FakeCtx(), {}))
 
     assert "定义域" in _tokens(events)
-    assert _cards(events) == []
+    # 新验收要求：每一步数学引导都给结构化交互（公式键/选项），不让学生靠聊天框敲公式；
+    # 但也不回到旧的“固定选择题”默认——这里应是 expr_input，不是 step_choice。
+    assert "socratic_step_choice" not in _card_types(events)
+    assert "socratic_interaction" in _card_types(events)
+    assert next(c for c in _cards(events) if c.get("card_type") == "socratic_interaction")["form"] == "expr_input"
     assert session.plan["engine"] == ta_engine.ENGINE
     assert session.plan["ta"]["budget"]["turns"] == 1
     assert executor.payloads and executor.payloads[-1]["engine"] == ta_engine.ENGINE
+
+
+async def test_enter_guided_passes_thinking_preference_and_larger_budget():
+    plan = make_plan()
+    session = FakeSession(plan)
+    executor = FakeExecutor([_turn("我们从定义域开始。先看分母 sin x，它什么时候为零？")])
+
+    await _collect(ta_engine.enter_guided(executor, session, FakeCtx(), {"thinking": True}))
+
+    call = executor.calls[0]
+    assert call["thinking"] is True
+    assert call["max_tokens"] > 1_200
 
 
 async def test_llm_wrong_on_legit_strategy_does_not_emit_backtrack(monkeypatch):
@@ -443,8 +470,10 @@ async def test_tool_loop_executes_and_second_call_produces_reply(monkeypatch):
     assert executed == [
         {"name": "check_math", "args": {"expr": "x != k*pi", "expected": "x != k*pi"}}
     ]
-    assert len(executor.calls) == 2
-    second_messages = json.dumps(executor.calls[1]["messages"], ensure_ascii=False)
+    turn_calls = [call for call in executor.calls if call["scene"] == "socratic_ta_turn"]
+    assert len(turn_calls) == 2
+    # 第三个调用是 AI 交互设计器；不会影响工具二次回复的消息。
+    second_messages = json.dumps(turn_calls[1]["messages"], ensure_ascii=False)
     assert "工具执行结果" in second_messages
     assert "check_math" in second_messages
     assert "核对成立" in _tokens(events)
@@ -460,10 +489,12 @@ async def test_parse_failure_retries_once_then_safe_fallback():
         ta_engine.handle_message(executor, session, "随便写点", "attempt", FakeCtx(), {})
     )
 
-    assert len(executor.calls) == 2
-    assert executor.calls[1]["temperature"] == 0.1
+    turn_calls = [call for call in executor.calls if call["scene"] == "socratic_ta_turn"]
+    assert len(turn_calls) == 2
+    assert turn_calls[1]["temperature"] == 0.1
     assert _tokens(events) == FALLBACK_TEXT
-    assert _cards(events) == []
+    # 解析失败仍尝试让 AI 设计器给一张真实交互卡；不是让学生只能看兜底文本。
+    assert "socratic_interaction" in _card_types(events)
     assert session.plan["ta"]["budget"]["turns"] == 1
 
 
@@ -693,7 +724,10 @@ async def test_interaction_submission_injects_judge_result_and_clears_pending():
     assert "服务端判答结果" in first_user
     assert '"verdict": "valid"' in first_user
     assert "socratic_resume" not in _card_types(events)
-    assert session.plan["ta"]["pending_interaction"] is None
+    # 提交上一张卡后，交互设计器会为下一步生成新卡（不是旧卡残留）。
+    pending = session.plan["ta"]["pending_interaction"]
+    assert pending is not None
+    assert pending["form"] == "expr_input"
     assert "先看分母" in _tokens(events)
 
 

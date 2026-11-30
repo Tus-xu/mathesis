@@ -43,18 +43,29 @@ class Settings(BaseSettings):
     # socratic_* 场景（引导 plan/分步/判答/选项生成/总结）路由到该模型；空=回退主通道。
     # 环境变量 GUIDED_SOLVE_MODEL（.env 已配置 xop3qwen80bnext）；对话/出题保持 4B 控成本。
     guided_solve_model: str = ""
-    # 引导式解题 v4（在线 move 引擎）总开关：只影响新会话；旧会话保持旧引擎。
-    # 默认关，灰度时通过 GUIDED_ENGINE_V4=1 显式开启。
+    # 【LEGACY COMPAT ONLY】引导式解题 v4（在线 move 引擎）总开关。
+    # 只用于旧会话兼容/本地回归；禁止在新功能或新会话中依赖本引擎。
+    # 默认关；只有 teaching_agent_enabled=False 且显式 GUIDED_ENGINE_V4=1 才会进入。
     guided_engine_v4: bool = False
     # 学生端 Teaching Agent v1（Prompt-first 引导引擎）总开关：只影响新会话。
-    # 默认关闭（灰度）：验收 / E2E 用 TEACHING_AGENT_ENABLED=1 显式开启；
-    # 一旦开启，已建立的 TA 会话按 plan.engine 继续运行，旧 V3/V4 会话不受影响。
-    teaching_agent_enabled: bool = False
+    # 当前新会话默认启用；TEACHING_AGENT_ENABLED=0 仅用于旧链路兼容/回滚。
+    # 已建立的 TA 会话按 plan.engine 继续运行，旧 V3/V4 会话不受影响。
+    teaching_agent_enabled: bool = True
     # 两段式回合（自然语言回复 + 独立 JSON 决策）：给结构化输出较弱的小模型兜底；
     # 默认关，测试/小模型环境用 TEACHING_AGENT_TWO_CALL=1 开启。
     teaching_agent_two_call: bool = False
-    # 题目 → 课标概念标注（kb-problem-linking）：后台标注 + v4 检索/回溯消费 tags。
+    # 后台整题求解是否默认开启模型思考：DeepSeek 推理模型在关闭思考时曾把
+    # 三角单调区间算错；开启思考（SOLVER_THINKING=1）可显著降低此类错误。
+    solver_thinking: bool = False
+    # Teaching Agent v1 上下文预算：真实消息历史 + 最近学生消息保底。
+    # 预算按字符计，避免不同 provider tokenizer 差异；超限时从最旧历史开始丢。
+    teaching_agent_context_max_chars: int = 18_000
+    teaching_agent_context_max_messages: int = 32
+    teaching_agent_context_min_user_messages: int = 8
+    # 题目 → 课标概念标注（kb-problem-linking）：旧 V4 后台标注 + 检索/回溯消费 tags。
     # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
+    # 注意：Teaching Agent v1 的知识卡会直接调用 tag_problem 获取课程图谱 chips，
+    # 不依赖此旧 V4 灰度开关；两者语义不要混用。
     curriculum_topic_linking: bool = False
 
     # -------------------- 火山方舟通道（豆包；独立供应商 = 真冗余 + 出题提速） --------------------

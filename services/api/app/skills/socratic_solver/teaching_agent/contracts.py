@@ -24,6 +24,15 @@ FINISH_STATUSES = frozenset({"complete", "partial", "revealed"})
 MAX_TOOL_REQUESTS = 2
 
 _FENCE_PATTERN = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
+# 模型在 JSON 字符串里直接写 LaTeX（\sin、\frac…）时，JSON 会把 \s 当非法转义。
+# 严格解析失败后只修这些数学命令，不动真正的 \n / \t / \" 等合法转义。
+_LATEX_IN_JSON_RE = re.compile(
+    r"\\(?=(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|frac|dfrac|tfrac|sqrt|"
+    r"pi|alpha|beta|gamma|theta|lambda|mu|Delta|delta|neq|ne|leq|le|geq|ge|"
+    r"cdot|times|div|pm|mp|infty|mathbb|mathbf|mathrm|text|left|right|"
+    r"begin|end|quad|qquad|to|Rightarrow|rightarrow|in|notin|cup|cap|subset|"
+    r"forall|exists|sum|prod|int)\b|[()\[\]])"
+)
 
 
 @dataclass
@@ -110,6 +119,10 @@ def _first_balanced_object(text: str) -> str | None:
     return None
 
 
+def _repair_latex_json(text: str) -> str:
+    return _LATEX_IN_JSON_RE.sub(lambda _m: "\\\\", text)
+
+
 def _extract_object(raw: str) -> dict | None:
     text, _ = strip_reasoning(raw, None)
     text = text.lstrip("﻿")
@@ -120,16 +133,17 @@ def _extract_object(raw: str) -> dict | None:
     for candidate in candidates:
         if not candidate:
             continue
-        try:
-            return parse_json_object(candidate)
-        except ValueError:
-            pass
-        balanced = _first_balanced_object(candidate)
-        if balanced:
+        for value in (candidate, _repair_latex_json(candidate)):
             try:
-                return parse_json_object(balanced)
+                return parse_json_object(value)
             except ValueError:
                 pass
+            balanced = _first_balanced_object(value)
+            if balanced:
+                try:
+                    return parse_json_object(balanced)
+                except ValueError:
+                    pass
     return None
 
 

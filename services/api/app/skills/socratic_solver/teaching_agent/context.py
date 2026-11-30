@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 _FALLBACK_SYSTEM_PROMPT = (
@@ -29,6 +30,49 @@ _FALLBACK_SYSTEM_PROMPT = (
 
 _RECENT_TURN_LIMIT = 6
 _TURN_TEXT_LIMIT = 600
+
+# 学生情绪/对话状态提示：只用于让导师调整语气和步子，不改变教学结论。
+_FRUSTRATION_RE = re.compile(
+    r"学不会|不会做|听不懂|不明白|好难|太难|烦|崩|不想做|想放弃|没信心|挫败|焦虑|讨厌|服了|救命"
+)
+_CONFUSION_RE = re.compile(r"有点乱|搞混|不确定|是不是|怎么写|怎么想|不知道从哪|没思路|卡住")
+_OFF_TOPIC_RE = re.compile(
+    r"昨天|作业|考试|老师|同学|游戏|吃饭|睡觉|放假|周末|今天|心情|累|困|无聊"
+)
+
+
+def student_signal(message: str) -> dict:
+    """从学生原话提取非教学性的对话信号（语气/情绪/话题）。"""
+    text = _text(message)
+    if not text:
+        return {}
+    signal: dict[str, str] = {}
+    if _FRUSTRATION_RE.search(text):
+        signal["情绪"] = "挫败/烦躁"
+        signal["建议"] = "先用一句话接住情绪，不评判、不讲大道理；把当前动作缩小到一步，再问一个具体问题。"
+    elif _CONFUSION_RE.search(text):
+        signal["情绪"] = "困惑/不确定"
+        signal["建议"] = "先确认他卡在哪个词或哪一步，再给一个最小例子；不要一次解释整章。"
+    if _OFF_TOPIC_RE.search(text):
+        signal["话题"] = "可能偏离当前题目"
+        signal["建议"] = "先简短回应他的话题或情绪，再用一句话自然拉回当前步骤；不要生硬说'回到题目'。"
+    return signal
+
+
+def _history_from_recent_turns(st: dict) -> list[dict]:
+    """DB 历史不可用时的降级：把 recent_turns 还原为原生 user/assistant 消息。"""
+    turns = st.get("recent_turns") if isinstance(st, dict) else None
+    if not isinstance(turns, list):
+        return []
+    messages: list[dict] = []
+    for item in turns[-_RECENT_TURN_LIMIT:]:
+        if not isinstance(item, dict):
+            continue
+        role = "user" if _text(item.get("role")) == "student" else "assistant"
+        text = _text(item.get("text"))
+        if text:
+            messages.append({"role": role, "content": text})
+    return messages
 
 
 def _text(value: Any) -> str:
@@ -122,7 +166,15 @@ def _tool_catalog() -> dict:
     return {name: TOOL_DESCRIPTIONS.get(name, "") for name in sorted(TOOL_NAMES)}
 
 
-def _context_payload(st: dict, plan: dict) -> dict:
+def _context_payload(
+    st: dict,
+    plan: dict,
+    *,
+    student_message: str = "",
+    judge_result: dict | None = None,
+    history_meta: dict | None = None,
+    include_recent_turns: bool = True,
+) -> dict:
     problem = st.get("problem")
     problem = problem if isinstance(problem, dict) else {}
     milestones = [
@@ -162,7 +214,8 @@ def _context_payload(st: dict, plan: dict) -> dict:
         for item in (st.get("taught_claims") or [])
         if isinstance(item, dict)
     ]
-    return {
+    signal = student_signal(student_message)
+    payload: dict = {
         "模式": _text(st.get("mode")) or "guided",
         "会话状态": _text(st.get("status")) or "active",
         "题目": _text(problem.get("text")),
@@ -177,14 +230,22 @@ def _context_payload(st: dict, plan: dict) -> dict:
         ]
         if isinstance(st.get("open_questions"), list)
         else [],
-        "最近对话": [
-            {"role": _text(item.get("role")), "text": _text(item.get("text"))}
-            for item in (st.get("recent_turns") or [])
-            if isinstance(item, dict)
-        ][-_RECENT_TURN_LIMIT:],
         "可用工具": _tool_catalog(),
         "私有参考（不得原样复述或提前告知学生）": private_facts(st, plan),
     }
+    if include_recent_turns:
+        payload["最近对话"] = [
+            {"role": _text(item.get("role")), "text": _text(item.get("text"))}
+            for item in (st.get("recent_turns") or [])
+            if isinstance(item, dict)
+        ][-_RECENT_TURN_LIMIT:]
+    if history_meta:
+        payload["本轮对话窗口"] = history_meta
+    if signal:
+        payload["学生本轮状态提示"] = signal
+    if isinstance(judge_result, dict) and judge_result:
+        payload["本轮服务端判答"] = judge_result
+    return payload
 
 
 def build_messages(
@@ -193,23 +254,50 @@ def build_messages(
     *,
     student_message: str,
     judge_result: dict | None = None,
+    history: list[dict] | None = None,
+    history_meta: dict | None = None,
 ) -> list[dict]:
-    """构建单回合模型消息：system + 动态上下文 + 学生消息（附可选判答结果）。"""
+    """构建单回合模型消息。
+
+    结构：system（教学原则 + 动态状态 JSON）→ 真实多轮 user/assistant 历史
+    → 当前学生消息。历史缺失时用 ``recent_turns`` 降级还原，保证模型仍能看到
+    最近对话；当前消息永远只出现一次。
+    """
     state = st if isinstance(st, dict) else {}
     plan_dict = plan if isinstance(plan, dict) else {}
-    payload = _context_payload(state, plan_dict)
-    parts = [
-        "当前教学上下文（服务端注入，仅供你决策；私有参考不得原样复述）：",
-        json.dumps(payload, ensure_ascii=False, indent=2),
+    messages: list[dict] = []
+    history_messages = [
+        {"role": item.get("role"), "content": _text(item.get("content"))}
+        for item in (history or [])
+        if isinstance(item, dict) and _text(item.get("content"))
     ]
+    if not history_messages:
+        history_messages = _history_from_recent_turns(state)
+    payload = _context_payload(
+        state,
+        plan_dict,
+        student_message=student_message,
+        judge_result=judge_result,
+        history_meta=history_meta,
+        include_recent_turns=not history_messages,
+    )
+    system_content = (
+        _system_prompt()
+        + "\n\n【本轮动态上下文（服务端注入；私有参考不得原样复述）】\n"
+        + json.dumps(payload, ensure_ascii=False, indent=2)
+    )
+    messages.append({"role": "system", "content": system_content})
+    messages.extend(history_messages)
+    current = _text(student_message) or "（空消息）"
     if isinstance(judge_result, dict) and judge_result:
-        parts.append("服务端判答结果（供你组织反馈，不改变题目状态）：")
-        parts.append(json.dumps(judge_result, ensure_ascii=False, indent=2))
-    parts.append("学生消息：\n" + _text(student_message))
-    return [
-        {"role": "system", "content": _system_prompt()},
-        {"role": "user", "content": "\n\n".join(parts)},
-    ]
+        # 保留在最后一条 user 里兼容既有回合契约；同时 system JSON 也有一份，
+        # 明确它不是学生原话，避免模型把它当成学生的新表述。
+        current += (
+            "\n\n[服务端判答结果，仅供你组织反馈，不是学生原话]\n"
+            + json.dumps(judge_result, ensure_ascii=False)
+        )
+    messages.append({"role": "user", "content": current})
+    return messages
 
 
 def _clip(text: str) -> str:
