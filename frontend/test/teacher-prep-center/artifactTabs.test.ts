@@ -166,13 +166,11 @@ describe('ArtifactDeckTab（PPT 课件）', () => {
     expect(w.get('[data-testid="deck-title"]').text()).toContain('椭圆的标准方程')
   })
 
-  it('点击缩略图 emit select-page；点击「打开 PPT 编辑器」emit open-editor', async () => {
+  it('点击缩略图 emit select-page（编辑器入口由 ArtifactPane footer 统一承载）', async () => {
     const w = track(mount(ArtifactDeckTab))
     await nextTick()
     await w.findAll('[data-testid="deck-thumb"]')[1].trigger('click')
     expect(w.emitted('select-page')?.at(-1)).toEqual([1])
-    await w.get('[data-testid="deck-open-editor"]').trigger('click')
-    expect(w.emitted('open-editor')).toBeTruthy()
   })
 
   it('「本次修改」无真实 patch 信息时诚实显示 尚未修改', async () => {
@@ -218,13 +216,6 @@ describe('ArtifactPlanTab（教案）', () => {
       expect(text.some((t) => t.includes(label))).toBe(true)
     }
     expect(text[0]).toContain('理解椭圆的定义与标准方程')
-  })
-
-  it('点击「打开教案编辑器」emit open-editor', async () => {
-    const w = track(mount(ArtifactPlanTab, { props: { sessionId: 's1' } }))
-    await flushPromises()
-    await w.get('[data-testid="plan-open-editor"]').trigger('click')
-    expect(w.emitted('open-editor')).toBeTruthy()
   })
 
   it('无 spec 时显示诚实空态', async () => {

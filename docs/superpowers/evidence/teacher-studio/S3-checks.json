@@ -1,0 +1,212 @@
+{
+  "started_at": "2026-11-30T19:14:10.538Z",
+  "base": "http://127.0.0.1:5176",
+  "session_id": "aec25d82-ac82-42cc-9354-69fc762b86ee",
+  "steps": [
+    {
+      "step": "S3-1440-studio-composer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S3-1440-studio-composer.png",
+      "at": "2026-11-30T19:14:14.608Z"
+    },
+    {
+      "step": "S3-1440-chat-composer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S3-1440-chat-composer.png",
+      "at": "2026-11-30T19:14:16.196Z"
+    },
+    {
+      "step": "S3-800-studio-composer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S3-800-studio-composer.png",
+      "at": "2026-11-30T19:14:19.314Z"
+    },
+    {
+      "step": "S3-800-zoom200-composer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\S3-800-zoom200-composer.png",
+      "at": "2026-11-30T19:14:22.107Z"
+    }
+  ],
+  "checks": {
+    "login": {
+      "url": "http://127.0.0.1:5176/teacher-v3/prep"
+    },
+    "deck_session": null,
+    "studio_1440": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "composer": {
+        "x": 232,
+        "y": 782.8125,
+        "width": 703.203125,
+        "height": 93.1875,
+        "right": 935.203125,
+        "bottom": 876
+      },
+      "pill": {
+        "x": 232,
+        "y": 816,
+        "width": 703.203125,
+        "height": 60,
+        "right": 935.203125,
+        "bottom": 876
+      },
+      "conv": {
+        "x": 232,
+        "y": 124,
+        "width": 703.203125,
+        "height": 764,
+        "right": 935.203125,
+        "bottom": 888
+      },
+      "composerPosition": "sticky",
+      "composerBottom": "12px",
+      "navHitInsideNav": true,
+      "navDisplay": "flex",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "chipText": "当前范围：整节课",
+      "previewTitle": "",
+      "progressText": "",
+      "failures": []
+    },
+    "preview_card_present_1440": false,
+    "chat_1440": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "composer": {
+        "x": 242,
+        "y": 794.8125,
+        "width": 860,
+        "height": 93.1875,
+        "right": 1102,
+        "bottom": 888
+      },
+      "pill": {
+        "x": 242,
+        "y": 828,
+        "width": 860,
+        "height": 60,
+        "right": 1102,
+        "bottom": 888
+      },
+      "conv": {
+        "x": 232,
+        "y": 124,
+        "width": 880,
+        "height": 764,
+        "right": 1112,
+        "bottom": 888
+      },
+      "composerPosition": "sticky",
+      "composerBottom": "12px",
+      "navHitInsideNav": true,
+      "navDisplay": "flex",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "chipText": "当前范围：整节课",
+      "previewTitle": "",
+      "progressText": "",
+      "failures": []
+    },
+    "studio_800": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "right": 216,
+        "bottom": 900
+      },
+      "composer": {
+        "x": 232,
+        "y": 782.8125,
+        "width": 552,
+        "height": 93.1875,
+        "right": 784,
+        "bottom": 876
+      },
+      "pill": {
+        "x": 232,
+        "y": 816,
+        "width": 552,
+        "height": 60,
+        "right": 784,
+        "bottom": 876
+      },
+      "conv": {
+        "x": 232,
+        "y": 124,
+        "width": 552,
+        "height": 764,
+        "right": 784,
+        "bottom": 888
+      },
+      "composerPosition": "sticky",
+      "composerBottom": "12px",
+      "navHitInsideNav": true,
+      "navDisplay": "flex",
+      "scrollWidth": 800,
+      "innerWidth": 800,
+      "chipText": "当前范围：整节课",
+      "previewTitle": "",
+      "progressText": "",
+      "failures": []
+    },
+    "studio_800_zoom200": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 450,
+        "right": 216,
+        "bottom": 450
+      },
+      "composer": {
+        "x": 232,
+        "y": 332.8125,
+        "width": 152,
+        "height": 93.1875,
+        "right": 384,
+        "bottom": 426
+      },
+      "pill": {
+        "x": 232,
+        "y": 366,
+        "width": 152,
+        "height": 60,
+        "right": 384,
+        "bottom": 426
+      },
+      "conv": {
+        "x": 232,
+        "y": 124,
+        "width": 152,
+        "height": 314,
+        "right": 384,
+        "bottom": 438
+      },
+      "composerPosition": "sticky",
+      "composerBottom": "12px",
+      "navHitInsideNav": true,
+      "navDisplay": "flex",
+      "scrollWidth": 608,
+      "innerWidth": 400,
+      "chipText": "当前范围：整节课",
+      "previewTitle": "",
+      "progressText": "",
+      "failures": []
+    }
+  },
+  "errors": [],
+  "network_errors": []
+}

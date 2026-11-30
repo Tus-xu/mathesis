@@ -184,17 +184,6 @@ const chapters = computed<ChapterRow[]>(() => {
           </div>
         </li>
       </ol>
-
-      <div class="pc-at-plan__actions">
-        <button
-          type="button"
-          class="pc-at-plan__open"
-          data-testid="plan-open-editor"
-          @click="emit('open-editor')"
-        >
-          打开教案编辑器
-        </button>
-      </div>
     </template>
   </section>
 </template>

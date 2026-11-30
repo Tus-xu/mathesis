@@ -13,37 +13,66 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
-import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
+import { sanitizeDeckText, useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
 import { COMPOSER } from '@/features/teacher-prep-center/copy/prepCopy'
 import { textbookDisplayName } from '@/features/teacher-prep-center/workspace/classroom/TextbookCover.vue'
 import { useSpeechInput } from '../classroom/useSpeechInput'
 import { clearEditTarget, submitDraft, useConversation } from './useConversation'
 
+const props = withDefaults(defineProps<{ overlay?: boolean }>(), { overlay: false })
 const route = useRoute()
 const { state } = useConversation()
 const store = usePrepSessionStore()
 const deck = useDeckEditorStore()
 const textarea = ref<HTMLTextAreaElement | null>(null)
 
-/** 当前 Tab（本输入条只在 对话 / 课堂设计 / PPT / 教材与资料 四页渲染，白名单见 PrepWorkspace）。 */
-const activeTab = computed(() => {
-  const t = route.params.tab
-  return t === 'ppt' || t === 'materials' || t === 'chat' ? t : 'classroom'
+/* ── 当前引用 chip（S3）：只读 deckStore 当前页，不改变发送语义 ─────────
+ * 点击页预览卡/缩略图 → selectPage → currentIndex 变化 → chip 同步；
+ * 清除引用 = 仅收起上下文展示（恢复「当前范围：整节课」），不修改 deck。 */
+const referenceDismissed = ref(false)
+watch(
+  () => [deck.currentIndex, deck.deckId] as const,
+  () => {
+    referenceDismissed.value = false
+  },
+)
+const currentPageLabel = computed(() => {
+  const slide = deck.currentSlide
+  if (!slide) return null
+  const page = deck.currentIndex + 1
+  const title = sanitizeDeckText(slide.title) || `第 ${page} 页`
+  return `第 ${page} 页 · ${title}`
 })
-/** PPT 页：本输入条 = 「修改当前页」（真实 deck regen，落到权威 spec，刷新还原）。 */
-const pageMode = computed(() => activeTab.value === 'ppt')
-/** 课堂设计页：editTarget（当前展开的教学环节）只在该页有意义。 */
-const classroomMode = computed(() => activeTab.value === 'classroom')
-/** 对话三栏主面（S2，golden1 composer 三 chips 所在页）。 */
-const chatMode = computed(() => activeTab.value === 'chat')
+const hasPageReference = computed(() => !!currentPageLabel.value && !referenceDismissed.value)
+const referenceText = computed(() =>
+  hasPageReference.value && currentPageLabel.value
+    ? `当前引用：${currentPageLabel.value}`
+    : '当前范围：整节课',
+)
+function clearPageReference(): void {
+  referenceDismissed.value = true
+}
 
-/** placeholder 按 Tab 变化（VISUAL-SPEC-V3 §3-S3.4 / §3-S4.7 / §3-S6；文案集中在 COMPOSER）。 */
+/** 当前 Tab（Studio 四成果页 + 对话面 + 三个深度编辑路由）。 */
+const activeTab = computed(() => {
+  const t = String(route.params.tab || '')
+  if (['chat', 'materials', 'ppt', 'plan', 'classroom', 'pptedit', 'planedit', 'classroomedit'].includes(t)) return t
+  return 'ppt'
+})
+/** 深度编辑路由：本输入条 = 「修改当前页」（真实 deck regen，落到权威 spec，刷新还原）。
+ *  Studio 的 ppt 页签只是画布预览，不再把普通备课对话误标成「改当前页」。 */
+const pageMode = computed(() => activeTab.value === 'pptedit')
+/** 完整课堂设计编辑器：editTarget（当前展开的教学环节）只在该路由有意义。 */
+const classroomMode = computed(() => activeTab.value === 'classroomedit')
+/** 其余（Studio 四页签 / 对话面）：普通备课对话 + 三 chips。 */
+const chatMode = computed(() => !pageMode.value && !classroomMode.value)
+
+/** placeholder：Studio 一律用备课对话文案；编辑路由按当前页/环节语义。 */
 const placeholder = computed(() => {
   if (pageMode.value) return COMPOSER.ppt
-  if (activeTab.value === 'materials') return COMPOSER.materials
-  if (chatMode.value && !state.editTarget) return COMPOSER.chat
   if (classroomMode.value && state.editTarget) return COMPOSER.classroomTarget(state.editTarget.title)
-  return COMPOSER.classroom
+  if (classroomMode.value) return COMPOSER.classroom
+  return COMPOSER.chat
 })
 /** 服务端权威信号：本会话有在途生成（available_actions 含 cancel_run）。
  *  生成期间后端拒绝新消息（409）：点发送给行内提示并不发送（不静默丢弃），
@@ -158,7 +187,28 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 </script>
 
 <template>
-  <div class="pc-composer">
+  <div class="pc-composer" :class="{ 'is-overlay': props.overlay }">
+    <!-- S3 当前引用 chip：来自 deckStore 当前页；清除后显示整节课范围（不伪造页引用）。 -->
+    <div
+      class="pc-composer__ref"
+      :class="{ 'is-scope': !hasPageReference }"
+      data-testid="current-reference-chip"
+    >
+      <template v-if="hasPageReference">
+        <span class="pc-composer__ref-text" :title="referenceText">{{ referenceText }}</span>
+        <button
+          type="button"
+          class="pc-composer__ref-x"
+          data-testid="current-reference-clear"
+          aria-label="清除当前引用"
+          @click="clearPageReference"
+        >
+          ×
+        </button>
+      </template>
+      <span v-else class="pc-composer__ref-text">{{ referenceText }}</span>
+    </div>
+
     <div v-if="notice" class="pc-composer__notice" :class="`pc-composer__notice--${notice.kind}`">
       <span class="pc-composer__notice-dot" aria-hidden="true"></span>{{ notice.text }}
     </div>
@@ -245,21 +295,70 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 
 <style scoped>
 .pc-composer {
-  position: fixed;
-  /* --pc-center-offset：嵌入外框后内容区相对视口的中心补偿（R1 G1；默认 0） */
-  left: calc(50% + var(--pc-center-offset, 0px));
-  transform: translateX(-50%);
-  bottom: 26px;
-  /* z-index 95：高于抽屉遮罩（90）、低于导出对话框（100）。
-   对话抽屉内不放第二个输入框，发送唯一入口是本条 → 抽屉打开时它必须仍可见可点。 */
-  z-index: 95;
+  /* S3：列内 sticky（不再是 viewport fixed）——只在对话列宽度内布局，
+     800px / 200% 文字下不会越过内容区进入平台侧栏。 */
+  position: sticky;
+  bottom: 12px;
+  flex: none;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: 680px;
-  max-width: calc(100vw - 48px);
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
   font-family: var(--pc-font);
+}
+/* 深度编辑路由（pptedit/classroomedit）：编辑器自身不是 flex 列，沿用既有悬浮
+   composer 语义；宽度按内容区（扣除平台侧栏 216px）收敛，不覆盖侧栏。 */
+.pc-composer.is-overlay {
+  position: fixed;
+  left: calc(50% + var(--pc-center-offset, 0px));
+  transform: translateX(-50%);
+  bottom: 26px;
+  z-index: 95;
+  width: min(680px, calc(100vw - 264px));
+  max-width: calc(100vw - 264px);
+  margin: 0;
+}
+/* S3 当前引用 chip（composer 上方；真实页引用 / 整节课范围） */
+.pc-composer__ref {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: var(--pc-primary-soft, #eff4ff);
+  color: var(--pc-primary, #2563eb);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.pc-composer__ref.is-scope {
+  padding-right: 10px;
+  background: var(--pc-bg, #f6f8fb);
+  color: var(--pc-text-muted, #6b7280);
+}
+.pc-composer__ref-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-composer__ref-x {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+  cursor: pointer;
+}
+.pc-composer__ref-x:hover {
+  color: var(--pc-danger, #dc2626);
 }
 .pc-composer__notice {
   display: inline-flex;
@@ -296,6 +395,7 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 }
 .pc-composer__pill {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   width: 100%;
@@ -323,11 +423,13 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
 }
 /* 对话页三 chips（golden1 composer；仅对话页渲染） */
 .pc-composer__chips {
-  flex: none;
+  flex: 0 1 auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   align-self: center;
+  min-width: 0;
 }
 .pc-composer__chip {
   height: 24px;

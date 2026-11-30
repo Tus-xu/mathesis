@@ -166,16 +166,6 @@ function nextPage() {
         <span class="pc-at-deck__change-text">{{ changeText }}</span>
       </div>
 
-      <div class="pc-at-deck__actions">
-        <button
-          type="button"
-          class="pc-at-deck__open"
-          data-testid="deck-open-editor"
-          @click="emit('open-editor')"
-        >
-          打开 PPT 编辑器
-        </button>
-      </div>
     </template>
   </section>
 </template>

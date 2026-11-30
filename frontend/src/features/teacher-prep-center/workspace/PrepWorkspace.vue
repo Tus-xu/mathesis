@@ -182,9 +182,14 @@ const studioTab = computed<StudioTabKey>(() =>
   isStudioTabKey(activeTab.value) ? activeTab.value : 'ppt',
 )
 
-/** 底部 AI 条渲染白名单（S1）：Studio 四页签 + chat 对话主面。
- *  编辑器路由（pptedit/planedit/classroomedit）与本次备课页保留各自既有输入/无输入设计。 */
-const showComposer = computed(() => !!store.current && (isStudio.value || activeTab.value === 'chat'))
+/** 底部 AI 条渲染白名单（S1/S3）：Studio 四页签 + chat 对话主面 + 深度编辑路由。
+ *  - Studio/chat：列内 sticky（不进入平台侧栏）；
+ *  - ppt/classroom 编辑器：overlay 悬浮（DeckPane 单页 AI 修改、课堂环节编辑依赖它）；
+ *  - planedit 使用 PlanAiPanel；本次备课页无底部输入。 */
+const editorComposerTab = computed(() => activeTab.value === 'pptedit' || activeTab.value === 'classroomedit')
+const showComposer = computed(
+  () => !!store.current && (isStudio.value || activeTab.value === 'chat' || editorComposerTab.value),
+)
 
 /* ── 后台 job 轮询（真实 job_summary 驱动；终态停） ─────────────────── */
 const ACTIVE_JOB_STATES = new Set(['PENDING', 'CLAIMED', 'STARTED', 'RETRYING'])
@@ -317,16 +322,21 @@ onBeforeUnmount(() => {
              不重绘平台 Shell。深度编辑仍走下面全宽旧布局路由。 -->
         <StudioLayout v-if="isStudio" :session-id="sessionId">
           <template #conversation>
-            <ConversationStream class="pc-studio__stream" expanded />
+            <!-- S3：composer 在对话列内（sticky 列内），不再以 viewport fixed 悬浮。 -->
+            <ConversationStream class="pc-studio__stream" expanded studio />
+            <ChatComposer v-if="showComposer" />
           </template>
           <template #artifact>
             <ArtifactPane :session-id="sessionId" :tab="studioTab" />
           </template>
         </StudioLayout>
-        <!-- S2 对话三栏主面（R4b，golden1）：中 消息流 ｜ 右 教材依据面板 ≈300px。
+        <!-- S2 对话三栏主面（R4b，golden1）：中 消息流+composer ｜ 右 教材依据面板 ≈300px。
              抽屉形态已移除（单实现冻结 G2）。 -->
         <div v-else-if="activeTab === 'chat'" class="pc-chat3">
-          <ConversationStream class="pc-chat3__stream" expanded />
+          <div class="pc-chat3__main">
+            <ConversationStream class="pc-chat3__stream" expanded />
+            <ChatComposer v-if="showComposer" />
+          </div>
           <TextbookEvidencePanel class="pc-chat3__evidence" :session-id="sessionId" />
         </div>
         <!-- 深度编辑 / 本次备课：保持既有全宽布局（设计 §3 方案 A）。 -->
@@ -334,12 +344,9 @@ onBeforeUnmount(() => {
         <DeckPane v-else-if="activeTab === 'pptedit'" />
         <LessonPlanPane v-else-if="activeTab === 'planedit'" />
         <OverviewPane v-else />
+        <ChatComposer v-if="showComposer && editorComposerTab" overlay />
       </template>
     </main>
-    <!-- 底部 AI 条（唯一 composer，VISUAL-SPEC-V3 §5.6 单一 composer 铁律）：
-         仅 课堂设计 / PPT / 教材与资料 三页渲染（白名单）；
-         教案页输入在右面板 PlanAiPanel（§3-S5.4），本次备课页无底部 AI 条（golden3）。 -->
-    <ChatComposer v-if="showComposer" />
   </div>
 </template>
 
@@ -374,25 +381,35 @@ onBeforeUnmount(() => {
   height: calc(var(--pc-viewport-h, 100vh) - var(--pc-header-h));
   padding: 12px 16px;
 }
+/* S3：中栏 = 消息流（内部滚动）+ 列内 sticky composer。 */
+.pc-chat3__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .pc-chat3__stream {
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-/* 底部 AI 条为固定悬浮层（单一 composer）：消息区留出底部安全距，最后一条不被压住 */
+/* composer 已在列内（非 overlay）：只留小安全距，不再 96px 死空白。 */
 .pc-chat3__stream :deep(.pc-conv__scroll) {
-  padding-bottom: 96px;
+  padding-bottom: 12px;
 }
 .pc-chat3__evidence {
   min-height: 0;
 }
 
-/* S1 Studio 左列：消息流撑满列高，内部滚动；底部固定 composer 的安全距。 */
+/* S1 Studio 左列：消息流撑满列高，内部滚动；S3 composer 在列内 sticky。 */
 .pc-studio__stream {
   flex: 1;
   min-height: 0;
+  margin-bottom: 10px;
 }
 .pc-studio__stream :deep(.pc-conv__scroll) {
-  padding-bottom: 96px;
+  padding-bottom: 12px;
 }
 </style>
