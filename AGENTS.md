@@ -1004,6 +1004,7 @@ PPT 必须是真实 PPTX，不得用整页截图伪装。
 - **新会话唯一默认**：`teaching_agent_v1`（`TEACHING_AGENT_ENABLED=1`，配置默认已开启）。
 - **旧会话兼容**：`plan.engine=guided_v4` 或没有 engine 标记的历史会话继续走 `guided_v4` / V2/V3 policy；只允许修 bug 和只读兼容，不得新增教学能力。
 - **禁止**把 `GUIDED_ENGINE_V4` 当作新产品默认值或 UI 选项；它只在 `TEACHING_AGENT_ENABLED=0` 时用于旧链路回归。
+- **共享模块不是 legacy**：`guided_v4/knowledge.py`、`guided_v4/long_output.py`、`guided_v4/__init__.py` 被 `teaching_agent/` 直接复用（RAG、JSON/长输出解析、知识回溯），属于 LIVE，禁止随旧 v4 会话退役一起删除。
 - 新增教学策略、证据闭环、交互卡、知识卡、完成判定，一律改 `services/api/app/skills/socratic_solver/teaching_agent/**`；详细路由见 `docs/architecture/GUIDED-SOLVING-ROUTES.md`，旧模块登记见 `docs/LIVE_LEGACY_REGISTER.md`。
 
 ---
