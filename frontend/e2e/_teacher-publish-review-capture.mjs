@@ -31,6 +31,8 @@ try {
   await page.waitForURL(/teacher-v3/, { timeout: 30000 })
 
   await page.goto(`${BASE}/teacher-v3/prep/w/${SESSION}/overview`, { waitUntil: 'domcontentloaded' })
+  // 等当前会话加载完成（背景课时必须与审阅对象一致，避免旧会话残影）。
+  await page.waitForFunction(() => document.body.innerText.includes('5.4.1 正弦函数'), { timeout: 30000 })
   await page.waitForSelector('[data-testid="ov-publish"]', { timeout: 20000 })
   await page.getByTestId('ov-publish').click()
   await page.waitForSelector('[data-testid="publish-dialog"]', { timeout: 10000 })

@@ -9,11 +9,13 @@
  * - 抽屉 Escape 关闭、Tab 焦点圈定在抽屉内、关闭后焦点回到「展开成果」。
  * - 本组件只做布局与抽屉交互，不读取业务数据；slot 由 PrepWorkspace 注入。
  */
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-defineProps<{ sessionId: string }>()
+const props = defineProps<{ sessionId: string; courseTitle?: string }>()
 
 const NARROW_QUERY = '(max-width: 1180px)'
+
+const drawerCourseTitle = computed(() => String(props.courseTitle || '').trim())
 
 const narrow = ref(false)
 const drawerOpen = ref(false)
@@ -153,6 +155,7 @@ onBeforeUnmount(() => {
     >
       <header v-if="narrow" class="pc-studio__drawer-head">
         <span class="pc-studio__drawer-title">课堂成果</span>
+      <span v-if="drawerCourseTitle" class="pc-studio__drawer-course" :title="drawerCourseTitle">{{ drawerCourseTitle }}</span>
         <button type="button" class="pc-studio__drawer-close" @click="closeDrawer">
           收起成果
         </button>
@@ -239,6 +242,14 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--pc-studio-text, #14213a);
 }
+.pc-studio__drawer-course {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--pc-studio-muted, #8796ad);
+}
 .pc-studio__drawer-close {
   margin-left: auto;
   height: 28px;
@@ -289,7 +300,8 @@ onBeforeUnmount(() => {
   right: 0;
   bottom: 0;
   z-index: 4;
-  width: min(560px, 100%);
+  /* 窄屏抽屉铺满内容区（不留 15px 聊天亮条），但仍以 Studio 容器为界、不覆盖平台侧栏。 */
+  width: 100%;
   box-shadow: 0 18px 48px rgba(20, 33, 58, 0.18);
 }
 @media (max-width: 760px) {

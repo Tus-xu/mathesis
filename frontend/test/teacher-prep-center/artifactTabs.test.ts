@@ -333,12 +333,13 @@ describe('ArtifactSourcesTab（教材依据）', () => {
     })
   })
 
-  it('渲染真实 evidence 条数与教材 / 章节锚点', () => {
+  it('渲染真实 evidence 条数与教材 / 章节锚点', async () => {
     const w = track(mount(ArtifactSourcesTab))
     expect(w.findAll('[data-testid="source-evidence-item"]')).toHaveLength(2)
     expect(w.text()).toContain('苏教版 · 高中数学 · 选择性必修第一册')
     expect(w.text()).toContain('椭圆的简单几何性质')
     expect(w.text()).toContain('平面内到两个定点距离之和等于常数')
+    await w.get('.pc-at-sources__ref-toggle').trigger('click')
     expect(w.text()).toContain('tb:chunk:001')
   })
 

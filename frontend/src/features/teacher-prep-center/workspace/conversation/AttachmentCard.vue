@@ -9,6 +9,8 @@
  * - 点击缩略图在新标签打开原图（rel=noopener noreferrer）。
  */
 import { ref } from 'vue'
+import { cleanInlineSlice } from '@/features/teacher-prep-center/math/sliceMarkdown'
+import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import type { MessageAttachment } from './useConversation'
 
 const props = withDefaults(defineProps<{ attachments?: MessageAttachment[] }>(), {
@@ -114,7 +116,7 @@ function toggleAnalysis(key: string): void {
         class="pc-attach__analysis"
         data-testid="attachment-analysis"
       >
-        <p class="pc-attach__analysis-text">{{ item.analysis }}</p>
+        <KatexText class="pc-attach__analysis-text" :text="cleanInlineSlice(item.analysis)" />
         <p class="pc-attach__analysis-hint">AI 识别，仅供参考</p>
       </div>
     </div>
@@ -197,7 +199,7 @@ function toggleAnalysis(key: string): void {
   color: var(--pc-text-muted, #6b7280);
 }
 .pc-attach__status.is-done {
-  color: var(--pc-success, #15803d);
+  color: #15803d;
 }
 .pc-attach__status.is-failed {
   color: var(--pc-warning, #b45309);
@@ -238,6 +240,8 @@ function toggleAnalysis(key: string): void {
 .pc-attach__analysis {
   margin-top: 4px;
   padding: 6px 8px;
+  max-height: 260px;
+  overflow: auto;
   border-radius: 8px;
   background: var(--pc-bg, #f6f8fb);
 }

@@ -198,33 +198,8 @@
   },
   {
    "file": "S6-publish-review.png",
-   "bytes": 154179,
-   "sha256": "bb0372daa3d7ca6fdaa7018fd16824dc579b4e1fe8deaa922c158ec903550208"
-  },
-  {
-   "file": "final-1280-classroom.png",
-   "bytes": 172853,
-   "sha256": "6ef6fbd81082ed7ab7b39a9fb27ba6d5102c047c8893ca1a2ecfd183ef3d455e"
-  },
-  {
-   "file": "final-1280-geometry.png",
-   "bytes": 171120,
-   "sha256": "0f499e23850cb60d4ae9a424300c9de78f6689a5f18257352b63809f37de1d97"
-  },
-  {
-   "file": "final-1280-materials.png",
-   "bytes": 227712,
-   "sha256": "ee89add526f9c6d92dd1c159b0ec1096940e77e6c7a6258d8ab0de85827a8cde"
-  },
-  {
-   "file": "final-1280-plan.png",
-   "bytes": 180784,
-   "sha256": "b7db507bc24fd5c1c51d6c375fa8487d067ab5d55ebc77fee3e41db9d507e181"
-  },
-  {
-   "file": "final-1280-ppt.png",
-   "bytes": 171108,
-   "sha256": "425f03dfed5ff22ec90581221cd1bcfe09fa4a85531a756cdcb67302457d482e"
+   "bytes": 154062,
+   "sha256": "cbb55af25f3f07fde81b665ac0bc101bc285fd77bb1608698e807f77bc28c9ab"
   },
   {
    "file": "final-1280b-classroom.png",
@@ -252,31 +227,6 @@
    "sha256": "55ba84ec6bd11734fbbcd6aec4cf5ebca0c220286922593ac86519733bc0cf78"
   },
   {
-   "file": "final-1672-classroom.png",
-   "bytes": 182184,
-   "sha256": "931f80743463867cad8c14af3980a6b3b19958b8c836fe7ce6f433412a02b58b"
-  },
-  {
-   "file": "final-1672-geometry.png",
-   "bytes": 191673,
-   "sha256": "bad6cfe4336ea4f600c68ebd2ab2b8211949e54059210e43c391eaa1a397281e"
-  },
-  {
-   "file": "final-1672-materials.png",
-   "bytes": 251406,
-   "sha256": "f20183fa96f7fb5790ab6b01ee2dde00142a6a5814111d94a21032d634e2b59f"
-  },
-  {
-   "file": "final-1672-plan.png",
-   "bytes": 191302,
-   "sha256": "73f59e164f6c8d28481af1eba9bf370964b53fb844878266afd6b30900af72b6"
-  },
-  {
-   "file": "final-1672-ppt.png",
-   "bytes": 192791,
-   "sha256": "f9fe25d88ea8ed598325566204469a8c4f1124fdc14ed96ff3a5f086b6a904a3"
-  },
-  {
    "file": "final-1672b-classroom.png",
    "bytes": 181897,
    "sha256": "ce7df7939167d4eae4938019ded2b5d2cb73ee2dd7453aab1c208055c53ea911"
@@ -300,46 +250,6 @@
    "file": "final-1672b-ppt.png",
    "bytes": 191510,
    "sha256": "4835a1abbd2e32c00406e2cc35210e50ec7341de5a73e0dbbe0fb3c580a0a057"
-  },
-  {
-   "file": "final-800-classroom.png",
-   "bytes": 124786,
-   "sha256": "5e3c1134e44407b23e2b1148e47e19fa806bd8697929231724200edfa6811f53"
-  },
-  {
-   "file": "final-800-drawer-closed.png",
-   "bytes": 125887,
-   "sha256": "e07ac549d23d96e7ccb929d85987017af8e42ab98446aacb8c9842c2590e991b"
-  },
-  {
-   "file": "final-800-drawer-open.png",
-   "bytes": 111555,
-   "sha256": "dbe85ae908df9500a161ba31bc514669545da236d7a2318390c4dfd86fbbbea2"
-  },
-  {
-   "file": "final-800-failure.png",
-   "bytes": 124191,
-   "sha256": "ed985e8644eae7d8b8265a3545fa4f6c68388fd1cf84ce2608c2323be394a223"
-  },
-  {
-   "file": "final-800-geometry.png",
-   "bytes": 124862,
-   "sha256": "7d536d1383ab53fe7c6c9014fc7ad0a71faf71fde2805a51d448cf3462a1463b"
-  },
-  {
-   "file": "final-800-materials.png",
-   "bytes": 126521,
-   "sha256": "1e31f27b097c2a82862db9c104d7a37b3e90809209d17d857e3f671cb21eec79"
-  },
-  {
-   "file": "final-800-plan.png",
-   "bytes": 124948,
-   "sha256": "3873c2e4e762d2803ac7bcdc77ab9b19614844bdd2585f7d4163f3f3b0f5f005"
-  },
-  {
-   "file": "final-800-ppt.png",
-   "bytes": 126406,
-   "sha256": "3de86facda983f3af6b4e613ebf4e29f7901e3f9d4bffb9d8b66d336f6541d8b"
   },
   {
    "file": "final-800b-classroom.png",
@@ -378,13 +288,108 @@
   },
   {
    "file": "final-attachment-analysis.png",
-   "bytes": 164178,
-   "sha256": "e05f8b3456731ac52d30015011514e142e0083484f481760f888c1abab9d3f19"
+   "bytes": 170742,
+   "sha256": "4f18848b6cc8bb551d5babaa6853f9b60df7c707ef2fbd42e45cf0a4b712da7b"
   },
   {
    "file": "final-attachment-bubble.png",
-   "bytes": 189242,
-   "sha256": "60ca1aa17d12699303c6d6ce508bf2a4e9843ffd6d35084c77b2751a6771cb8b"
+   "bytes": 181347,
+   "sha256": "a67cc5c7c3f194127776f127fbf7bfd6ee5228dc6b3fb25d709100ee7bc2e97a"
+  },
+  {
+   "file": "final2-1440-classroom.png",
+   "bytes": 176649,
+   "sha256": "e9b43f7f10e72735bf2bc19a2dc0ce475848202bfdcdf0078e8984cccd93d731"
+  },
+  {
+   "file": "final2-1440-geometry.png",
+   "bytes": 179381,
+   "sha256": "f8b5e4e26429bb48909047c08a0183e86d320b1672395fb3fe971b85226ca03d"
+  },
+  {
+   "file": "final2-1440-materials.png",
+   "bytes": 213945,
+   "sha256": "564b34d2abde1b64873db0d682b6cf37509e0d8d579ab47af9f8f32c1f5ad4e1"
+  },
+  {
+   "file": "final2-1440-plan.png",
+   "bytes": 185161,
+   "sha256": "46d4a6c655bf14d94026ed4e7bd25ac9ea673e0a6c7c8fc3643e2ec4f70456cc"
+  },
+  {
+   "file": "final2-1440-ppt.png",
+   "bytes": 179033,
+   "sha256": "ac305bbec0d6fce02505495a249f6c391116cdab812955e569c67dce69a30f0b"
+  },
+  {
+   "file": "final2-800-classroom-drawer.png",
+   "bytes": 105788,
+   "sha256": "46a1e12f76b4786ca8106b73d6a80530d5a529422d14afeaee461676c182d225"
+  },
+  {
+   "file": "final2-800-drawer-closed.png",
+   "bytes": 128073,
+   "sha256": "a03dc76ed3e712278c1706d233d21bfb2eeff373594bcb2efc4658a2002313a0"
+  },
+  {
+   "file": "final2-800-drawer-open.png",
+   "bytes": 112990,
+   "sha256": "beae06940439be40605a903d87755427e905cd0b1826ca68177328707cb6459d"
+  },
+  {
+   "file": "final2-800-geometry.png",
+   "bytes": 126894,
+   "sha256": "3fb015076420fd7a1d7c8dc44ab1b761b304a19aa97c825bfcd3ce8d34324e89"
+  },
+  {
+   "file": "final2-800-materials-drawer.png",
+   "bytes": 140640,
+   "sha256": "978e08f9f141f2e06f6983314439b85cfed97d33e79790fefff9c2af48819f64"
+  },
+  {
+   "file": "final2-800-plan-drawer.png",
+   "bytes": 112414,
+   "sha256": "65f16737caf9f19499981b5032ac20a408232188af6591615feadc8e3efcfaa0"
+  },
+  {
+   "file": "final2-800-ppt-drawer.png",
+   "bytes": 112253,
+   "sha256": "726eacb8bf7347744e8f4250ae88d418e3aa88ea61e6beee8c1b408ae5397bb1"
+  },
+  {
+   "file": "final3-800-classroom-drawer.png",
+   "bytes": 102676,
+   "sha256": "3e9d554d5a2dc3de3ccc97ccbe6c22ab7a9d892027ec4bb3a4e7f16cef1a7cef"
+  },
+  {
+   "file": "final3-800-drawer-closed.png",
+   "bytes": 128101,
+   "sha256": "24c8def2bafe609d7827c9bc746b997ca638c58610e2e3848a70d1e6e8b04911"
+  },
+  {
+   "file": "final3-800-drawer-open.png",
+   "bytes": 109382,
+   "sha256": "879c59fe107518d370e9ac7cbfdca1ae41cdf4fecd79385a2ee511b9b5decd46"
+  },
+  {
+   "file": "final3-800-geometry.png",
+   "bytes": 126837,
+   "sha256": "373566453e0218754559d607bd7cb4801f927f8b76f988881c3f3f564ea54522"
+  },
+  {
+   "file": "final3-800-materials-drawer.png",
+   "bytes": 138344,
+   "sha256": "6e7b0c2ac6069193069d755031cbf18a5ec3cd5d0da869a11e59316f13725c2b"
+  },
+  {
+   "file": "final3-800-plan-drawer.png",
+   "bytes": 109015,
+   "sha256": "f66b4e51a62265be4fb9adee28ab87da611ae8536ccc540a746ef93f11b1f4b9"
+  },
+  {
+   "file": "final3-800-ppt-drawer.png",
+   "bytes": 108617,
+   "sha256": "30bce551c933a6d770a3759ae1320524a2bf4f7aece44a9759bd493fb84a1f21"
   },
   {
    "file": "preS4-final-classroom.png",

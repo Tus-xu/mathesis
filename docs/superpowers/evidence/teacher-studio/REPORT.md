@@ -26,7 +26,8 @@
 | `ef4a17f` | 消息读取时附件短期签名 URL |
 | `de5737f` | 顶栏「发布课堂」主操作 |
 | `97e5f07` | 附件 UI（上传/粘贴/拖拽/识别/刷新恢复，S4） |
-| `8e7c078`、`656d726` | 窄屏 Dock 避让、Dock 安全区、测试 env 隔离 |
+| `8e7c078`、`656d726`、`1f77d79` | 窄屏 Dock 避让、Dock 安全区、测试 env 隔离 |
+| `0204f2d` | 实施/验收报告与证据清单 |
 
 ## VERIFIED（真实链路，非 mock）
 
@@ -55,7 +56,7 @@
 
 ## FAILURES / 已知缺陷
 
-1. **P1 渲染静默丢条目（真实产物）**：deck spec `slide-09` 的 knowledge_card 有 5 条关键点，导出 PPTX/页图只显示前 3 条；page 4 的 5 条只显示 2 条；8100 QA 仍 p0/p1=0。违反“截断必须阻断/不得静默丢内容”。建议：8100 export QA 增加 spec 条目文本覆盖检查，或 presenton 布局层显式分页/报错。证据：PPTX 第 11 页文本、页图 `3049182d…png`/`7faf8aac…png`。
+1. **P1 渲染静默丢条目 + 页数不一致（真实产物）**：deck spec `slide-09` 的 knowledge_card 有 5 条关键点，导出 PPTX/页图只显示前 3 条；page 4 的 5 条只显示 2 条；8100 QA 仍 p0/p1=0。应用内预览/发布摘要按逻辑页显示 10 页，而 PPTX 实际 12 页（slide-06 被拆成续页），教师看到的页数与产物不一致。违反“截断必须阻断/预览与导出一致”。建议：8100 export QA 增加 spec 条目文本覆盖检查，presenton 布局层显式分页/报错，并统一预览/审批的页数口径。证据：PPTX 第 11 页文本、页图 `3049182d…png`/`7faf8aac…png`；独立 Reviewer P1。
 2. **8000 两阶段课堂审批缺失**：本轮只有 8100 审阅摘要 + revision/hash 复核 + 前端显式确认；8000 `prepare` 后仍自动 confirm+publish（`courseware.py:1001-1002,1065`），无审批令牌。测试账号无 8000 班级成员关系，发布按钮禁用，未做真实学生可见性验证。
 3. **1024 RAG/KG 未接**：教师仍用 `textbook_v2`（已从真实 793 chunk 恢复，ACTIVE）；未伪造 citation；共享 1024 的 ACL/HTTP 契约未满足，D3 未完成。
 4. **对话内页 patch 未闭环**：页上下文/引用/预览已具备；聊天直接改页仍走既有编辑器/单页 regen（提案→应用），未在消息流内完成提案/确认。
@@ -64,6 +65,47 @@
 7. **附件分析展示**：识别结果按纯文本展示 LaTeX（未走 KaTeX），P2；教师气泡内附件卡片在 800px 下图片较宽，可滚动查看。
 8. **Enrich 溢出**：内容过密页会被 8200 QA 拦截（p11 overflow），本轮以单页 regen 解决；生成端尚未内置密度约束/自动收敛。
 9. **测试登录频控**：重复取证时出现 OTP 429 console error（仅测试环境；不影响产品链路）。
+
+## VISUAL（本会话逐图复核）
+
+| 图片 | 视口 | 观察 | 判定 |
+|---|---|---|---|
+| `S2-real-ppt.png` | 1440×900 | 侧栏完整、四页签、真实页/缩略图/修改摘要、紫气泡附件、composer 左列 | PASS |
+| `S2-real-plan.png` | 1440×900 | 六章标题+摘要真实、v1、页脚编辑器入口 | PASS（摘要 2 行截断符合设计） |
+| `S2-real-classroom.png` | 1440×900 | 6 环节时间轴、时长合计 45 分钟、真实摘要 | PASS |
+| `S2-real-materials.png` | 1440×900 | 真实教材/章节/18 条 evidence（locator+snippet） | PASS（LaTeX 以原文展示，P2） |
+| `final-1672b-ppt.png` | 1672×941 | 右栏 558px、四页签/翻页/缩略图、无横向滚动 | PASS |
+| `final-1280b-ppt.png` | 1280×900 | 右栏 418px、标题/页/缩略图可读；第三缩略图部分裁切（可横滚） | PASS（P2） |
+| `final-800b-ppt.png` | 800×900 | 抽屉关闭、composer 避让 Dock、侧栏 216 可命中 | PASS（占位文案截断 P2） |
+| `final-800b-drawer-open.png` | 800×900 | 抽屉覆盖内容区不覆盖侧栏，收起入口/页/缩略图可用 | PASS |
+| `final-800b-drawer-closed.png` | 800×900 | Escape 后内容恢复、焦点可见 | PASS |
+| `final-attachment-bubble.png` | 1440×900 | 紫底白字教师气泡内真实图片/文件名/已识别/查看结果 | PASS |
+| `final-attachment-analysis.png` | 1440×900 | 识别结果五段（题干/公式/图形/意图/不确定），低信任提示 | PASS（LaTeX 原样展示 P2） |
+| `S6-publish-review.png` | 1440×900 | 真实 deck v2/10 页/sha、plan v1、课堂状态、无班级时禁用提交 | PASS |
+| 8200 页图 p11/p4 | 1280×720 | 真实可读、无溢出；**knowledge_card 条目被静默截断（5→3、5→2）** | FAIL（P1，见 FAILURES） |
+
+几何：四档 `navHit=true`、`scrollW==clientW`、composer 左缘 232>侧栏 216；console/network 无业务错误（重复 OTP 429 为测试噪声）。独立图像 Reviewer 的报告见 `VISUAL-REVIEW.md`（若存在；本表为本会话人工复核，不能替代独立盲审）。
+
+## 独立视觉审查与修复回应
+
+独立图像 Reviewer 报告见 `VISUAL-REVIEW.md`（P0=0 / P1=9 / P2=13，审查时总体 FAIL）。收到报告后已完成以下修复并重拍证据：
+
+| Reviewer P1 | 处理 | 新证据 |
+|---|---|---|
+| 教材依据暴露 `##`/`$...$`/locator/英文标签 | 中文 kind、`cleanInlineSlice`+KaTeX、重复标题剥离、「查看出处」折叠 locator | `final2-1440-materials.png`、`final3-800-materials-drawer.png` |
+| 识别结果展示错乱 LaTeX、底部被裁 | KaTeX 渲染清洗后的分析；分析卡 260px 内滚 | `final-attachment-analysis.png` |
+| 800px 课时标题消失/截断 | Studio 左栏副标题显示「课题 · 第 N 课时」；抽屉头显示课程标题；抽屉铺满内容区 | `final3-800-ppt-drawer.png`、`final3-800-materials-drawer.png` |
+| 800px 证据与文件名不符 | 截图脚本在窄屏先展开成果抽屉再截每页签 | `final3-800-{ppt,plan,classroom,materials}-drawer.png` |
+| 发布审阅课时错位/旧蓝色 | 等当前会话加载后再打开；主按钮改紫 `#5041e8`；警告色 `#b45309` | `S6-publish-review.png`（背景 5.4.1，紫色主按钮） |
+| 关键警告/识别色/占位对比度 | 警告 `#b45309`、已识别 `#15803d`、placeholder `#6b7280` | 上述截图 |
+| 教案标题“教学目标 1” | 去掉尾部编号 | `final2-1440-plan.png` |
+
+仍开放（诚实保留）：
+- **P1** 8200/8201 渲染丢条目与 10 vs 12 页（产物引擎，见 FAILURES #1）；本轮不冒充修复。
+- **P1 部分** 悬浮 AI FAB 仍可能覆盖视口右下角的最后一张证据卡（已给成果滚动区 96px 底部安全区，滚到底可见，但首屏仍可能压住）。
+- **P1 证据缺口** 失败/恢复态无最终浏览器截图（错误卡与单页重试有单元/既有实现，未在 Studio 实拍）。
+- **P2** 缩略图条右侧裁切、宽屏成果面板无「教学成果」标题/收起、AI 首句蓝色/免责声明、教案长摘要无展开。
+- 视觉结论：骨架/层级/侧栏保护 PASS；**真实产物内容完整性 FAIL**，因此整体视觉验收仍不能判 PASS。
 
 ## 验收矩阵（本轮）
 

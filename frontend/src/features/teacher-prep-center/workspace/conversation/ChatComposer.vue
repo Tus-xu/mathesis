@@ -774,6 +774,7 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
   cursor: pointer;
   padding: 0 2px;
 }
+.pc-composer__input::placeholder { color: #6b7280; }
 .pc-composer__input {
   flex: 1;
   min-width: 0;
@@ -789,6 +790,7 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
   color: var(--pc-text, #0f172a);
   overflow-y: auto;
 }
+/* 占位文字对比度（WCAG AA）：原 faint 约 2.5:1 → 6b7280 */
 .pc-composer__input::placeholder {
   color: var(--pc-text-faint, #9ca3af);
 }

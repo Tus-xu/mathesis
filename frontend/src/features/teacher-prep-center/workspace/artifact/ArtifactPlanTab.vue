@@ -140,7 +140,7 @@ const chapters = computed<ChapterRow[]>(() => {
   const blocks = Array.isArray(spec.blocks) ? spec.blocks : []
   return PLAN_CHAPTERS.map((ch) => {
     const block = blocks.find((b) => CHAPTER_KINDS[ch.key].includes(b.kind)) ?? null
-    const label = String(block?.label_zh ?? '').trim() || ch.title
+    const label = (String(block?.label_zh ?? '').trim() || ch.title).replace(/\s*\d+\s*$/, '')
     const blockText = block ? [block.text ?? '', ...(block.items ?? [])].filter(Boolean).join('；') : ''
     const summary = plainText(blockText) || plainText(bodySummary(ch.key))
     return { key: ch.key, no: ch.no, label, summary }

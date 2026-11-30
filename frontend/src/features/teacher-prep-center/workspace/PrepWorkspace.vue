@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
       <template v-else>
         <!-- S1 Studio 分栏（设计 §4.1）：左对话列 + 右成果四页签；只替换工作台内容区，
              不重绘平台 Shell。深度编辑仍走下面全宽旧布局路由。 -->
-        <StudioLayout v-if="isStudio" :session-id="sessionId">
+        <StudioLayout v-if="isStudio" :session-id="sessionId" :course-title="store.currentCourseTitle">
           <template #conversation>
             <!-- S3：composer 在对话列内（sticky 列内），不再以 viewport fixed 悬浮。 -->
             <ConversationStream class="pc-studio__stream" expanded studio />

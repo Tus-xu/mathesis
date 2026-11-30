@@ -47,7 +47,21 @@ try {
     await page.goto(`${BASE}/teacher-v3/prep/w/${SESSION}/${tab}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('[data-testid="artifact-pane"]', { state: 'attached', timeout: 20000 })
     await page.waitForTimeout(2500)
-    await shot(tab)
+    // 窄屏：先展开成果抽屉再截图，证明该页签内容真实可看（不是聊天页伪证）。
+    let opened = false
+    if (WIDTH <= 900) {
+      const toggle = page.locator('[data-testid="studio-drawer-toggle"]')
+      if (await toggle.count()) {
+        await toggle.click()
+        await page.waitForTimeout(600)
+        opened = true
+      }
+    }
+    await shot(WIDTH <= 900 ? `${tab}-drawer` : tab)
+    if (opened) {
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(400)
+    }
   }
 
   // 窄屏：成果抽屉开合（关闭后焦点/内容恢复）

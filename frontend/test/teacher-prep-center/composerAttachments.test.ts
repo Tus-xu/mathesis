@@ -279,7 +279,6 @@ describe('MessageBubble 附件渲染（AttachmentCard）', () => {
             },
           ]),
         },
-        global: { stubs: { KatexText: true } },
       }),
     )
 
@@ -311,7 +310,6 @@ describe('MessageBubble 附件渲染（AttachmentCard）', () => {
             },
           ]),
         },
-        global: { stubs: { KatexText: true } },
       }),
     )
 
@@ -333,7 +331,6 @@ describe('MessageBubble 附件渲染（AttachmentCard）', () => {
             { key: 'originals/t-1/c.png', name: 'c.png', analysis_status: 'pending' },
           ]),
         },
-        global: { stubs: { KatexText: true } },
       }),
     )
     expect(pending.get('[data-testid="attachment-status"]').text()).toBe('识别中')
@@ -351,7 +348,6 @@ describe('MessageBubble 附件渲染（AttachmentCard）', () => {
             createdAt: null,
           },
         },
-        global: { stubs: { KatexText: true } },
       }),
     )
     expect(plain.find('[data-testid="attachment-card"]').exists()).toBe(false)

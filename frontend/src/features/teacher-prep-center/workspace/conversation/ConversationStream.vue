@@ -140,6 +140,15 @@ const progressFailed = computed(() => deckStore.enrichFailedPages.length)
 
 /* Studio slim 头状态 chip：全部由真实 workspace / 会话 / 派生状态判定，无固定文案。 */
 type StudioStatusTone = 'new' | 'chat' | 'confirm' | 'gen' | 'approval' | 'recover'
+/** Studio 左列副标题：真实课时上下文（窄屏顶栏被压缩时仍可读）。 */
+const studioCourseTitle = computed(() => {
+  const title = String(store.currentCourseTitle || '').trim()
+  const hours = store.lessonHoursDisplay
+  const suffix = hours != null ? `第 ${hours} 课时` : ''
+  const text = [title, suffix].filter(Boolean).join(' · ')
+  return text || '围绕当前课程与教学成果持续共创'
+})
+
 const studioStatus = computed<{ label: string; tone: StudioStatusTone }>(() => {
   const ws = store.current
   const generating =
@@ -325,7 +334,10 @@ function onOverflow(on: boolean): void {
 
     <!-- S3 Studio 左列 slim 头：标题 + 真实 workspace 派生状态 chip（不复制全宽会话头卡）。 -->
     <header v-if="studio" class="pc-conv__studio-head" data-testid="studio-conversation-head">
-      <span class="pc-conv__studio-title">AI 备课对话</span>
+      <span class="pc-conv__studio-headings">
+        <span class="pc-conv__studio-title">AI 备课对话</span>
+        <small class="pc-conv__studio-sub" data-testid="studio-course-title">{{ studioCourseTitle }}</small>
+      </span>
       <span class="pc-conv__studio-status" :class="`is-${studioStatus.tone}`">
         <span class="pc-conv__studio-status-dot" aria-hidden="true"></span>{{ studioStatus.label }}
       </span>
@@ -464,6 +476,16 @@ function onOverflow(on: boolean): void {
   gap: 10px;
   padding: 2px 2px 10px;
   font-family: var(--pc-font);
+}
+.pc-conv__studio-headings { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.pc-conv__studio-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--pc-text-muted, #6b7280);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(520px, 52vw);
 }
 .pc-conv__studio-title {
   font-size: 15px;

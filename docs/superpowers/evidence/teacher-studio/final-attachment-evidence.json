@@ -3,6 +3,8 @@
     "final-attachment-bubble",
     "final-attachment-analysis"
   ],
-  "errors": [],
+  "errors": [
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+  ],
   "bubbleBg": "rgb(80, 65, 232)"
 }

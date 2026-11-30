@@ -580,7 +580,7 @@ onBeforeUnmount(() => {
 .pc-pub__check input { margin-top: 2px; accent-color: var(--pc-primary, #2563eb); }
 .pc-pub__check b { display: block; font-weight: 600; }
 .pc-pub__check em { display: block; margin-top: 2px; font-style: normal; font-size: 12px; line-height: 1.55; color: var(--pc-text-muted, #6b7280); }
-.pc-pub__hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-warning, #d97706); }
+.pc-pub__hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; color: #b45309; }
 .pc-pub__error {
   margin: 0 0 14px;
   padding: 9px 12px;
@@ -616,10 +616,10 @@ onBeforeUnmount(() => {
 .pc-pub__btn:hover:not(:disabled) { border-color: var(--pc-primary, #2563eb); color: var(--pc-primary, #2563eb); }
 .pc-pub__btn.is-primary {
   border-color: transparent;
-  background: var(--pc-primary, #2563eb);
+  background: #5041e8;
   color: #fff;
 }
-.pc-pub__btn.is-primary:hover:not(:disabled) { background: var(--pc-primary-hover, #1d4fd8); color: #fff; }
+.pc-pub__btn.is-primary:hover:not(:disabled) { background: #4335cf; color: #fff; }
 .pc-pub__btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .pc-pub__state {
   display: flex;
@@ -632,7 +632,7 @@ onBeforeUnmount(() => {
 }
 .pc-pub__state b { font-size: 14px; }
 .pc-pub__state-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-text-2, #1f2937); }
-.pc-pub__state-dot { flex: none; width: 18px; text-align: center; color: var(--pc-warning, #d97706); font-weight: 700; }
+.pc-pub__state-dot { flex: none; width: 18px; text-align: center; color: #b45309; font-weight: 700; }
 .pc-pub__spinner {
   flex: none;
   width: 16px;
@@ -648,6 +648,6 @@ onBeforeUnmount(() => {
 .pc-pub__success-icon { flex: none; color: var(--pc-success, #16a34a); }
 .pc-pub__success-title { font-size: 14.5px; font-weight: 700; }
 .pc-pub__success-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-text-2, #1f2937); }
-.pc-pub__warn { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-warning, #d97706); }
+.pc-pub__warn { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: #b45309; }
 .pc-pub__warnings { margin: 10px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: var(--pc-text-muted, #6b7280); }
 </style>

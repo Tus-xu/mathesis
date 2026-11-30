@@ -6,8 +6,10 @@
  * - 不复制 TextbookEvidencePanel 的独立取数逻辑（不新开请求、不下载切片）；
  * - 无命中时只显示「尚未匹配教材依据」+ 原因，绝不伪造 chunk_id / 页码 / citation。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
+import { cleanInlineSlice } from '@/features/teacher-prep-center/math/sliceMarkdown'
+import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import ArtifactEmpty from './ArtifactEmpty.vue'
 
 const store = usePrepSessionStore()
@@ -21,6 +23,42 @@ const items = computed(() =>
     (e) => !!e && !!(String(e.ref ?? '').trim() || String(e.title ?? '').trim() || String(e.snippet ?? '').trim()),
   ),
 )
+
+/** 内部 kind → 教师可读标签（不把英文枚举直接暴露）。 */
+const KIND_LABELS: Record<string, string> = {
+  concepts: '概念',
+  inquiries: '探究',
+  theorems: '定理',
+  examples: '例题',
+  definitions: '定义',
+  exercises: '练习',
+  notes: '说明',
+  thinking: '思考',
+}
+function kindLabel(kind: unknown): string {
+  const raw = String(kind ?? '').trim()
+  return KIND_LABELS[raw] || (raw ? '教材要点' : '')
+}
+
+/** 切片正文清洗：math 段交给 KaTeX，文本段去掉 ##/$/rac 等源码。 */
+function displayText(text: unknown): string {
+  return cleanInlineSlice(String(text ?? ''))
+}
+function displaySnippet(item: { title?: string | null; snippet?: string | null }): string {
+  const snippet = displayText(item.snippet)
+  const title = displayText(item.title).replace(/[\s:：]+$/, '')
+  if (title && snippet.startsWith(title)) {
+    return snippet.slice(title.length).replace(/^[\s:：]+/, '')
+  }
+  return snippet
+}
+const expandedRefs = ref<Set<string>>(new Set())
+function toggleRef(key: string): void {
+  const next = new Set(expandedRefs.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedRefs.value = next
+}
 
 const emptyDescription = computed(() =>
   context.value
@@ -45,11 +83,19 @@ const emptyDescription = computed(() =>
           data-testid="source-evidence-item"
         >
           <div class="pc-at-sources__meta">
-            <span v-if="item.kind" class="pc-at-sources__kind">{{ item.kind }}</span>
-            <span class="pc-at-sources__ref" :title="item.ref">{{ item.ref }}</span>
+            <span v-if="kindLabel(item.kind)" class="pc-at-sources__kind">{{ kindLabel(item.kind) }}</span>
+            <button
+              type="button"
+              class="pc-at-sources__ref-toggle"
+              :aria-expanded="expandedRefs.has(`${item.ref}-${i}`)"
+              @click="toggleRef(`${item.ref}-${i}`)"
+            >
+              {{ expandedRefs.has(`${item.ref}-${i}`) ? '收起出处' : '查看出处' }}
+            </button>
           </div>
-          <p v-if="item.title" class="pc-at-sources__title">{{ item.title }}</p>
-          <p v-if="item.snippet" class="pc-at-sources__snippet">{{ item.snippet }}</p>
+          <p v-if="item.ref && expandedRefs.has(`${item.ref}-${i}`)" class="pc-at-sources__ref">{{ item.ref }}</p>
+          <p v-if="displayText(item.title)" class="pc-at-sources__title"><KatexText :text="displayText(item.title)" /></p>
+          <p v-if="displaySnippet(item)" class="pc-at-sources__snippet"><KatexText :text="displaySnippet(item)" /></p>
         </li>
       </ul>
     </template>
@@ -120,14 +166,22 @@ const emptyDescription = computed(() =>
   font-size: 10.5px;
   line-height: 17px;
 }
+.pc-at-sources__ref-toggle {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--pc-studio-blue, #2463eb);
+  cursor: pointer;
+  text-decoration: underline;
+}
 .pc-at-sources__ref {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin: 5px 0 0;
   font-size: 11px;
   color: var(--pc-studio-muted, #8796ad);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+  line-height: 1.5;
 }
 .pc-at-sources__title {
   margin: 4px 0 0;
