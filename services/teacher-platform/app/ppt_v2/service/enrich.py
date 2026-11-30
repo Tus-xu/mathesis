@@ -28,7 +28,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.ppt_v2.adapters.ai import AIPlatformAdapter
+from app.ppt_v2.adapters.ai import build_platform_adapter
 from app.ppt_v2.domain.spec import SlideElement, SlideSpec, TeachingDeckSpec
 from app.ppt_v2.qa.content import DUPLICATE_MIN_CHARS
 from app.ppt_v2.qa.content import _norm as _qa_norm_ws
@@ -642,7 +642,8 @@ async def enrich_deck_spec(
     `on_page_done(done, total, slide_id)`：每页**真实**完成后回调（成功或兜底都算完成），
     供调用方（taskiq 作业）向 job 事件流发真实 n/N 进度——禁止前端自造进度。
     """
-    ai = adapter or AIPlatformAdapter()
+    # 生产默认适配器：跟随平台 LLM profile（deepseek/matrix）+ PG ai_runs(ppt_v2_enrich)。
+    ai = adapter or build_platform_adapter(feature="ppt_v2_enrich", prompt_name="enrich")
     targets = [s for s in spec.slides if not _is_cover(s)]
     started = time.monotonic()
     sem = asyncio.Semaphore(max(1, semaphore))
