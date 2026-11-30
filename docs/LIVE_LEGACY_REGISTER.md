@@ -31,7 +31,8 @@
 | `services/api/app/gateway/v1_compat_router.py` | **LIVE COMPAT** | 学生错题本、资料上传、`student_kb_router` | 名字带 v1 | 迁移三个消费者后删除 |
 | `services/api` M3 teacher domain | **LIVE** | 教师 v3 页面 `api8000.ts`、8100 `api8000` adapter、教师业务测试 | 名字带 M3，易被当成旧版本 | 只随教师端统一 API 迁移退役，不能按目录名删 |
 | `services/research-vnext` `/api/research-v1` | **LIVE COMPAT** | 8000 网关双前缀、契约测试、5 个脚本 | 名字带 v1 | 完成 v1 客户端迁移并更新网关契约后删除 |
-| `services/api/app/skills/socratic_solver/guided_v4/**` | **LIVE COMPAT** | 既有 `TutorSession.plan.engine=guided_v4` 会话；`TEACHING_AGENT_ENABLED=0` + `GUIDED_ENGINE_V4=1` 的显式回归 | 目录名带 v4，且仍能接收新会话，容易被误当成当前推荐路线 | 旧会话迁移完成 + 新引擎 parity 证据 + `docs/architecture/GUIDED-SOLVING-ROUTES.md` 更新；不得按目录名直接删除 |
+| `services/api/app/skills/socratic_solver/guided_v4/`（engine/state/budget/dialogue/verification/jobs/belief） | **LIVE COMPAT** | 既有 `TutorSession.plan.engine=guided_v4` 会话；`TEACHING_AGENT_ENABLED=0` + `GUIDED_ENGINE_V4=1` 的显式回归 | 目录名带 v4，且仍能接收新会话，容易被误当成当前推荐路线 | 旧会话迁移完成 + 新引擎 parity 证据 + `docs/architecture/GUIDED-SOLVING-ROUTES.md` 更新；不得按目录名直接删除 |
+| `services/api/app/skills/socratic_solver/guided_v4/knowledge.py`、`long_output.py`、`__init__.py` | **LIVE（TA 共享）** | `teaching_agent/tools.py` 的 RAG、`teaching_agent/engine.py` 的 JSON/长输出解析、`teaching_agent/knowledge_card.py` 的知识回溯 | 位于 `guided_v4/` 目录，容易被误认为随旧引擎一起退役 | 只有 TA 完成自有替代并验证后才可迁移；**禁止随 guided_v4 旧会话退役一并删除** |
 | `services/api/app/skills/socratic_solver/main.py` V2/V3 policy 分支 | **LIVE COMPAT** | 无 `plan.engine` 标记的历史会话；旧 reading/policy 路径 | 文件没有 legacy 字样，容易被当成新引擎入口 | 历史会话全部迁移到 `teaching_agent_v1` 后，按 `GUIDED-SOLVING-ROUTES.md` 退役；不得新增教学能力 |
 | `frontend/src/components/chat/SocraticCompleteCard.vue` 的 `guided_v4` 分支 | **LIVE COMPAT** | 历史消息回显旧 v4 完成卡 | 组件同时承载 TA 卡，容易把旧分支当当前实现 | 历史 v4 消息回放兼容需求消失后删除该分支 |
 

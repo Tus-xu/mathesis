@@ -43,15 +43,16 @@ GUIDED_ENGINE_V4=0
 
 ## 4. 旧路由隔离规则
 
-1. `guided_v4/**` 只允许两类改动：
+1. `guided_v4/` 的**旧会话引擎**（engine/state/budget/dialogue/verification/jobs/belief）只允许两类改动：
    - 修复旧会话的真实 bug；
    - 为旧会话提供只读兼容（不改教学行为语义）。
-2. 不得向 `guided_v4/**` 添加新题型、新交互、新知识卡、新完成逻辑或新模型调用。
-3. 不得删除 `guided_v4/**` 或 V2/V3 policy，直到：
+2. 不得向旧会话引擎添加新题型、新交互、新知识卡、新完成逻辑或新模型调用。
+3. **共享模块不是 legacy**：`guided_v4/knowledge.py`、`guided_v4/long_output.py`、`guided_v4/__init__.py` 被 `teaching_agent/` 直接复用（RAG、JSON/长输出解析、知识回溯），属于 **LIVE**；不得随旧 v4 会话退役一起删除。详见 `docs/LIVE_LEGACY_REGISTER.md`。
+4. 不得删除旧会话引擎或 V2/V3 policy，直到：
    - 旧会话迁移完成，且
    - 有 parity 证据证明新引擎覆盖旧行为，且
    - 更新 `docs/LIVE_LEGACY_REGISTER.md` 与 AGENTS。
-4. 任何新代码如果把 `GUIDED_ENGINE_V4` 当作产品默认值、或在 UI 上暴露旧引擎选择，视为架构回退。
+5. 任何新代码如果把 `GUIDED_ENGINE_V4` 当作产品默认值、或在 UI 上暴露旧引擎选择，视为架构回退。
 
 ## 5. 验证清单
 
