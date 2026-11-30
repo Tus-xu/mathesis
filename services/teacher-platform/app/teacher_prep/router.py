@@ -435,12 +435,92 @@ _COURSEWARE_SUBJECT = "math"  # 8000 课堂契约固定学科标记（高中备�
 
 
 class PublishClassroomRequest(BaseModel):
-    """发布到班级课堂：目标班级 + 可选指定 deck/revision 之外的展示标题。"""
+    """发布到班级课堂：目标班级 + 可选指定 deck/revision 之外的展示标题。
+
+    S6 发布审批复核（additive）：前端把 `publish-review` 读到的 deck/plan
+    revision+sha 原样带回；任一不一致 → 409，绝不发布审阅后的错版。
+    旧客户端不传这些字段 → 保持原发布行为（向后兼容）。
+    """
 
     class_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
     deck_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
     title: str | None = Field(default=None, max_length=200)
     include_practice: bool = True
+    expected_deck_revision: int | None = Field(default=None, ge=1)
+    expected_deck_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    expected_plan_revision: int | None = Field(default=None, ge=1)
+    expected_plan_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+@router.get("/prep/sessions/{session_id}/publish-review")
+async def publish_review(
+    session_id: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
+) -> dict:
+    """发布前只读审阅：真实 deck/plan revision+sha+页数 + 课堂摘要。
+
+    与 `publish-classroom` 同口径做归属裁决（session owner + 8000 成员关系 +
+    deck artifact 归属）；无 deck 时返回 `deck: null`（200），由前端展示空态，
+    不伪造 revision/hash，也不把「尚未生成」误报为冲突。
+    """
+    await _service.get_session_detail(
+        session,
+        adapter=_adapter(),
+        token=_bearer_token(request),
+        teacher_id=user.id,
+        session_id=session_id,
+    )
+    resolved = await _resolve_publish_deck(
+        session,
+        session_id=session_id,
+        deck_id=None,
+        actor_id=user.id,
+        role=user.role,
+    )
+    plan_row = await _latest_lesson_plan_row(session, session_id)
+
+    warnings: list[str] = []
+    deck_payload: dict | None = None
+    classroom = {
+        "script_ready": False,
+        "practice_count": 0,
+        "interaction_count": 0,
+        "generated_at": None,
+    }
+    if resolved is None:
+        warnings.append("当前备课会话还没有生成的课件，无法提供课堂摘要（请先生成 PPT 再发布课堂）")
+    else:
+        row, spec = resolved
+        deck_payload = {
+            "deck_id": str(row.id),
+            "revision": int(row.revision),
+            "sha256": _deck_sha256(row),
+            "pages": len(spec.slides),
+            "title": _publish_title(None, spec),
+        }
+        classroom = {
+            # 讲稿是否就绪：以页级 speaker_note 为准（deck.speaker_notes 汇总历史恒空）
+            "script_ready": any((s.speaker_note or "").strip() for s in spec.slides),
+            # 练习/互动由 8000 在发布后异步准备，8100 无法预先取得真实数量 → 0 + warning
+            "practice_count": 0,
+            "interaction_count": 0,
+            "generated_at": row.updated_at.isoformat() if row.updated_at else None,
+        }
+        warnings.append(
+            "课堂练习/互动数量由 8000 在发布后异步准备，发布审阅阶段无法取得真实数量，此处显示 0"
+        )
+
+    return ok(
+        {
+            "deck": deck_payload,
+            "plan": _plan_review_payload(plan_row),
+            "classroom": classroom,
+            "warnings": warnings,
+        },
+        request_id=request.state.request_id,
+    )
 
 
 @router.post("/prep/sessions/{session_id}/publish-classroom")
@@ -482,6 +562,18 @@ async def publish_classroom(
         # 3) deck 解析 + 归属（spec_access 无证据即拒）
         row, spec = await _load_publish_deck(
             session, session_id=session_id, deck_id=body.deck_id, actor_id=user.id, role=user.role
+        )
+        # 3.5) 发布审批复核（S6）：重新读取当前 revision/hash 与审阅时的 expected 比对；
+        # 必须在调用 8000 之前完成，绝不「先发后验」。旧请求不带 expected → 跳过复核。
+        current_versions = await _publish_version_snapshot(
+            session, session_id=session_id, row=row
+        )
+        _require_expected_versions(
+            current=current_versions,
+            expected_deck_revision=body.expected_deck_revision,
+            expected_deck_sha=body.expected_deck_sha,
+            expected_plan_revision=body.expected_plan_revision,
+            expected_plan_sha=body.expected_plan_sha,
         )
         # Golden B Gate（存量兜底）：历史 deck 在投影时尚未经过 polish。发布快照前
         # 对副本再跑一次确定性整形（幂等），保证课堂拿到「同图不重复、无相邻
@@ -531,6 +623,9 @@ async def publish_classroom(
             "status": created["status"],
             "title": payload["title"],
             "class_id": body.class_id,
+            # 提交时的真实版本锚点（前端据此展示“已按 vN/hash 发布”）
+            "deck_revision": current_versions["deck_revision"],
+            "deck_sha": current_versions["deck_sha"],
             "warnings": warnings,
         },
         request_id=request.state.request_id,
@@ -545,10 +640,41 @@ async def _load_publish_deck(
     actor_id: str,
     role: str,
 ):
+    """发布路径的 deck 解析：无 deck 视为冲突（409），保持既有发布错误语义。"""
+    import uuid
+
+    from app.core.errors import ApiError, ErrorCode
+
+    try:
+        uuid.UUID(session_id)
+    except (ValueError, AttributeError) as exc:
+        raise ApiError(ErrorCode.NOT_FOUND, f"备课会话不存在（session_id={session_id}）") from exc
+    resolved = await _resolve_publish_deck(
+        session, session_id=session_id, deck_id=deck_id, actor_id=actor_id, role=role
+    )
+    if resolved is None:
+        raise ApiError(
+            ErrorCode.CONFLICT,
+            "当前备课会话还没有生成的课件（请先生成 PPT 再发布课堂）",
+        )
+    return resolved
+
+
+async def _resolve_publish_deck(
+    session: AsyncSession,
+    *,
+    session_id: str,
+    deck_id: str | None,
+    actor_id: str,
+    role: str,
+):
     """解析待发布的 deck（body.deck_id 优先，否则本 session 最新 deck 投影）。
 
     `spec_access` 与 ppt_v2 路由守卫同口径：`ppt_v2_deck_specs` 无 owner 列，
     归属由 projection→session.teacher_id / artifact ACL 反查，无证据即拒（403）。
+
+    返回 `None` 表示该 session 尚无 deck 投影（发布审阅展示空态；发布路径由
+    `_load_publish_deck` 转成 409）。
     """
     import uuid
 
@@ -579,10 +705,7 @@ async def _load_publish_deck(
             )
         ).scalar_one_or_none()
         if projection is None or projection.spec_target_id is None:
-            raise ApiError(
-                ErrorCode.CONFLICT,
-                "当前备课会话还没有生成的课件（请先生成 PPT 再发布课堂）",
-            )
+            return None
         target_deck_id = str(projection.spec_target_id)
 
     allowed, reason = await artifact_service.spec_access(
@@ -654,6 +777,108 @@ async def _spec_access_via_orm(
         return acl_allows(artifact, actor_id, [role] if role else None)
 
     return False, "no_ownership_record"
+
+
+# ── 发布审阅 / 版本复核（S6）─────────────────────────────────────────────────
+# 哈希口径：两侧都使用规范化 JSON（sort_keys、紧凑分隔符、保留非 ASCII）的
+# sha256 —— deck 用 `ppt_v2.service.spec_edit.canonical_sha256`（与 `deck_view`
+# 的 `spec_sha256` 同源；`ppt_v2_deck_specs` 表本身不存 hash 列，
+# `spec_sha256` 在 revision 快照表），plan 用同一 canonical 函数计算 `body`。
+
+
+def _deck_sha256(row) -> str:
+    from app.ppt_v2.service.spec_edit import canonical_sha256
+
+    return canonical_sha256(row.spec or {})
+
+
+def _plan_sha256(row) -> str:
+    from app.ppt_v2.service.spec_edit import canonical_sha256
+
+    return canonical_sha256(row.body or {})
+
+
+def _plan_title(body: dict | None) -> str:
+    body = body or {}
+    meta = body.get("metadata")
+    title = (meta.get("title") if isinstance(meta, dict) else None) or body.get("title") or body.get("topic")
+    if not title:
+        return "教案"
+    return str(title).strip()[:200] or "教案"
+
+
+def _plan_review_payload(row) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "spec_id": str(row.id),
+        "revision": int(row.revision),
+        "sha256": _plan_sha256(row),
+        "title": _plan_title(row.body),
+    }
+
+
+async def _latest_lesson_plan_row(session: AsyncSession, session_id: str):
+    """本 session 最新教案（updated_at desc, revision desc）；无则 None。"""
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.teacher_prep.specs.models import LessonPlanSpecRow
+
+    try:
+        sid = uuid.UUID(str(session_id))
+    except (ValueError, AttributeError, TypeError):
+        return None
+    return (
+        await session.execute(
+            select(LessonPlanSpecRow)
+            .where(LessonPlanSpecRow.session_id == sid)
+            .order_by(
+                LessonPlanSpecRow.updated_at.desc().nullslast(),
+                LessonPlanSpecRow.revision.desc(),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def _publish_version_snapshot(session: AsyncSession, *, session_id: str, row) -> dict:
+    """发布前的真实版本快照（deck 为待发布 deck；plan 为 session 最新教案）。"""
+    plan_row = await _latest_lesson_plan_row(session, session_id)
+    return {
+        "deck_revision": int(row.revision),
+        "deck_sha": _deck_sha256(row),
+        "plan_revision": int(plan_row.revision) if plan_row is not None else None,
+        "plan_sha": _plan_sha256(plan_row) if plan_row is not None else None,
+    }
+
+
+def _require_expected_versions(
+    *,
+    current: dict,
+    expected_deck_revision: int | None,
+    expected_deck_sha: str | None,
+    expected_plan_revision: int | None,
+    expected_plan_sha: str | None,
+) -> None:
+    """审阅后版本/hash 变化 → 409（不发布错版）；未提供 expected → 保持旧行为。"""
+    checks = (
+        (expected_deck_revision, current.get("deck_revision")),
+        (expected_deck_sha, current.get("deck_sha")),
+        (expected_plan_revision, current.get("plan_revision")),
+        (expected_plan_sha, current.get("plan_sha")),
+    )
+    if all(expected is None for expected, _ in checks):
+        return
+    if any(expected is not None and expected != actual for expected, actual in checks):
+        from app.core.errors import ApiError, ErrorCode
+
+        raise ApiError(
+            ErrorCode.CONFLICT,
+            "课件或教案已在审阅后更新，本次发布已取消；请重新审阅版本后再发布",
+            data={"error_key": "publish_version_conflict", "current": current},
+        )
 
 
 def _publish_title(explicit: str | None, spec) -> str:

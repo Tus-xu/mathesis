@@ -326,6 +326,11 @@ export interface PublishClassroomBody {
   title?: string
   /** 是否把随堂练习一并下发（默认由对话框勾选） */
   include_practice?: boolean
+  /** S6 发布审阅复核：审阅时看到的精确版本；任一不一致 → 409，不发布错版。 */
+  expected_deck_revision?: number | null
+  expected_deck_sha?: string | null
+  expected_plan_revision?: number | null
+  expected_plan_sha?: string | null
 }
 
 export interface PublishClassroomResult {
@@ -334,6 +339,45 @@ export interface PublishClassroomResult {
   title: string
   class_id: string
   warnings: string[]
+  /** 提交时的真实版本锚点（服务端复核通过后返回）。 */
+  deck_revision?: number | null
+  deck_sha?: string | null
+}
+
+/** 发布前只读审阅（GET /prep/sessions/{id}/publish-review）。 */
+export interface PublishReviewDeck {
+  deck_id: string
+  revision: number
+  sha256: string
+  pages: number
+  title: string
+}
+
+export interface PublishReviewPlan {
+  spec_id: string
+  revision: number
+  sha256: string
+  title: string
+}
+
+export interface PublishReview {
+  deck: PublishReviewDeck | null
+  plan: PublishReviewPlan | null
+  classroom: {
+    script_ready: boolean
+    practice_count: number
+    interaction_count: number
+    generated_at: string | null
+  }
+  warnings: string[]
+}
+
+/** 发布审阅：teacher 归属校验 + 真实 revision/hash；无 deck 返回 deck:null（200）。 */
+export function getPublishReview(sessionId: string, signal?: AbortSignal) {
+  return request<PublishReview>(
+    `/sessions/${encodeURIComponent(sessionId)}/publish-review`,
+    { method: 'GET', signal },
+  )
 }
 
 /** 发布到班级（`POST /prep/sessions/{sid}/publish-classroom`；返回已受理的 courseware_id）。 */

@@ -323,7 +323,7 @@ function openAllVersions() {
 }
 
 /* ── 导出备课成果（真实链路）────────────────────────────────────── */
-type CardKey = 'deck:pptx' | 'deck:pdf' | 'lesson_plan:pdf'
+type CardKey = 'deck:pptx' | 'deck:pdf' | 'lesson_plan:pdf' | 'lesson_plan:docx'
 interface ExportCard {
   key: CardKey
   kind: 'deck' | 'lesson_plan'
@@ -335,6 +335,7 @@ const EXPORT_CARDS: ExportCard[] = [
   { key: 'deck:pptx', kind: 'deck', format: 'pptx', title: O.exportPptx, desc: '' },
   { key: 'deck:pdf', kind: 'deck', format: 'pdf', title: O.exportPdf, desc: '' },
   { key: 'lesson_plan:pdf', kind: 'lesson_plan', format: 'pdf', title: O.exportPlan, desc: '' },
+  { key: 'lesson_plan:docx', kind: 'lesson_plan', format: 'docx', title: '教案 DOCX（可编辑）', desc: '' },
 ]
 
 interface Slot {
@@ -347,6 +348,7 @@ const slots = ref<Record<CardKey, Slot>>({
   'deck:pptx': { stage: '', error: '', filename: '', blob: null },
   'deck:pdf': { stage: '', error: '', filename: '', blob: null },
   'lesson_plan:pdf': { stage: '', error: '', filename: '', blob: null },
+  'lesson_plan:docx': { stage: '', error: '', filename: '', blob: null },
 })
 const activeKey = ref<CardKey | null>(null)
 const abort = ref<AbortController | null>(null)
