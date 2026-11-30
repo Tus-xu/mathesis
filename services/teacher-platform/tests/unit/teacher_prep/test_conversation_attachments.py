@@ -418,3 +418,43 @@ async def test_upload_allows_safe_svg_but_rejects_script(monkeypatch):
             headers={"Authorization": "Bearer jwt-teacher-token"},
         )
     assert r2.status_code == 415, r2.text
+
+
+def test_message_view_signs_attachment_url_without_persisting(monkeypatch):
+    """读取时补短期 URL；DB props 不变（key 仍是唯一事实）。"""
+    import app.storage.minio as minio_module
+    from app.teacher_prep.conversation.views import message_view
+    from app.teacher_prep.conversation.models import ConversationMessageRow
+
+    fake = _FakeStorage(b"")
+    monkeypatch.setattr(minio_module, "get_storage", lambda: fake)
+    props = {
+        "text": "看图",
+        "attachments": [
+            {
+                "key": f"originals/{TEACHER}/x.png",
+                "name": "x.png",
+                "content_type": "image/png",
+                "size": 10,
+                "analysis_status": "done",
+                "analysis": "题干",
+            }
+        ],
+    }
+    row = ConversationMessageRow(
+        id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        seq=1,
+        role="user",
+        kind="text",
+        component_type="user_text",
+        component_props=props,
+        text="看图",
+        status="applied",
+        editable=False,
+    )
+    view = message_view(row)
+    att = view.component["props"]["attachments"][0]
+    assert att["url"].startswith(f"https://minio.test/teacher-photos/originals/{TEACHER}/")
+    # 持久化 props 不被修改（URL 不落库）
+    assert "url" not in props["attachments"][0]
