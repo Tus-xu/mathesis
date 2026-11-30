@@ -1,3 +1,8 @@
+> **LEGACY COMPAT EVIDENCE（2026-11-27，历史 v4）**：本文只证明 guided_v4 旧链路；
+> 2026-11-30 起新会话唯一推荐路线是 `teaching_agent_v1`。运行旧验收必须显式
+> `TEACHING_AGENT_ENABLED=0 + GUIDED_ENGINE_V4=1`，不要把本文当作当前产品默认状态。
+> 当前路由见 `docs/architecture/GUIDED-SOLVING-ROUTES.md`。
+
 # 引导式解题 v4 · 黑箱视觉验收报告
 
 日期：2026-11-27（本地运行）

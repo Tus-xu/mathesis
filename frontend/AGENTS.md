@@ -23,6 +23,7 @@
 4. **秘密脱敏**：API key、token 只从环境变量读取；不得 commit `.env`；不得在控制台/截图/commit 中回显真实密钥或 presigned URL
 5. **验证门**：任何 UI/行为改动必须通过 `pnpm typecheck` + 相关 `pnpm test`；涉及构建必须 `pnpm build` 通过
 6. **浏览器证据**：涉及 UI 必须以 teacher 身份真实浏览器走完整路径（至少 1440×900），交付截图 + console/network 无新增 error；photo/模板预览不得仅用色块
+7. **知识库/知识图谱地基**：知识卡、教材引用、知识点跳转必须消费 `docs/architecture/KNOWLEDGE-FOUNDATION.md` 定义的后端服务；前端不得自造知识库、图谱或 mock citation。学生端知识卡统一走 `AgentKnowledgeCard` / `socratic_knowledge` 卡类型。
 
 ## LIVE COMPATIBILITY / FROZEN-FOR-EXTENSION 域（仍在使用，不是死代码）
 

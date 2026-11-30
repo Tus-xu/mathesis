@@ -2,6 +2,12 @@
 
 本目录规则在 `../../AGENTS.md`（仓库根）之上生效，近目录规则优先。先读根规则，再读本文件。
 
+## 共享知识地基（必读）
+
+- `docs/architecture/KNOWLEDGE-FOUNDATION.md` 与 `foundation/knowledge/README.md` 是教师端接入教材/知识点/图谱的唯一入口。
+- 教师端 embedding 是 **768 维**，学生端/通用 API 是 **1024 维**；禁止交叉写索引，禁止直接写学生端 `chunks`/`knowledge_docs`。
+- 需要教材/图谱能力时先复用 `RAGPipeline.retrieve()`、`curriculum_topic_linker.tag_problem()`、`curriculum_prereq_paths()`，不得新建平行知识库/图谱。
+
 ## 服务与命令
 
 - 本服务是 FastAPI（app/），Python 3.12，通过 `uv run` 执行

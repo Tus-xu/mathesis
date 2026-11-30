@@ -1,3 +1,7 @@
+> **历史计划 / LEGACY COMPAT ONLY（2026-11-27）**：v4 仅保留旧会话兼容；
+> 2026-11-30 起新会话唯一推荐路线为 `teaching_agent_v1`。不要再按本计划扩展 v4。
+> 当前路由见 `docs/architecture/GUIDED-SOLVING-ROUTES.md`。
+
 # 引导式解题 v4（异步智能体教学）实施计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
