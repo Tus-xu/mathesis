@@ -36,9 +36,7 @@ def _is_revealed(st: dict) -> bool:
 
 def _focus_milestone(st: dict) -> dict | None:
     """按 focus 找当前里程碑（label / 子问题 label / 子问题文本前缀）。"""
-    milestones = [
-        item for item in (st.get("milestones") or []) if isinstance(item, dict)
-    ]
+    milestones = [item for item in (st.get("milestones") or []) if isinstance(item, dict)]
     if not milestones:
         return None
     focus = _text(st.get("focus"))
@@ -51,9 +49,7 @@ def _focus_milestone(st: dict) -> dict | None:
             return milestone
 
     # 宽松关键词回退：focus 的任一段（≥2 字）出现在 milestone label 中即视为当前目标。
-    focus_parts = [
-        part.strip() for part in _FOCUS_SPLIT_RE.split(focus) if len(part.strip()) >= 2
-    ]
+    focus_parts = [part.strip() for part in _FOCUS_SPLIT_RE.split(focus) if len(part.strip()) >= 2]
     for milestone in milestones:
         label = _text(milestone.get("label"))
         if label and any(part in label for part in focus_parts):

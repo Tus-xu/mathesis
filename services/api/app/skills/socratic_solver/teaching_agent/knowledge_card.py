@@ -177,17 +177,24 @@ async def _curriculum_topics(
     topics = []
     codes: list[str] = []
     for item in getattr(result, "topics", None) or []:
-        code = _text(getattr(item, "code", "") or (item.get("code") if isinstance(item, dict) else ""))
+        code = _text(
+            getattr(item, "code", "") or (item.get("code") if isinstance(item, dict) else "")
+        )
         if not code:
             continue
         codes.append(code)
         topics.append(
             {
                 "code": code,
-                "name": _text(getattr(item, "name", "") or (item.get("name") if isinstance(item, dict) else "")),
-                "confidence": getattr(item, "confidence", None)
-                if not isinstance(item, dict)
-                else item.get("confidence"),
+                "name": _text(
+                    getattr(item, "name", "")
+                    or (item.get("name") if isinstance(item, dict) else "")
+                ),
+                "confidence": (
+                    getattr(item, "confidence", None)
+                    if not isinstance(item, dict)
+                    else item.get("confidence")
+                ),
             }
         )
     return codes, topics
@@ -230,11 +237,7 @@ async def build_card(
         logger.info("teaching_agent.knowledge_card_failed", error=str(exc)[:200])
         backtrack = None
 
-    layers = [
-        item
-        for item in ((backtrack or {}).get("layers") or [])
-        if isinstance(item, dict)
-    ]
+    layers = [item for item in ((backtrack or {}).get("layers") or []) if isinstance(item, dict)]
     body_parts: list[str] = []
     for layer in layers:
         body = _text(layer.get("body_md"))

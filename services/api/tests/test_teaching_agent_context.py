@@ -18,7 +18,9 @@ from app.skills.socratic_solver.teaching_agent.state import (
     set_milestones,
 )
 
-PROBLEM = "已知 f(x)=((sin x−cos x)sin2x)/sin x，求定义域、最小正周期和单调递减区间；并求 m 的取值范围。"
+PROBLEM = (
+    "已知 f(x)=((sin x−cos x)sin2x)/sin x，求定义域、最小正周期和单调递减区间；并求 m 的取值范围。"
+)
 QUESTIONS = [
     {"id": "q1", "label": "第(1)问", "text": "求定义域、最小正周期和单调递减区间"},
     {"id": "q2", "label": "第(2)问", "text": "求参数 m 的取值范围"},

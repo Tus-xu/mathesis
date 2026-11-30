@@ -198,9 +198,7 @@ def _make_plan(
 ) -> dict:
     st = ta_state.new_state(
         question,
-        sub_questions=sub_questions
-        if sub_questions is not None
-        else TRIG_SUB_QUESTIONS,
+        sub_questions=sub_questions if sub_questions is not None else TRIG_SUB_QUESTIONS,
     )
     ta_state.set_milestones(st, milestones if milestones is not None else TRIG_MILESTONES)
     plan = ta_state.persist_payload(st)
@@ -282,9 +280,7 @@ async def test_g01_accepts_expand_sin2x_and_asks_for_real_work(monkeypatch):
                 assessment={
                     "status": "attempt",
                     "observed": "学生选择先展开 sin2x",
-                    "evidence": [
-                        {"claim": "先展开 sin2x", "kind": "strategy", "confidence": 0.8}
-                    ],
+                    "evidence": [{"claim": "先展开 sin2x", "kind": "strategy", "confidence": 0.8}],
                 },
                 focus="第(1)问·化简",
                 active_method="展开 sin2x 后约分",
@@ -306,7 +302,7 @@ async def test_g01_accepts_expand_sin2x_and_asks_for_real_work(monkeypatch):
 
     text = _tokens(events)
     assert "sin2x" in text
-    assert ("2sinx" in text or "约分" in text)
+    assert "2sinx" in text or "约分" in text
     # 合法策略不得走按当前焦点事实判错；不得回溯定义域或发恢复卡。
     assert judge_calls == []
     assert "socratic_backtrack" not in _card_types(events)
@@ -392,9 +388,7 @@ async def test_g03_period_misconception_gets_local_correction_not_domain_backtra
         return {
             "verdict": "invalid",
             "feedback": "sin2x 的周期是 π，但 f(x) 还含 cosx 因子，部分周期推不出整体周期。",
-            "evidence": [
-                {"claim": "sin2x 的周期是 π", "kind": "fact", "confidence": 0.6}
-            ],
+            "evidence": [{"claim": "sin2x 的周期是 π", "kind": "fact", "confidence": 0.6}],
             "misconception": "部分周期推不出整体周期",
             "via": "llm",
         }
@@ -412,9 +406,7 @@ async def test_g03_period_misconception_gets_local_correction_not_domain_backtra
                 assessment={
                     "status": "attempt",
                     "observed": "学生用 sin2x 的周期代替 f(x) 的周期",
-                    "evidence": [
-                        {"claim": "sin2x 的周期是 π", "kind": "fact", "confidence": 0.7}
-                    ],
+                    "evidence": [{"claim": "sin2x 的周期是 π", "kind": "fact", "confidence": 0.7}],
                 },
                 focus="第(1)问·最小正周期",
             )
@@ -678,9 +670,7 @@ async def test_g09_direct_solution_marks_revealed_not_complete():
 
     text = _tokens(events)
     assert "6/25" in text
-    complete = [
-        card for card in _cards(events) if card.get("card_type") == "socratic_complete"
-    ]
+    complete = [card for card in _cards(events) if card.get("card_type") == "socratic_complete"]
     assert len(complete) == 1
     assert complete[0]["completed"] is False
     assert complete[0]["status"] == "revealed"

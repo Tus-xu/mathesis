@@ -76,7 +76,11 @@ def _revealed(st: dict) -> bool:
 
 def _focus_keywords(focus: str) -> list[str]:
     parts = _FOCUS_SPLIT_RE.split(focus or "")
-    return [part.strip() for part in parts if len(part.strip()) >= 2 and part.strip() not in _FOCUS_STOPWORDS]
+    return [
+        part.strip()
+        for part in parts
+        if len(part.strip()) >= 2 and part.strip() not in _FOCUS_STOPWORDS
+    ]
 
 
 def _select_steps(steps: list, focus: str) -> list[dict]:
@@ -250,7 +254,11 @@ async def _get_prerequisites(args: dict, *, ctx: Any) -> dict:
     except Exception as exc:  # noqa: BLE001
         logger.warning("teaching_agent.prereq_failed", kp_code=code, error=str(exc)[:200])
         return _fail("get_prerequisites", "prereq_failed")
-    layers = [dict(item) for item in layers_raw if isinstance(item, dict)] if isinstance(layers_raw, list) else []
+    layers = (
+        [dict(item) for item in layers_raw if isinstance(item, dict)]
+        if isinstance(layers_raw, list)
+        else []
+    )
     return _ok(
         "get_prerequisites",
         {"kp_code": code, "max_depth": max_depth, "layers": layers, "count": len(layers)},

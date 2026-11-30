@@ -295,7 +295,10 @@ def test_public_snapshot_strips_private_interaction_spec():
         "form": "choice",
         "prompt": "下面哪个等式成立？",
         "spec": {
-            "options": [{"id": "a", "text": "sin2x = sin x"}, {"id": "b", "text": "sin2x = 2sinxcosx"}],
+            "options": [
+                {"id": "a", "text": "sin2x = sin x"},
+                {"id": "b", "text": "sin2x = 2sinxcosx"},
+            ],
             "correct_ids": ["b"],
             "_correct": "b",
         },

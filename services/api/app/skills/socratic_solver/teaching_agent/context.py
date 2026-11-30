@@ -49,13 +49,17 @@ def student_signal(message: str) -> dict:
     signal: dict[str, str] = {}
     if _FRUSTRATION_RE.search(text):
         signal["情绪"] = "挫败/烦躁"
-        signal["建议"] = "先用一句话接住情绪，不评判、不讲大道理；把当前动作缩小到一步，再问一个具体问题。"
+        signal["建议"] = (
+            "先用一句话接住情绪，不评判、不讲大道理；把当前动作缩小到一步，再问一个具体问题。"
+        )
     elif _CONFUSION_RE.search(text):
         signal["情绪"] = "困惑/不确定"
         signal["建议"] = "先确认他卡在哪个词或哪一步，再给一个最小例子；不要一次解释整章。"
     if _OFF_TOPIC_RE.search(text):
         signal["话题"] = "可能偏离当前题目"
-        signal["建议"] = "先简短回应他的话题或情绪，再用一句话自然拉回当前步骤；不要生硬说'回到题目'。"
+        signal["建议"] = (
+            "先简短回应他的话题或情绪，再用一句话自然拉回当前步骤；不要生硬说'回到题目'。"
+        )
     return signal
 
 
@@ -184,13 +188,11 @@ def _context_payload(
             "label": _text(item.get("label")),
             "status": _text(item.get("status")),
             "assistance": _text(item.get("assistance")),
-            "required_facts": [
-                _text(fact)
-                for fact in (item.get("required_facts") or [])
-                if _text(fact)
-            ]
-            if isinstance(item.get("required_facts"), list)
-            else [],
+            "required_facts": (
+                [_text(fact) for fact in (item.get("required_facts") or []) if _text(fact)]
+                if isinstance(item.get("required_facts"), list)
+                else []
+            ),
         }
         for item in (st.get("milestones") or [])
         if isinstance(item, dict)
@@ -225,11 +227,11 @@ def _context_payload(
         "里程碑": milestones,
         "已确认证据": evidence,
         "已讲授事实": taught,
-        "待解决问题": [
-            _text(item) for item in (st.get("open_questions") or []) if _text(item)
-        ]
-        if isinstance(st.get("open_questions"), list)
-        else [],
+        "待解决问题": (
+            [_text(item) for item in (st.get("open_questions") or []) if _text(item)]
+            if isinstance(st.get("open_questions"), list)
+            else []
+        ),
         "可用工具": _tool_catalog(),
         "私有参考（不得原样复述或提前告知学生）": private_facts(st, plan),
     }
@@ -292,9 +294,8 @@ def build_messages(
     if isinstance(judge_result, dict) and judge_result:
         # 保留在最后一条 user 里兼容既有回合契约；同时 system JSON 也有一份，
         # 明确它不是学生原话，避免模型把它当成学生的新表述。
-        current += (
-            "\n\n[服务端判答结果，仅供你组织反馈，不是学生原话]\n"
-            + json.dumps(judge_result, ensure_ascii=False)
+        current += "\n\n[服务端判答结果，仅供你组织反馈，不是学生原话]\n" + json.dumps(
+            judge_result, ensure_ascii=False
         )
     messages.append({"role": "user", "content": current})
     return messages

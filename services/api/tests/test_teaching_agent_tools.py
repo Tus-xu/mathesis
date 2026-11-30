@@ -76,9 +76,18 @@ async def _run(name: str, args: dict, *, st=None, plan=None, ctx=None, session=N
 
 
 def test_tool_names_are_fixed_catalog():
-    assert frozenset(
-        {"check_math", "solve_subproblem", "retrieve_textbook", "get_prerequisites", "make_figure"}
-    ) == TOOL_NAMES
+    assert (
+        frozenset(
+            {
+                "check_math",
+                "solve_subproblem",
+                "retrieve_textbook",
+                "get_prerequisites",
+                "make_figure",
+            }
+        )
+        == TOOL_NAMES
+    )
 
 
 async def test_check_math_valid_equivalent_expression(monkeypatch):
@@ -208,7 +217,9 @@ async def test_retrieve_textbook_returns_real_chunks(monkeypatch):
             {"chunk_id": "c3", "doc_title": "必修一", "quote": "正弦函数在 sin x=0 处无定义。"},
         ]
     )
-    out = await _run("retrieve_textbook", {"query": "定义域", "kp_code": "KP-DOMAIN"}, ctx=FakeCtx(rag=fake))
+    out = await _run(
+        "retrieve_textbook", {"query": "定义域", "kp_code": "KP-DOMAIN"}, ctx=FakeCtx(rag=fake)
+    )
 
     assert out["ok"] is True
     assert out["result"]["degraded"] is None
@@ -255,9 +266,7 @@ async def test_get_prerequisites_returns_layers(monkeypatch):
     async def fake_layers(db, kp_code, *, max_depth=3):
         assert kp_code == "KP-TRIG"
         assert max_depth == 2
-        return [
-            {"kp_code": "KP-FUNC", "kp_name": "函数概念", "depth": 1, "confidence": 0.9}
-        ]
+        return [{"kp_code": "KP-FUNC", "kp_name": "函数概念", "depth": 1, "confidence": 0.9}]
 
     monkeypatch.setattr(kp_graph, "prereq_layers", fake_layers)
 

@@ -138,9 +138,7 @@ def test_reject_invalid_assessment_status():
 
 
 def test_reject_interaction_form_not_in_catalog():
-    output, reason = _validate(
-        _turn(interaction={"form": "telepathy", "prompt": "?", "spec": {}})
-    )
+    output, reason = _validate(_turn(interaction={"form": "telepathy", "prompt": "?", "spec": {}}))
     assert output is None
     assert reason == "invalid_interaction_form"
 
@@ -168,7 +166,9 @@ def test_reject_more_than_two_tool_requests():
     assert reason == "too_many_tool_requests"
 
     output2, reason2 = _validate(
-        _turn(tool_requests=[{"name": "check_math", "args": {}}, {"name": "make_figure", "args": {}}])
+        _turn(
+            tool_requests=[{"name": "check_math", "args": {}}, {"name": "make_figure", "args": {}}]
+        )
     )
     assert output2 is not None
     assert reason2 is None

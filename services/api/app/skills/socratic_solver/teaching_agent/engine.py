@@ -232,7 +232,11 @@ async def _design_interaction(
 
     data = _parse_design_json(raw)
     if not isinstance(data, dict):
-        logger.info("teaching_agent.interaction_design_unusable", reason="parse", raw_preview=(raw or "")[:500])
+        logger.info(
+            "teaching_agent.interaction_design_unusable",
+            reason="parse",
+            raw_preview=(raw or "")[:500],
+        )
         return output
     form = _text(data.get("form"))
     spec = data.get("spec")
@@ -320,7 +324,9 @@ def _fact_candidates(fact: str) -> list[str]:
         value = part.strip().strip("$").strip()
         if len(value) < 4:
             continue
-        if not any(token in value for token in ("x", "π", "\\", "sin", "cos", "tan", "区间", "周期")):
+        if not any(
+            token in value for token in ("x", "π", "\\", "sin", "cos", "tan", "区间", "周期")
+        ):
             continue
         if value.startswith("\\ ") or value.startswith("\\quad"):
             continue
@@ -366,11 +372,7 @@ async def _verify_student_evidence(
     checked = 0
     matches: list[dict] = []
     for milestone in milestones:
-        facts = [
-            _text(fact)
-            for fact in (milestone.get("required_facts") or [])
-            if _text(fact)
-        ]
+        facts = [_text(fact) for fact in (milestone.get("required_facts") or []) if _text(fact)]
         if not facts:
             continue
         checked += 1
@@ -458,9 +460,7 @@ def _natural_fallback(raw: str) -> contracts.TurnOutput | None:
         return None
     return contracts.TurnOutput(
         reply_md=text[:1600],
-        assessment=contracts.Assessment(
-            status="attempt", observed="natural_language_fallback"
-        ),
+        assessment=contracts.Assessment(status="attempt", observed="natural_language_fallback"),
     )
 
 
@@ -658,9 +658,7 @@ def _decision_context(st: dict, plan: dict) -> dict:
                 "id": _text(m.get("id")),
                 "label": _text(m.get("label")),
                 "status": _text(m.get("status")),
-                "required_facts": [
-                    _text(f) for f in (m.get("required_facts") or []) if _text(f)
-                ],
+                "required_facts": [_text(f) for f in (m.get("required_facts") or []) if _text(f)],
             }
             for m in (st.get("milestones") or [])
             if isinstance(m, dict)
@@ -675,7 +673,11 @@ def _decision_context(st: dict, plan: dict) -> dict:
             for e in (st.get("student_evidence") or [])
             if isinstance(e, dict)
         ],
-        "已讲授": [_text(t.get("claim"))[:160] for t in (st.get("taught_claims") or []) if isinstance(t, dict)],
+        "已讲授": [
+            _text(t.get("claim"))[:160]
+            for t in (st.get("taught_claims") or [])
+            if isinstance(t, dict)
+        ],
         "参考事实（内部，不得原样复述给后续小问）": steps,
     }
 
@@ -1170,7 +1172,9 @@ async def _turn_events(
 
             history, history_meta = await load_conversation_history(
                 ctx,
-                max_chars=int(getattr(_history_settings, "teaching_agent_context_max_chars", 18_000)),
+                max_chars=int(
+                    getattr(_history_settings, "teaching_agent_context_max_chars", 18_000)
+                ),
                 max_messages=int(
                     getattr(_history_settings, "teaching_agent_context_max_messages", 32)
                 ),
@@ -1258,8 +1262,7 @@ async def _turn_events(
         context_plan,
         student_message if record_student else "",
         allow_replace=bool(
-            isinstance(judge_result, dict)
-            and _text(judge_result.get("source")) == "interaction"
+            isinstance(judge_result, dict) and _text(judge_result.get("source")) == "interaction"
         ),
     )
 
@@ -1309,11 +1312,7 @@ async def _turn_events(
             from .disclosure import _focus_milestone  # noqa: PLC0415 - 避免循环导入
 
             milestone = _focus_milestone(st) or {}
-            facts = [
-                _text(fact)
-                for fact in (milestone.get("required_facts") or [])
-                if _text(fact)
-            ]
+            facts = [_text(fact) for fact in (milestone.get("required_facts") or []) if _text(fact)]
             if facts:
                 effective_judge["evidence"] = [
                     {"claim": facts[0], "kind": "fact", "confidence": 0.9}
@@ -1334,9 +1333,7 @@ async def _turn_events(
 
     # 学生原话反向核验里程碑：决策模型只给摘要/判答失败时，仍能记录真实事实。
     if record_student and student_message and _looks_like_math_answer(student_message):
-        verified = await _verify_student_evidence(
-            executor, ctx, st, context_plan, student_message
-        )
+        verified = await _verify_student_evidence(executor, ctx, st, context_plan, student_message)
         if verified is not None:
             for item in verified.get("evidence") or []:
                 try:

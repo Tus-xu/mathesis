@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import uuid
 from typing import Any
@@ -165,10 +166,8 @@ async def load_conversation_history(
             Message.superseded_at.is_(None),
         )
         if current_id:
-            try:
+            with contextlib.suppress(ValueError, TypeError):
                 stmt = stmt.where(Message.id != uuid.UUID(current_id))
-            except (ValueError, TypeError):
-                pass
         stmt = stmt.order_by(Message.created_at.desc()).limit(max(1, int(load_limit)))
         result = await ctx.db.execute(stmt)
         rows = list(result.scalars().all()) if result is not None else []

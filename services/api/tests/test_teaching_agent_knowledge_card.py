@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from app.skills.socratic_solver.teaching_agent import knowledge_card
 from app.skills.socratic_solver.teaching_agent.state import new_state
 
@@ -28,9 +26,7 @@ async def test_ai_fallback_generates_explicit_ai_card(monkeypatch):
         return "### 正弦函数的零点\n\n由 $\\sin x=0$ 得 $x=k\\pi$。"
 
     monkeypatch.setattr(knowledge_card, "build_backtrack", no_backtrack)
-    card = await knowledge_card.build_card(
-        FakeCtx(), _st(), {"query": "sinx 的零点"}, fake_chat
-    )
+    card = await knowledge_card.build_card(FakeCtx(), _st(), {"query": "sinx 的零点"}, fake_chat)
     assert card is not None
     assert card["source"] == "ai"
     assert card["citations"] == []
@@ -68,9 +64,7 @@ async def test_textbook_layers_keep_citations(monkeypatch):
         }
 
     monkeypatch.setattr(knowledge_card, "build_backtrack", fake_backtrack)
-    card = await knowledge_card.build_card(
-        FakeCtx(), _st(), {"query": "sinx 的零点"}, None
-    )
+    card = await knowledge_card.build_card(FakeCtx(), _st(), {"query": "sinx 的零点"}, None)
     assert card is not None
     assert card["source"] == "textbook"
     assert card["citations"][0]["chunk_id"] == "c1"

@@ -211,7 +211,10 @@ async def test_enter_guided_emits_natural_text_and_structured_interaction_card()
     # 但也不回到旧的“固定选择题”默认——这里应是 expr_input，不是 step_choice。
     assert "socratic_step_choice" not in _card_types(events)
     assert "socratic_interaction" in _card_types(events)
-    assert next(c for c in _cards(events) if c.get("card_type") == "socratic_interaction")["form"] == "expr_input"
+    assert (
+        next(c for c in _cards(events) if c.get("card_type") == "socratic_interaction")["form"]
+        == "expr_input"
+    )
     assert session.plan["engine"] == ta_engine.ENGINE
     assert session.plan["ta"]["budget"]["turns"] == 1
     assert executor.payloads and executor.payloads[-1]["engine"] == ta_engine.ENGINE

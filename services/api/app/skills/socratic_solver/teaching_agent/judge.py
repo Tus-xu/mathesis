@@ -507,9 +507,11 @@ def _coerce_assessment(value: Any) -> tuple[Any, list[dict]]:
             EvidenceClaim(
                 claim=_text(item.get("claim")),
                 kind=_text(item.get("kind")) or "fact",
-                confidence=item.get("confidence")
-                if isinstance(item.get("confidence"), (int, float))
-                else 0.0,
+                confidence=(
+                    item.get("confidence")
+                    if isinstance(item.get("confidence"), (int, float))
+                    else 0.0
+                ),
             )
             for item in (value.get("evidence") or [])
             if isinstance(item, dict) and _text(item.get("claim"))

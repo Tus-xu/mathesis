@@ -8669,9 +8669,7 @@ class SocraticSolverExecutor(SkillExecutor):
             solve_thinking = bool(thinking or getattr(_solve_settings, "solver_thinking", False))
         except Exception:  # noqa: BLE001
             solve_thinking = thinking
-        async for ev in self._solve_once(
-            question, 0.3, ctx, draft=draft, thinking=solve_thinking
-        ):
+        async for ev in self._solve_once(question, 0.3, ctx, draft=draft, thinking=solve_thinking):
             if ev["type"] == "_once":
                 sol = ev["data"]["sol"]
                 calls = ev["data"]["calls"]
