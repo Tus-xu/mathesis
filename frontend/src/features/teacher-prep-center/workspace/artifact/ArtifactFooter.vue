@@ -55,7 +55,8 @@ const showStatus = computed(() => !!savedClock.value || !!statusLabel.value)
   gap: 10px;
   flex: none;
   min-height: 44px;
-  padding: 7px 12px;
+  /* 右侧为平台 Dock（悬浮 AI 助手 + 圆形按钮）预留安全区，避免主按钮被遮挡。 */
+  padding: 7px 96px 7px 12px;
   border-top: 1px solid var(--pc-studio-line, #e1e8f1);
   background: var(--pc-studio-surface, #fff);
   font-family: var(--pc-font);
