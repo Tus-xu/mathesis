@@ -1,0 +1,94 @@
+# 教师端对话式备课 Studio · 实施与验收报告（2026-12-01）
+
+## STATUS
+
+**本轮垂直切片已实现并完成真实链路验证；不等于 FINAL COMPLETE。** 工作区视觉/交互、图片附件、真实生成与导出、发布审阅已落地；仍存在 1 个真实产物 P1 缺陷（渲染静默丢条目）、8000 两阶段审批缺口、1024 知识库未接入、真盲测隔离未建立。**未 push、未创建 PR。**
+
+## SCOPE
+
+- 分支：`feat/teacher-conversational-prep`（基于 `fcc4556`）。
+- 仅教师端：`frontend/src/features/teacher-prep-center/**`、`services/teacher-platform/**`、证据/设计文档；未改学生端、科研端、平台 Shell（`TeacherV3Layout`/`teacher-v3.css`/`router/index.js`）与 8000 服务。
+- 未做：1024 RAG/KG 接入、8000 两阶段审批、对话内页 patch 提案/确认、批量/移动端/深色。
+
+## CHANGED（提交）
+
+| 提交 | 内容 |
+|---|---|
+| `347b23f` | 教师平台新增 DeepSeek 官方 profile（deepseek-flash，含 vision；thinking 默认关） |
+| `8e69c0e` | Studio 设计书与 S1-S7 实施计划 |
+| `66093de` | Studio 分栏骨架与四页签壳层（S1） |
+| `2339bab` | ppt_v2 AI 适配器跟随 DeepSeek profile + PG ai_runs（S5） |
+| `bb3f5f9` | 发布审阅精确 revision/hash 复核 + 教案 DOCX 导出（S6） |
+| `1fd7be1` | 对话图片附件后端 + vision 分析（S4） |
+| `d724839` | 教材导入派生册次/修复既有元数据（6 册可区分） |
+| `e8457ee` | 四页签接真实课件/教案/教学流程/教材依据（S2） |
+| `2e59445` | 对话内真实进度/页预览、当前引用、列内 composer（S3） |
+| `ef4a17f` | 消息读取时附件短期签名 URL |
+| `de5737f` | 顶栏「发布课堂」主操作 |
+| `97e5f07` | 附件 UI（上传/粘贴/拖拽/识别/刷新恢复，S4） |
+| `8e7c078`、`656d726` | 窄屏 Dock 避让、Dock 安全区、测试 env 隔离 |
+
+## VERIFIED（真实链路，非 mock）
+
+环境：5176 Vite；8000 API；8100 教师平台；8200 PPT Studio（Redis 7/6380 + worker）；8201 Presenton（Windows PowerPoint COM）；MinIO 9000；Postgres 54329（`teacher_platform`/`ppt_studio_v2`/`math_arena`）。
+
+1. **蓝图（DeepSeek）**：会话 `b541dc5e…` 选 5.4.1 后生成 7 环节蓝图、18 条真实教材 evidence；`ai_runs feature=teacher_prep_blueprint model=deepseek-flash`。
+2. **双投影**：`project_specs(kinds=lesson_plan,deck)` 生成 11 页 deck + LessonPlanSpec；`ai_runs` 无虚假调用。
+3. **逐页 enrich**：10 页真实进度事件（`progress` 4→10/10），15s 完成；`ai_runs feature=ppt_v2_enrich` 10 条、均 `deepseek-flash`；页 elements/source_refs 落库。
+4. **图片附件 + vision**：上传 900×600 三角函数图 → 消息附件 `analysis_status=done`，分析含题干/LaTeX/图形/备课意图/不确定点；`ai_runs feature=teacher_prep_attachment model=deepseek-flash`；刷新后签名 URL 仍可渲染（`message_view` 读取时重签 600s）。
+5. **PPTX 导出**：8100→8200→8201 生成 `exported-deck.pptx`（108,789 bytes），python-pptx 解包 12 页/208 shapes/可编辑文本；QA 曾拦截 p11 overflow，单页 regen 后 p0/p1=0。
+6. **教案 DOCX**：`exported-lesson.docx`（39,709 bytes），python-docx 读出 17 段，含教学目标/重难点/教学过程/板书设计。
+7. **发布审阅**：`GET /publish-review` 返回 deck v2·10 页·sha、plan v1·sha、课堂状态与 warnings；浏览器对话框真实渲染，无班级时发布按钮禁用（未伪造提交）。
+8. **Studio 浏览器矩阵**：1440×900、1672×941（右栏 558px）、1280×900（418px）、800×900（抽屉开合）；每档 `navHit=true`、`scrollW==clientW`、composer 左缘 232 > 侧栏 216；console/network 0 错误（除重复登录 OTP 429 测试噪声）。教师紫气泡 `rgb(80,65,232)`、附件卡在气泡内、真实页/缩略图/四页签/当前引用均可见。
+
+## 单元/构建门
+
+- 前端：`pnpm exec vitest run test/teacher-prep-center test/guided-v4-cards.test.ts test/teacher/router.test.ts` → **61 passed**；`test/teacher-prep-v2` 回归 **248 passed**；`pnpm typecheck`、`pnpm build` 通过。
+- 后端：`tests/unit` → **1405 passed, 18 skipped**（机器 `.env` 新 key 泄漏已隔离修复）。`tests/contract` 需要独立 8100/测试库/成员夹具，本机 **37 failed/9 errors**，不冒充通过。
+
+## EVIDENCE（主要文件）
+
+- 截图：`S2-real-{ppt,plan,classroom,materials}.png`、`final-1672b-*`、`final-1280b-*`、`final-800b-*`、`final-attachment-{bubble,analysis}.png`、`S4-*.png`、`S6-publish-review.png`、`S1-*.png`。
+- 证据 JSON：`S2-real-evidence.json`、`S4-evidence.json`、`S6-publish-review-evidence.json`、`final-*-evidence.json`、`S3-checks.json`。
+- 产物：`D:/zxsy教师端PPT+教案生成改造方案/evidence-scripts/exported-deck.pptx`、`exported-lesson.docx`、`trig-question.png`。
+- 真实 PPT 页图：`services/ppt-studio-v2/data/artifacts/pages/3049182d…png`（p11）、`7faf8aac…png`（p4）。
+
+## FAILURES / 已知缺陷
+
+1. **P1 渲染静默丢条目（真实产物）**：deck spec `slide-09` 的 knowledge_card 有 5 条关键点，导出 PPTX/页图只显示前 3 条；page 4 的 5 条只显示 2 条；8100 QA 仍 p0/p1=0。违反“截断必须阻断/不得静默丢内容”。建议：8100 export QA 增加 spec 条目文本覆盖检查，或 presenton 布局层显式分页/报错。证据：PPTX 第 11 页文本、页图 `3049182d…png`/`7faf8aac…png`。
+2. **8000 两阶段课堂审批缺失**：本轮只有 8100 审阅摘要 + revision/hash 复核 + 前端显式确认；8000 `prepare` 后仍自动 confirm+publish（`courseware.py:1001-1002,1065`），无审批令牌。测试账号无 8000 班级成员关系，发布按钮禁用，未做真实学生可见性验证。
+3. **1024 RAG/KG 未接**：教师仍用 `textbook_v2`（已从真实 793 chunk 恢复，ACTIVE）；未伪造 citation；共享 1024 的 ACL/HTTP 契约未满足，D3 未完成。
+4. **对话内页 patch 未闭环**：页上下文/引用/预览已具备；聊天直接改页仍走既有编辑器/单页 regen（提案→应用），未在消息流内完成提案/确认。
+5. **真盲测未建立**：同一机器/同一会话执行实现与验收；视觉审查可由独立图像 Reviewer 完成，但 G3 技术隔离不成立，不能称“盲测通过”。
+6. **契约测试环境不绿**：需要独立 8100/测试库/成员夹具，本机失败不计入本轮；不得包装为全量通过。
+7. **附件分析展示**：识别结果按纯文本展示 LaTeX（未走 KaTeX），P2；教师气泡内附件卡片在 800px 下图片较宽，可滚动查看。
+8. **Enrich 溢出**：内容过密页会被 8200 QA 拦截（p11 overflow），本轮以单页 regen 解决；生成端尚未内置密度约束/自动收敛。
+9. **测试登录频控**：重复取证时出现 OTP 429 console error（仅测试环境；不影响产品链路）。
+
+## 验收矩阵（本轮）
+
+| 维度 | 状态 | 依据 |
+|---|---|---|
+| Product/UX | 通过（切片） | 左对话+右四页签、真实页/教案/流程/依据、空态诚实 |
+| Functional | 通过（真实链路） | 创建→选择→蓝图→确认→投影→enrich→预览 |
+| Visual | 待独立 Reviewer 结论 | 1440/1672/1280/800 截图；见 `VISUAL-REVIEW.md` |
+| Artifact | 部分通过 | PPTX/DOCX 真实可开、可编辑；**页内条目截断 P1** |
+| Reliability | 部分 | 刷新恢复、上传失败重试、发布 409 复核；SSE/进程内任务未做故障注入 |
+| Performance | 未测 | 无 SLO/压测数据，禁止编造 |
+| Security | 部分 | 附件归属/魔数/Pillow/签名 URL；8200 owner 校验未改；未做 A/B 越权实测 |
+| Math | 未独立复核 | 页内公式/图形由 DeepSeek 生成，未经数学教师逐题复核 |
+
+## NEXT INTERNAL ACTIONS（按优先级）
+
+1. 修复/阻断 P1 渲染丢条目（QA 覆盖检查或布局显式分页），再重导 PPTX/DOCX。
+2. 8000 课堂准备→审阅→按 hash 批准→发布两阶段 + 审批令牌；真实班级成员测试。
+3. 1024 共享 RAG 只读 EvidenceRef 适配（ACL 验证后灰度），保持 768 历史只读。
+4. 对话内页 patch 提案/确认（proposal 持久化 + 卡片生命周期）。
+5. 建立隔离盲测环境（账号/数据/服务），完成 G3；性能基线与故障注入。
+6. 视觉 Reviewer 的 P0/P1 项修复并重拍证据。
+
+## 回滚
+
+- 代码：回滚本分支提交即可；Studio 仅新增路由/组件，不删旧路由，旧编辑器/发布入口仍在。
+- 配置：`LLM_ACTIVE_PROFILE=spark` 即回退模型通道（不改代码）。
+- 数据：附件/发布审阅均为 additive 字段/端点；无迁移删除、无历史数据改写。

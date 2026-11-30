@@ -1,0 +1,415 @@
+{
+ "generated_by": "studio evidence collection",
+ "images": [
+  {
+   "file": "S1-1440-classroom-again.png",
+   "bytes": 148423,
+   "sha256": "de745fcc530165a795a4499c5aa7236b2be345ab8cd40371457d26abbfd3f1fd"
+  },
+  {
+   "file": "S1-1440-classroom.png",
+   "bytes": 148890,
+   "sha256": "d780ecd8119ddcedef235dce2c8ec65eb49e62916a4482ec65fb38e8f0211b20"
+  },
+  {
+   "file": "S1-1440-default-ppt.png",
+   "bytes": 148859,
+   "sha256": "0a27b61a4ae818f9ac8730242564d977c5a798460e25e95e9db8c8f62f95d31a"
+  },
+  {
+   "file": "S1-1440-materials.png",
+   "bytes": 149394,
+   "sha256": "2b1d2b7841025cf14f9d3b5f2529e6e516ae3787234b169ff7a8b6816f5c27b9"
+  },
+  {
+   "file": "S1-1440-plan.png",
+   "bytes": 149393,
+   "sha256": "653726d9c384798e929e5618e8ea3d286c4350c8b531b8c2ab4e029713754991"
+  },
+  {
+   "file": "S1-1440-ppt.png",
+   "bytes": 149225,
+   "sha256": "dbd8929e246cd07d48a477dc2c965fca2b549dd38384e8b7224af28b4d9a6d36"
+  },
+  {
+   "file": "S1-1440-pptedit.png",
+   "bytes": 115495,
+   "sha256": "a4923d014e02afc93accdd668683433f81951615d97ea5d9567bbca4aa03d020"
+  },
+  {
+   "file": "S1-720-drawer.png",
+   "bytes": 79971,
+   "sha256": "7b2bfeb9ae451bd3d85bbd7bc66975138cf944202572590dbc0dcfe65bb61925"
+  },
+  {
+   "file": "S1-800-drawer-closed-after-escape.png",
+   "bytes": 129406,
+   "sha256": "a923aa3f674305897ad8a883dff832edd33fcd3b3a036a949f600df8675c7bc5"
+  },
+  {
+   "file": "S1-800-drawer-closed.png",
+   "bytes": 127727,
+   "sha256": "8193e2f370998966963017475f578aeda37674def372b6aa5e0f5212cb0ad293"
+  },
+  {
+   "file": "S1-800-drawer.png",
+   "bytes": 82103,
+   "sha256": "3e577006afdb1e5cd1aa58cce1845d283b56124be0657215a3f3fe31d4cfb9fd"
+  },
+  {
+   "file": "S2-real-classroom.png",
+   "bytes": 174620,
+   "sha256": "f4eaba5d9a0e54759f90a7d43e2176af8fee1b32684790e4f88c9e3a54d85fd1"
+  },
+  {
+   "file": "S2-real-geometry.png",
+   "bytes": 177201,
+   "sha256": "59c775b2613c9c49b8810d062b3ac8c6bf7a39f75ba54f3ad66f65e5932c6900"
+  },
+  {
+   "file": "S2-real-materials.png",
+   "bytes": 233325,
+   "sha256": "d4cdd261328b7e69a07f9f08013f252aca1fe09dc88559e1f3a8e20bc663f646"
+  },
+  {
+   "file": "S2-real-plan.png",
+   "bytes": 183385,
+   "sha256": "6f4d3e8bdae0ed67a35807fb7edf91974bcb52a975739a68a8fd102dcfd34c86"
+  },
+  {
+   "file": "S2-real-ppt.png",
+   "bytes": 177144,
+   "sha256": "cbe6d4e96172c22c5b30966c86eccfbdb6b5b1c98e5eb038928693820e24c10b"
+  },
+  {
+   "file": "S3-1280-classroom.png",
+   "bytes": 157635,
+   "sha256": "c7e045fcba249a001b65aca318c450e3d3ce1bfd3857d037ec530d45e45e1440"
+  },
+  {
+   "file": "S3-1280-geometry.png",
+   "bytes": 155825,
+   "sha256": "cf571ca4b7c412130f6ed0441a0baed55085fec4486f04b74ac6161ea31e2de9"
+  },
+  {
+   "file": "S3-1280-materials.png",
+   "bytes": 211851,
+   "sha256": "b656ed6912c04c9f060debd7b6ab5a75c18196518a8e8e21c1d24889a2d0ef0e"
+  },
+  {
+   "file": "S3-1280-plan.png",
+   "bytes": 164942,
+   "sha256": "920c5345b7ce08dbe375ec1bd27ced1a872851d72cedd0673631425a4ca960f9"
+  },
+  {
+   "file": "S3-1280-ppt.png",
+   "bytes": 155497,
+   "sha256": "fe29f3762428021ebd6db30b4492c952fe18eb773e3fe161ccdb37c67a616720"
+  },
+  {
+   "file": "S3-1440-chat-composer.png",
+   "bytes": 148625,
+   "sha256": "5848a943ba55ae09fd0abe966041ba2534a21ef63ac2f2c52f207b4994c6f986"
+  },
+  {
+   "file": "S3-1440-studio-composer.png",
+   "bytes": 133862,
+   "sha256": "81b19b0881480418b7d26c9fb34965d55f279b6ae9dce38510af3d3ed0c24a63"
+  },
+  {
+   "file": "S3-1672-classroom.png",
+   "bytes": 165695,
+   "sha256": "c1a3336ac6224dff79e321425c3a8b19ff2929b76edbec62d2b34abbe6a24193"
+  },
+  {
+   "file": "S3-1672-geometry.png",
+   "bytes": 174685,
+   "sha256": "b5fac78429eaac27fed1b189100cb17adbfbbfb8155d34ae0d52c6c8acc9eed2"
+  },
+  {
+   "file": "S3-1672-materials.png",
+   "bytes": 235999,
+   "sha256": "5e7ecaff830e79fbb725aeb8a18744c5318a5463a706c3a06c50414dc3799558"
+  },
+  {
+   "file": "S3-1672-plan.png",
+   "bytes": 173899,
+   "sha256": "55d6d3a3234b1ccaa2694b92296a2a84d4ff9f6e1fbc7264a0ef751d903054b4"
+  },
+  {
+   "file": "S3-1672-ppt.png",
+   "bytes": 174113,
+   "sha256": "1beb52a3365ba2095178568293ae210b96ced7804f5c1d1b1c0e0d58587f1268"
+  },
+  {
+   "file": "S3-800-studio-composer.png",
+   "bytes": 115278,
+   "sha256": "d318bdb43e4fcfe9aaa9477a3a4cd0f98ec492272a841d831c42e754a7104b15"
+  },
+  {
+   "file": "S3-800-zoom200-composer.png",
+   "bytes": 204947,
+   "sha256": "d9c80b9cb6a34e0a6f2d789cdd609b547ad73cd78557668765b8389f0f340267"
+  },
+  {
+   "file": "S4-00-initial.png",
+   "bytes": 181337,
+   "sha256": "0601baed0c9cc545e7748a82dee3aa9b0ffffef991237248679180f46145a625"
+  },
+  {
+   "file": "S4-01-upload-chip.png",
+   "bytes": 181438,
+   "sha256": "8c8527145ffc6a1f621d3ffc7a09e28759a90f0e81d2034edb1058b469d572c5"
+  },
+  {
+   "file": "S4-02-sent-optimistic.png",
+   "bytes": 157363,
+   "sha256": "883bdb4b145a90e7dd754f922709616ed7ac61e9492b69200897580b53b2429c"
+  },
+  {
+   "file": "S4-02b-user-attachment.png",
+   "bytes": 26683,
+   "sha256": "88669bf41b8aa57262f361c77168132679bf1ccfadd4675d7e574d9d19736a08"
+  },
+  {
+   "file": "S4-03-ai-reply.png",
+   "bytes": 176601,
+   "sha256": "02046af3553b1e17b89364e3745a85b4ae055146af6cc840726c9ad402265802"
+  },
+  {
+   "file": "S4-04-analysis-expanded.png",
+   "bytes": 177442,
+   "sha256": "7473cc951bf3c74941645457a70f812b8bd5cac9ab55999ff8e189732a205339"
+  },
+  {
+   "file": "S4-04b-attachment-analysis.png",
+   "bytes": 45570,
+   "sha256": "09102a7d3b01fead36a5d8ab9311ff951cbb3d4ba184d04b77263c74dd7c3468"
+  },
+  {
+   "file": "S4-05-after-refresh.png",
+   "bytes": 179236,
+   "sha256": "e09f11296a4b33f9374ebd098e414ebce3d801507c4da96ff7b60d94f3c86d2c"
+  },
+  {
+   "file": "S4-05b-card-after-refresh.png",
+   "bytes": 17455,
+   "sha256": "51e31f6d204ecd4d6addd0256e20a651c6b242666d62322d00330a0b2a0759bc"
+  },
+  {
+   "file": "S6-publish-review.png",
+   "bytes": 154179,
+   "sha256": "bb0372daa3d7ca6fdaa7018fd16824dc579b4e1fe8deaa922c158ec903550208"
+  },
+  {
+   "file": "final-1280-classroom.png",
+   "bytes": 172853,
+   "sha256": "6ef6fbd81082ed7ab7b39a9fb27ba6d5102c047c8893ca1a2ecfd183ef3d455e"
+  },
+  {
+   "file": "final-1280-geometry.png",
+   "bytes": 171120,
+   "sha256": "0f499e23850cb60d4ae9a424300c9de78f6689a5f18257352b63809f37de1d97"
+  },
+  {
+   "file": "final-1280-materials.png",
+   "bytes": 227712,
+   "sha256": "ee89add526f9c6d92dd1c159b0ec1096940e77e6c7a6258d8ab0de85827a8cde"
+  },
+  {
+   "file": "final-1280-plan.png",
+   "bytes": 180784,
+   "sha256": "b7db507bc24fd5c1c51d6c375fa8487d067ab5d55ebc77fee3e41db9d507e181"
+  },
+  {
+   "file": "final-1280-ppt.png",
+   "bytes": 171108,
+   "sha256": "425f03dfed5ff22ec90581221cd1bcfe09fa4a85531a756cdcb67302457d482e"
+  },
+  {
+   "file": "final-1280b-classroom.png",
+   "bytes": 172510,
+   "sha256": "9f7ea2b65d1f6960ab4a01eafe8a20ea6b214fb8bbaec92a140c622dfe61a655"
+  },
+  {
+   "file": "final-1280b-geometry.png",
+   "bytes": 171145,
+   "sha256": "b2685d10834d88b630654bea4dbf5dbcaf8bc3b8911800518df015c71586c943"
+  },
+  {
+   "file": "final-1280b-materials.png",
+   "bytes": 227420,
+   "sha256": "a2d244098132c17819356260214cb12c13a1dc7196f353991386c2a761c25ce0"
+  },
+  {
+   "file": "final-1280b-plan.png",
+   "bytes": 180951,
+   "sha256": "21b91f942e36726b5ce32070138deacbf272e2ceab719a2dd5766873ba5e01a2"
+  },
+  {
+   "file": "final-1280b-ppt.png",
+   "bytes": 171128,
+   "sha256": "55ba84ec6bd11734fbbcd6aec4cf5ebca0c220286922593ac86519733bc0cf78"
+  },
+  {
+   "file": "final-1672-classroom.png",
+   "bytes": 182184,
+   "sha256": "931f80743463867cad8c14af3980a6b3b19958b8c836fe7ce6f433412a02b58b"
+  },
+  {
+   "file": "final-1672-geometry.png",
+   "bytes": 191673,
+   "sha256": "bad6cfe4336ea4f600c68ebd2ab2b8211949e54059210e43c391eaa1a397281e"
+  },
+  {
+   "file": "final-1672-materials.png",
+   "bytes": 251406,
+   "sha256": "f20183fa96f7fb5790ab6b01ee2dde00142a6a5814111d94a21032d634e2b59f"
+  },
+  {
+   "file": "final-1672-plan.png",
+   "bytes": 191302,
+   "sha256": "73f59e164f6c8d28481af1eba9bf370964b53fb844878266afd6b30900af72b6"
+  },
+  {
+   "file": "final-1672-ppt.png",
+   "bytes": 192791,
+   "sha256": "f9fe25d88ea8ed598325566204469a8c4f1124fdc14ed96ff3a5f086b6a904a3"
+  },
+  {
+   "file": "final-1672b-classroom.png",
+   "bytes": 181897,
+   "sha256": "ce7df7939167d4eae4938019ded2b5d2cb73ee2dd7453aab1c208055c53ea911"
+  },
+  {
+   "file": "final-1672b-geometry.png",
+   "bytes": 192486,
+   "sha256": "648621632fb75c1feb4bacc7044e640990f9a666d92e3f3b1fa3d4a928491d31"
+  },
+  {
+   "file": "final-1672b-materials.png",
+   "bytes": 251723,
+   "sha256": "cf402fa2b2d788290a82b527860b99cb41e4dba91c41a1cb0591a1748432d0d7"
+  },
+  {
+   "file": "final-1672b-plan.png",
+   "bytes": 190666,
+   "sha256": "d87af7adaee5339a8af0c8f33ea66119f380fb2ae32270619d91be49cafafeeb"
+  },
+  {
+   "file": "final-1672b-ppt.png",
+   "bytes": 191510,
+   "sha256": "4835a1abbd2e32c00406e2cc35210e50ec7341de5a73e0dbbe0fb3c580a0a057"
+  },
+  {
+   "file": "final-800-classroom.png",
+   "bytes": 124786,
+   "sha256": "5e3c1134e44407b23e2b1148e47e19fa806bd8697929231724200edfa6811f53"
+  },
+  {
+   "file": "final-800-drawer-closed.png",
+   "bytes": 125887,
+   "sha256": "e07ac549d23d96e7ccb929d85987017af8e42ab98446aacb8c9842c2590e991b"
+  },
+  {
+   "file": "final-800-drawer-open.png",
+   "bytes": 111555,
+   "sha256": "dbe85ae908df9500a161ba31bc514669545da236d7a2318390c4dfd86fbbbea2"
+  },
+  {
+   "file": "final-800-failure.png",
+   "bytes": 124191,
+   "sha256": "ed985e8644eae7d8b8265a3545fa4f6c68388fd1cf84ce2608c2323be394a223"
+  },
+  {
+   "file": "final-800-geometry.png",
+   "bytes": 124862,
+   "sha256": "7d536d1383ab53fe7c6c9014fc7ad0a71faf71fde2805a51d448cf3462a1463b"
+  },
+  {
+   "file": "final-800-materials.png",
+   "bytes": 126521,
+   "sha256": "1e31f27b097c2a82862db9c104d7a37b3e90809209d17d857e3f671cb21eec79"
+  },
+  {
+   "file": "final-800-plan.png",
+   "bytes": 124948,
+   "sha256": "3873c2e4e762d2803ac7bcdc77ab9b19614844bdd2585f7d4163f3f3b0f5f005"
+  },
+  {
+   "file": "final-800-ppt.png",
+   "bytes": 126406,
+   "sha256": "3de86facda983f3af6b4e613ebf4e29f7901e3f9d4bffb9d8b66d336f6541d8b"
+  },
+  {
+   "file": "final-800b-classroom.png",
+   "bytes": 125680,
+   "sha256": "24fb7622e13e784884e69e246ac5111526adbbfcebfd49daf375b6daed6bf436"
+  },
+  {
+   "file": "final-800b-drawer-closed.png",
+   "bytes": 126701,
+   "sha256": "0ed954c3343c72d405862f4ef0baf0acfb33d4094537b1a31be9805fd2ff74fa"
+  },
+  {
+   "file": "final-800b-drawer-open.png",
+   "bytes": 111558,
+   "sha256": "23f4eeca4365cbca99082202dee09757776b4392d0b5700fbdef2eed7ce8554f"
+  },
+  {
+   "file": "final-800b-geometry.png",
+   "bytes": 127706,
+   "sha256": "e778f0f11a2698a8441e83ca6d3de9ef82c24e6bc2ff21f0d45cd1e281f3d24c"
+  },
+  {
+   "file": "final-800b-materials.png",
+   "bytes": 126001,
+   "sha256": "6b3bcd09c7445d0e4687f9cb7108b6802f95ce7203051201446f4b338278cfb7"
+  },
+  {
+   "file": "final-800b-plan.png",
+   "bytes": 127846,
+   "sha256": "df2aaf4cdfc65da5b308e20fed134e443860b2fc78e650a383e427403d9e84a0"
+  },
+  {
+   "file": "final-800b-ppt.png",
+   "bytes": 127486,
+   "sha256": "8f7764ac0931f42a6c4a402e33935dfaa6f09fed8a424db49a4b729390c5cd86"
+  },
+  {
+   "file": "final-attachment-analysis.png",
+   "bytes": 164178,
+   "sha256": "e05f8b3456731ac52d30015011514e142e0083484f481760f888c1abab9d3f19"
+  },
+  {
+   "file": "final-attachment-bubble.png",
+   "bytes": 189242,
+   "sha256": "60ca1aa17d12699303c6d6ce508bf2a4e9843ffd6d35084c77b2751a6771cb8b"
+  },
+  {
+   "file": "preS4-final-classroom.png",
+   "bytes": 178543,
+   "sha256": "62ed161a486c3fc4329b9beea9f6a426c9f8bee92e0f8658edb14ec339b35cb4"
+  },
+  {
+   "file": "preS4-final-geometry.png",
+   "bytes": 181346,
+   "sha256": "e989e96e7eaf07492d0a1c341d32ba80c8f7d188c9ceb79696c1607d9cad0aa1"
+  },
+  {
+   "file": "preS4-final-materials.png",
+   "bytes": 237049,
+   "sha256": "a3bfdb4cf2234f3c8824a3c90cb79130f084eff04eed5e64e65045018cc8c1b6"
+  },
+  {
+   "file": "preS4-final-plan.png",
+   "bytes": 187378,
+   "sha256": "88a4db4d30cf2ee5a57eaf41e5000ca141434fed83cf57dd94e04226e3fb09fb"
+  },
+  {
+   "file": "preS4-final-ppt.png",
+   "bytes": 181048,
+   "sha256": "d6644d9f20722275b8471cedb8faf7131fe93d130e116b21452aaf2cae5eb91b"
+  }
+ ]
+}
