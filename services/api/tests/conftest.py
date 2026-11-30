@@ -68,6 +68,11 @@ os.environ["ARK_API_KEY"] = ""
 os.environ["VISION_BASE_URL"] = ""
 os.environ["VISION_API_KEY"] = ""
 os.environ["VISION_MODEL"] = ""
+# 引导式解题路由：单元测试默认钉旧链路（TA 专项用 monkeypatch 显式开启），
+# 避免开发者本地 .env 的 TEACHING_AGENT_ENABLED=1 改变测试语义。
+os.environ["TEACHING_AGENT_ENABLED"] = "0"
+os.environ["GUIDED_ENGINE_V4"] = "0"
+os.environ["SOLVER_THINKING"] = "0"
 
 import contextlib
 from pathlib import Path

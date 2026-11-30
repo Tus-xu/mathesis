@@ -1,0 +1,23 @@
+{
+  "problem": "已知函数 f(x)=((sin x-cos x)sin2x)/sin x。(1) 求 f(x) 的定义域及最小正周期；(2) 求 f(x) 的单调递减区间。",
+  "steps": [
+    {
+      "assertion": "由分母 sin x ≠ 0 得 x ≠ kπ（k∈Z），所以定义域 D=R\\{kπ : k∈Z}",
+      "reason": "分式函数要求分母不为零"
+    },
+    {
+      "assertion": "f(x)=2cos x(sin x−cos x)=sin2x−cos2x−1=√2 sin(2x−π/4)−1（x≠kπ）",
+      "reason": "二倍角公式与辅助角公式，约分时保留原定义域"
+    },
+    {
+      "assertion": "f(x+π)=f(x)，且排除点 kπ 平移 π 后仍为 kπ，因此最小正周期 T=π",
+      "reason": "周期定义与定义域平移对称性"
+    },
+    {
+      "assertion": "由 2x−π/4 ∈ [π/2+2kπ, 3π/2+2kπ] 解得 x ∈ [3π/8+kπ, 7π/8+kπ]，且不包含 kπ 点",
+      "reason": "正弦函数在 [π/2+2kπ,3π/2+2kπ] 上单调递减"
+    }
+  ],
+  "final_answer": "定义域 D=R\\{kπ : k∈Z}；最小正周期 T=π；单调递减区间 [3π/8+kπ, 7π/8+kπ]（k∈Z）",
+  "difficulty": "hard"
+}

@@ -81,6 +81,20 @@
         <span class="ci-guide-track"><span class="ci-guide-thumb"></span></span>
         <span class="ci-guide-label">引导式解题</span>
       </button>
+      <button
+        type="button"
+        class="ci-think-switch"
+        :class="{ 'is-on': thinking }"
+        role="switch"
+        data-ci-thinking-toggle=""
+        :aria-checked="thinking ? 'true' : 'false'"
+        :title="thinking ? '关闭深度思考（更快）' : '开启深度思考（更稳，稍慢）'"
+        @click="$emit('update:thinking', !thinking)"
+      >
+        <UiIcon name="brain" :size="14" />
+        <span class="ci-think-label">深度思考</span>
+        <span class="ci-think-state">{{ thinking ? '开' : '关' }}</span>
+      </button>
       <span class="ci-guide-hint">{{ guided ? '一步步引导，不直接给答案' : '开启后 AI 带你逐步解题' }}</span>
     </div>
   </div>
@@ -462,6 +476,46 @@ defineExpose({ insertText, clearDraft, clearDraftIfUnchanged })
 .ci-guide-hint {
   font-size: 11.5px;
   color: #98a2b3;
+}
+.ci-think-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px 4px 7px;
+  border: 1px solid #e4e7f2;
+  border-radius: 999px;
+  background: #fff;
+  color: #667085;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.ci-think-switch:hover {
+  border-color: #c9cdf0;
+  color: #4f4fc4;
+  background: #f8f9ff;
+}
+.ci-think-switch.is-on {
+  border-color: rgba(91, 91, 214, 0.4);
+  background: #eef0ff;
+  color: #3f3fb0;
+  box-shadow: inset 0 0 0 1px rgba(91, 91, 214, 0.08);
+}
+.ci-think-state {
+  min-width: 14px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #667085;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.ci-think-switch.is-on .ci-think-state {
+  background: #5b5bd6;
+  color: #fff;
 }
 @media (max-width: 640px) {
   .ci-hint {

@@ -46,6 +46,24 @@
 
 > **重要**：本文件不要求创建同名数据库表或同名服务。文件中出现的领域名优先解释为产品能力；实现方必须先映射现有实现。
 
+### 全局底层资源地基：知识库 + 知识图谱（所有 Agent 必读）
+
+Mathesis 的知识库和知识图谱不是 demo、不是某一端私有模块，而是**全平台共享的底层资源地基**。学生端、教师端、科研端与所有 AI Agent 在新增/改造与教材、知识点、先修关系、引用、检索、补课、学情归因相关的功能前，必须先读：
+
+- `docs/architecture/KNOWLEDGE-FOUNDATION.md`
+- `foundation/knowledge/README.md`
+
+硬规则：
+
+1. **复用现有服务，禁止平行内核。** 文本检索走 `app.kernel.rag.RAGPipeline.retrieve()`（支持 `kp_codes` / `topic_codes`）；内部先修走 `app.services.kp_graph`；外部课标先修走 `app.services.curriculum_topics.curriculum_prereq_paths()`；题目 → 课标概念走 `app.services.curriculum_topic_linker.tag_problem()`；知识链/引用走 `guided_v4.knowledge.build_backtrack()` / `socratic_solver.backtrack.build_backtrack_plan()`。
+2. **禁止新建第二套知识库、第二套知识图谱、第二套 RAG。** 目录名/版本号不得成为另起炉灶的理由；先做 Duplicate Capability Check。
+3. **桥接是唯一连接方式。** 文本与概念通过 `chunks.kp_ids`、`chunk_topic_links`、`curriculum_topic_links` 连接；禁止绕开桥接表直接拼字符串或伪造关系。
+4. **维度隔离。** 学生端/通用 API 使用 1024 维索引；教师端使用 768 维索引；两者禁止交叉写索引。教师端接入统一地基必须走同步/适配层。
+5. **教材事实只来自授权切片。** 禁止用原 PDF / `TextbookPage` 冒充 V2 教材事实源；无真实命中时必须标注「AI 概念解释（未匹配教材出处）」或降级，禁止伪造 citation、chunk_id、页码。
+6. **许可证归属。** 外部 `cn-math-taxonomy` 为 `CC-BY-NC-4.0`，必须保留 attribution；教材切片只允许使用已授权范围；禁止提交未授权教师用书。
+7. **远程可复现。** 地基快照在 `foundation/knowledge/`；新环境用 `services/api/scripts/restore_knowledge_foundation.py` 恢复，禁止手工复制生产表。不得把 `.env`、密钥、220MB 原始镜像、原 PDF 提交进仓库。
+8. **接入必须有真实证据。** 至少提供真实检索结果、citation、图谱路径和测试；只有 UI 卡片或 mock 不算“知识库/知识图谱已接入”。
+
 ---
 
 # 1. 仓库、包管理与 Python / Node 约束
@@ -980,6 +998,13 @@ PPT 必须是真实 PPTX，不得用整页截图伪装。
 `Question → Guidance → Practice → Feedback → Learning Record`
 
 形成连续学习体验。
+
+## 15.6 引导式解题路由（2026-11-30 起）
+
+- **新会话唯一默认**：`teaching_agent_v1`（`TEACHING_AGENT_ENABLED=1`，配置默认已开启）。
+- **旧会话兼容**：`plan.engine=guided_v4` 或没有 engine 标记的历史会话继续走 `guided_v4` / V2/V3 policy；只允许修 bug 和只读兼容，不得新增教学能力。
+- **禁止**把 `GUIDED_ENGINE_V4` 当作新产品默认值或 UI 选项；它只在 `TEACHING_AGENT_ENABLED=0` 时用于旧链路回归。
+- 新增教学策略、证据闭环、交互卡、知识卡、完成判定，一律改 `services/api/app/skills/socratic_solver/teaching_agent/**`；详细路由见 `docs/architecture/GUIDED-SOLVING-ROUTES.md`，旧模块登记见 `docs/LIVE_LEGACY_REGISTER.md`。
 
 ---
 

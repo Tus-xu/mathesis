@@ -1,6 +1,11 @@
 """guided_v4：引导式解题 v4 纯函数层与编排层。
 
-本包不生成、不存储、不读取任何教学步骤序列（``plan.steps``）。
+**状态：LIVE COMPAT（旧会话兼容层），禁止新功能开发依赖。**
+
+- 只服务 ``plan.engine=guided_v4`` 的既有会话，以及显式
+  ``TEACHING_AGENT_ENABLED=0`` + ``GUIDED_ENGINE_V4=1`` 的本地回归。
+- 新会话/新能力一律进入 ``teaching_agent/``（teaching_agent_v1）。
+- 本包不生成、不存储、不读取任何教学步骤序列（``plan.steps``）。
 """
 
 from .budget import (

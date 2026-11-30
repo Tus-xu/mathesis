@@ -66,7 +66,9 @@
 
       <div class="bubble ai-bubble glass-card">
         <!-- 正文 markdown：增量流式渲染（AI 先提问/讲解，用户再看下方选项） -->
-        <IncrementalMarkdown v-if="msg.text" :text="msg.text" :streaming="msg.status === 'streaming'" />
+        <div v-if="msg.text" class="ta-prose" :class="{ 'is-socratic-prose': msg.skill === 'socratic_solver' }">
+          <IncrementalMarkdown :text="msg.text" :streaming="msg.status === 'streaming'" />
+        </div>
         <!-- P1-9：选项在正文之后（先让 AI 把问题讲清楚，用户再选择） -->
         <div v-if="msg.clarify" class="clarify-box">
           <div v-if="msg.clarify.question" class="clarify-q">
@@ -109,7 +111,7 @@
           <!-- sgv3（CHAIN-DESIGN §3.1③）：reading 开场 start 卡省略 steps_count（求解并行，
                步数未定）——缺省不显示「共 ? 步」，字段全防御渲染 -->
           <div v-else-if="cardType(c) === 'socratic_start'" class="soc-tag">
-            🧭 引导式解题{{ c.steps_count ? ` · 共 ${c.steps_count} 步` : ' · 先读题理解' }}{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
+            🧭 {{ c.engine === 'teaching_agent_v1' ? 'AI 导师已就位' : '引导式解题' }}{{ c.engine === 'teaching_agent_v1' ? '' : (c.steps_count ? ` · 共 ${c.steps_count} 步` : ' · 先读题理解') }}{{ c.difficulty ? ` · 难度「${difficultyName(c.difficulty)}」` : '' }}
           </div>
           <!-- sgv2 进度卡（DESIGN §6.2：由不渲染改为渲染为紧凑进度条；旧历史消息缺字段时隐藏） -->
           <div v-else-if="cardType(c) === 'socratic_progress' && hasProgressData(c)" class="soc-progress">
@@ -244,6 +246,13 @@
             v-else-if="cardType(c) === 'socratic_concept_card'"
             :card="c"
             @act="$emit('tutorAction', $event)"
+          />
+          <!-- Teaching Agent v1 §6.1：内联知识卡（真实教材/AI 来源 + 可展开讲解）。
+               展示卡无作答语义，不传 used 态；「回到题目」仅本地收起（不上后端动作）。 -->
+          <AgentKnowledgeCard
+            v-else-if="cardType(c) === 'socratic_knowledge'"
+            :card="c"
+            @dismiss="$emit('knowledgeDismiss', c)"
           />
           <!-- v4 异步/插问/上下段卡族 -->
           <SocraticWaitCard
@@ -435,6 +444,7 @@ import SocraticDetourCard from './SocraticDetourCard.vue'
 import SocraticInteractionCard from './SocraticInteractionCard.vue'
 import SocraticConfirmCard from './SocraticConfirmCard.vue'
 import SocraticConceptCard from './SocraticConceptCard.vue'
+import AgentKnowledgeCard from './AgentKnowledgeCard.vue'
 import SocraticThinkingStatus from './SocraticThinkingStatus.vue'
 import SocraticWaitCard from './SocraticWaitCard.vue'
 import SocraticQaCard from './SocraticQaCard.vue'
@@ -466,7 +476,7 @@ const lastStatusText = computed(() => {
 const emit = defineEmits([
   'clarify', 'socraticChoice', 'regenerate', 'feedback', 'quizEnter', 'quizExplain', 'quizWrong', 'quizAnswered', 'quizMore', 'quizChainAction', 'tutorAction',
   'answerConfirm', 'thinkMore', 'edit', 'versionSwitch', 'action', 'completeAction',
-  'interactionSubmit', 'needProblem',
+  'interactionSubmit', 'needProblem', 'knowledgeDismiss',
 ])
 
 const expandedCite = ref(0)
@@ -845,6 +855,29 @@ function stageName(stage) {
   border-radius: 0;
 }
 .msg-row.ai.is-socratic .ai-bubble :deep(.md-body) { color: var(--ink); }
+/* Teaching Agent 的“导师讲解”统一纸面：让文字、公式和下方交互卡有明确层级，
+   而不是裸文字漂在聊天背景上。普通 chat 消息不套这层，避免全局换肤。 */
+.ta-prose { min-width: 0; }
+.msg-row.ai.is-socratic .ta-prose {
+  padding: 15px 18px 14px;
+  border: 1px solid #e5e9f8;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.055);
+}
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body) {
+  font-size: 15px;
+  line-height: 1.88;
+  letter-spacing: 0.003em;
+  color: #1f2937;
+}
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body p) { margin: 0 0 0.72em; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body p:last-child) { margin-bottom: 0; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body strong) { color: #111827; font-weight: 700; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body .katex) { font-size: 1.045em; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body .katex-display) { margin: 0.55em 0; }
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body ul),
+.msg-row.ai.is-socratic .ta-prose :deep(.md-body ol) { margin: 0.45em 0 0.7em; }
 .msg-row.ai.is-socratic .msg-foot { padding-left: 0; }
 .typing { color: var(--text-muted); font-size: var(--text-sm); display: flex; align-items: center; gap: var(--space-2); }
 

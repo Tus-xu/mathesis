@@ -1,0 +1,16 @@
+{
+  "topics": {
+    "linked": 49,
+    "candidates": 359
+  },
+  "chunks": {
+    "linked": 304,
+    "unmatched": 489
+  },
+  "coverage": {
+    "chunks_total": 793,
+    "chunks_linked": 304,
+    "topics_total": 883,
+    "topics_with_chunk": 247
+  }
+}

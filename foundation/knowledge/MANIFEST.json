@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "name": "mathesis-knowledge-foundation",
+  "version": "2026-11-30",
+  "database": "math_arena",
+  "embedding_dimensions": {
+    "student_general": 1024,
+    "teacher_separate": 768
+  },
+  "counts": {
+    "knowledge_docs": 6,
+    "knowledge_points": 305,
+    "kp_prerequisites": 13,
+    "curriculum_topics": 883,
+    "curriculum_prerequisites": 1484,
+    "curriculum_topic_links": 408,
+    "chunk_topic_links": 1136,
+    "chunks": 793
+  },
+  "tables": {
+    "knowledge_docs": {
+      "file": "snapshot/knowledge_docs.jsonl.gz",
+      "rows": 6,
+      "bytes": 908,
+      "sha256": "9dce1fa325b3b10fdc9cb524fd04866c323a395c8219699a1dfd1d1b0c5a4692"
+    },
+    "knowledge_points": {
+      "file": "snapshot/knowledge_points.jsonl.gz",
+      "rows": 305,
+      "bytes": 19271,
+      "sha256": "b707fdc9c0138bcdca57d103de1956d965e7af53b744df455c2f7c818c31cbba"
+    },
+    "kp_prerequisites": {
+      "file": "snapshot/kp_prerequisites.jsonl.gz",
+      "rows": 13,
+      "bytes": 337,
+      "sha256": "eccfcbc333e1bccd985a77f3921f8079e63232400f1cf3a3196e222013c52d60"
+    },
+    "curriculum_topics": {
+      "file": "snapshot/curriculum_topics.jsonl.gz",
+      "rows": 883,
+      "bytes": 3721454,
+      "sha256": "fc80ab9cc8feb24108cf35554340f0ef26ab6e3da0d15a51ffecaf8239b60ae5"
+    },
+    "curriculum_prerequisites": {
+      "file": "snapshot/curriculum_prerequisites.jsonl.gz",
+      "rows": 1484,
+      "bytes": 39839,
+      "sha256": "1f7ba5577460163c0244e3c77583d28dada9d99ab09935643fc07965e151448c"
+    },
+    "curriculum_topic_links": {
+      "file": "snapshot/curriculum_topic_links.jsonl.gz",
+      "rows": 408,
+      "bytes": 2348,
+      "sha256": "4932f642c0038d5e0f02711beffb26efe0abc7690da029369fb58477e723cc9a"
+    },
+    "chunk_topic_links": {
+      "file": "snapshot/chunk_topic_links.jsonl.gz",
+      "rows": 1136,
+      "bytes": 29277,
+      "sha256": "1a34b9768e9dd9cde9340047873589a8d5f1cc958417fcc84e9e405ea629ebce"
+    },
+    "chunks": {
+      "file": "snapshot/chunks.jsonl.gz",
+      "rows": 793,
+      "bytes": 3899950,
+      "sha256": "3c50363a44a0bb3505d004d710514b05a12b80a62d895df8f33ba5bb187096f7"
+    }
+  },
+  "sources": {
+    "taxonomy": {
+      "name": "cn-math-taxonomy",
+      "url": "https://github.com/xiaoyang111222/cn-math-taxonomy",
+      "commit": "5789080b0ddacddb28dd3f9ff43683ffec9ab075",
+      "license": "CC-BY-NC-4.0",
+      "files": {
+        "topics": {
+          "sha256": "e1e0dea135ff523ec51e7edd24f6a205c23b7812a76a915522d45fa422668f1a",
+          "bytes": 4299110
+        },
+        "dependencies": {
+          "sha256": "4f4ec44546cd480feaea4ad8e2e9fd2255a6c73193524f5b73840f1fd19dfa23",
+          "bytes": 1417365
+        }
+      }
+    },
+    "textbook": {
+      "name": "PEP A 2019 textbook slices",
+      "books": 5,
+      "slices": 792,
+      "authorization": "真实授权教材切片；仅授权范围使用；images/mirror 不入 Git",
+      "source_dir": "引导式解题研究和实验/教材切片数据/"
+    }
+  },
+  "provenance_files": [
+    {
+      "file": "provenance/taxonomy/CITATION.cff",
+      "bytes": 661,
+      "sha256": "b3db4464b8db5a2d833ca929bc398533df8ea1dc7c001bfe4fd1a2da8ac5dc5a"
+    },
+    {
+      "file": "provenance/taxonomy/dependencies.json.gz",
+      "bytes": 199276,
+      "sha256": "0f6b3f64759ad19788689bbf36b2fa7a3c29ad0bbd024b9ffdaeb98b04852cdd"
+    },
+    {
+      "file": "provenance/taxonomy/LICENSE",
+      "bytes": 19755,
+      "sha256": "8946c49d9a63a62f5621f114027b2842ee914bd237590f2a5496d4b044c95af9"
+    },
+    {
+      "file": "provenance/taxonomy/topics.json.gz",
+      "bytes": 625710,
+      "sha256": "d6723c3576e22c6393d0c7830d3f0cef75c3d1a6fbe93d779cf4969aa78db754"
+    },
+    {
+      "file": "provenance/textbook/all_slices.jsonl.gz",
+      "bytes": 4845239,
+      "sha256": "b429a863d1a94ac27f8ba85e8abcc188fd3694bcc054247aae6ed7c7d1fd9f0e"
+    },
+    {
+      "file": "provenance/textbook/CHECKSUMS.sha256",
+      "bytes": 431922,
+      "sha256": "133cdfb8f256e114ab8b3941566301822b24edc1d977976da3afdb1a82d9d620"
+    },
+    {
+      "file": "provenance/textbook/DATASET-README.md",
+      "bytes": 10357,
+      "sha256": "67f6224b2019fa9d4cee9cf8823cb1360c4ea0a0c5f28741bdbed2584b0a452d"
+    },
+    {
+      "file": "provenance/textbook/INDEX.json",
+      "bytes": 19886,
+      "sha256": "ee31a9772f2c432a73d751c8664e0c22685cfa64c09d191507fa5a66a1c3d075"
+    },
+    {
+      "file": "provenance/textbook/knowledge_docs.csv",
+      "bytes": 2777,
+      "sha256": "5ba4e04ed65b4f551fda28acc0074d1048a7711713e5a2410d26def6d986da35"
+    },
+    {
+      "file": "provenance/textbook/kp_whitelist.csv",
+      "bytes": 68211,
+      "sha256": "c851db73f15bf25ef90e8f57814e60801117b94641e25222de6f1744f34b81f5"
+    },
+    {
+      "file": "provenance/textbook/sections.csv",
+      "bytes": 57284,
+      "sha256": "1f73f8f05c9f6e7aa23369564132688a52f678597f902b7d68c1cef0f8937736"
+    }
+  ]
+}

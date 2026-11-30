@@ -29,7 +29,8 @@ def parse_json_object(raw: str) -> dict:
     if not text:
         raise ValueError("empty output")
     try:
-        data = json.loads(text)
+        # strict=False：允许字符串内未转义的换行/制表符（模型多行 reply_md 常见）。
+        data = json.loads(text, strict=False)
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid JSON: {exc.msg}") from exc
     if not isinstance(data, dict):

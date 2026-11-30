@@ -53,6 +53,7 @@ GET  /api/research-vnext/welcome    (Bearer)  → HTTP 200 {...}
 
 教师平台 768 维 / 通用 API 1024 维 / 8300 声明 768 但未使用。**禁止交叉写索引**。
 8300 **没有 pgvector、没有 embedding 列**。项目知识检索**优先用 PG 全文检索**（`tsvector` / `pg_trgm`）在项目文献解析文本上实现，不引入新向量设施；如后续确需语义检索，另立迁移。
+三端共享知识库/知识图谱的统一入口见 `docs/architecture/KNOWLEDGE-FOUNDATION.md`；科研端通过 8000 网关接入，不直接写 `math_arena` 的 KB/KG 表。
 
 ---
 

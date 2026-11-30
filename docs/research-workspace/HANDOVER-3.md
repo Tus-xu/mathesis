@@ -104,7 +104,7 @@
 - **网关铁律**：科研端请求必须经 **8000**（注入 HMAC 后才到 8300）。`vite.config.js` 必须把 `/api/research-vnext` 代理到 **8000，不是 8300**——否则恒 401。
 - 前端新代码**只准**进 `src/features/research-workspace/`。
 - Agent 面板：**单一实例、由 Shell 渲染一次**（宪法 §59/§74 同语义单一组件）；**禁止参数表单**（§30：Agent 内 input 数必须为 0）。
-- embedding 维度：8000 = 1024；8100/8300 = **768**；禁止交叉写索引。
+- embedding 维度：8000 = **1024**；8100 = **768**；8300 声明 768 但**实际没有 pgvector/embedding 列**，不得接入或写入任何向量索引。详见 `docs/research-workspace/BACKEND-CONTRACT.md` §D4 与 `docs/architecture/KNOWLEDGE-FOUNDATION.md`。
 - 科研端主蓝与 `--rw-*` token **不得**被通用 UI 组件反向依赖。
 
 ---

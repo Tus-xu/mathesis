@@ -1,0 +1,165 @@
+{
+  "question": "已知函数 f(x)=((sin x-cos x)sin2x)/sin x。(1) 求 f(x) 的定义域及最小正周期；(2) 求 f(x) 的单调递减区间。",
+  "phone": "<redacted>",
+  "durationMs": 76757,
+  "initialThinkingToggle": "false",
+  "steps": [
+    {
+      "turn": 1,
+      "aiTail": "先从第(1)问的定义域入手：式子分母是 sin⁡x\\sin xsinx，所以 xxx 不能取哪些值？写出这个限制后，再把它写成集合或区间形式。 🧭 AI 导师已就位先看分母：sin x 在分母上，写出 x 需要满足的限制。式子输入写出使分母不为零的条件（用 x 与 k 表示，k∈Z）xsinπ≠kZ∈+-()清空写好了AI 生成· 仅供参考，请核实",
+      "liveForms": [
+        "expr_input"
+      ],
+      "liveChoices": 0,
+      "knowledgeCount": 0,
+      "knowledgeFigureCount": 0,
+      "knowledgeChainCount": 0,
+      "figureCount": 0,
+      "complete": 0,
+      "thinkingToggle": "false",
+      "cardInfo": null
+    },
+    {
+      "turn": 2,
+      "aiTail": "对，sin⁡x≠0\\sin x\\neq 0sinx=0 就得到 x≠kπx\\neq k\\pix=kπ，记得补上 k∈Zk\\in\\mathbb{Z}k∈Z，定义域写成 {x∣x≠kπ, k∈Z}\\{x\\mid x\\neq k\\pi,\\ k\\in\\mathbb{Z}\\}{x∣x=kπ, k∈Z} 更完整。 接下来处理最小正周期。先看分子：(sin⁡x−cos⁡x)sin⁡2x(\\sin x-\\cos x)\\sin 2x(sinx−cosx)sin2x 里 sin⁡2x\\sin 2xsin2x 是二倍角，而 sin⁡x−cos⁡x\\sin x-\\cos xsinx−cosx 也可以合并成一个正弦型式子。你打算先化简哪一部分？ 先化简哪一部分？A把 sin⁡x−cos⁡x\\sin x-\\cos xsinx−cosx 合并成一个正弦型式子 B把 sin⁡2x\\sin 2xsin2x 展开成 2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx C先约去分母中的 sin⁡x\\sin xsinx AI 生成· 仅供参考，请核实",
+      "liveForms": [],
+      "liveChoices": 1,
+      "knowledgeCount": 0,
+      "knowledgeFigureCount": 0,
+      "knowledgeChainCount": 0,
+      "figureCount": 0,
+      "complete": 0,
+      "thinkingToggle": "false",
+      "cardInfo": null
+    },
+    {
+      "turn": 2.2,
+      "kind": "knowledge",
+      "knowledge": 1,
+      "knowledgeFigureCount": 1,
+      "knowledgeChainCount": 1,
+      "cardInfo": {
+        "title": "从单位圆看正弦值为零",
+        "source": "textbook",
+        "sourceLabel": "教材引用",
+        "layers": 3,
+        "hasFigure": true,
+        "text": "π知识回溯 · AI 即时补课从单位圆看正弦值为零教材引用收起卡在 sin x=0 的解集来源，需回到单位圆上正弦值为零的点来理解。 课程图谱函数的定义域正弦函数的图象与性质正弦函数的单调区间知识链 · 按需补课1单位圆与正弦值教材前置知识2图象上的零点教材前置知识3周期性合并解集教材前置知识先讲最少必要的一层，再回到题目。第 1 层正弦函数的图象与性质先看懂，再自己写一遍教材指出，单位圆上任意一点在圆周上旋转一周就回到原来的位置，正弦函数值重复出现。正弦值对应单位圆上点的纵坐标，纵坐标为 000 的点在 xxx 轴上。 动态理解可播放 / 切换帧单位圆：观察 sin θ 的纵坐标、零点与单调变化▶ 演示θ = 270° 重播 📖 来源 《数学必修第一册（人教A版2019）·必修第一册》7156318a-a2fc-4978-8a79-30da4be43b98 《数学必修第一册（人教A版2019）·必修第一册》d12bf7a2-8e6e-4a0b-bd67-51e5a7b8e20e 《数学必修第一册（人教A版2019）·必修第一册》c95d77d9-03cc-48e9-b3a2-adb7e76f73c8“5.4 三角函数的图象与性质 前面给出了三角函数的定义，如何从定义出发研究这个函数呢？类比已有的研究方法，可以先画出函数图象，通过观察图象的特征，获得函数性质的一些结论. 我们知道，单位圆上任意一点在圆周上旋转一周就回到原来的位置，这一现象可以用公式 $$ \\sin (x \\pm 2 \\pi) = \\sin x, \\cos (x \\pm 2 \\pi) = \\cos x $$ 来表示．这说明，自变量每增加 (减少) $2\\pi$ ，正弦函数值、余弦函数值将重复出现．利用这一特性，就可以简化正弦函数、余弦函数的图象与性质的研究过程.”“5.4.1 正弦函数、余弦函数的图象 下面先研究函数 $y = \\sin x$ ， $x \\in \\mathbf{R}$ 的图象，从画函数 $y = \\sin x$ ， $x \\in [0, 2\\pi]$ 的图象开始.”“5.3 诱导公式 前面利用圆的几何性质，得到了同角三角函数之间的基本关系。我们知道，圆的最重要的性质是对称性，而对称性 (如奇偶性)也是函数的重要性质。由此想到，可以利用圆的对称性，研究三角函数的对称性。”回原题先由 s"
+      }
+    },
+    {
+      "turn": 3,
+      "aiTail": "好，回到刚才那一步。定义域已经确定，接下来化简 f(x)f(x)f(x)：先把 sin⁡2x\\sin 2xsin2x 写成 2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx，这样分母的 sin⁡x\\sin xsinx 就能约掉。约掉之后，f(x)f(x)f(x) 会变成什么？ AI 生成· 仅供参考，请核实",
+      "liveForms": [],
+      "liveChoices": 1,
+      "knowledgeCount": 1,
+      "knowledgeFigureCount": 1,
+      "knowledgeChainCount": 1,
+      "figureCount": 1,
+      "complete": 0,
+      "thinkingToggle": "false",
+      "cardInfo": {
+        "title": "从单位圆看正弦值为零",
+        "source": "textbook",
+        "sourceLabel": "教材引用",
+        "layers": 3,
+        "hasFigure": true,
+        "text": "π知识回溯 · AI 即时补课从单位圆看正弦值为零教材引用展开卡在 sin x=0 的解集来源，需回到单位圆上正弦值为零的点来理解。 课程图谱函数的定义域正弦函数的图象与性质正弦函数的单调区间知识链 · 按需补课1单位圆与正弦值教材前置知识2图象上的零点教材前置知识3周期性合并解集教材前置知识先讲最少必要的一层，再回到题目。第 1 层正弦函数的图象与性质先看懂，再自己写一遍教材指出，单位圆上任意一点在圆周上旋转一周就回到原来的位置，正弦函数值重复出现。正弦值对应单位圆上点的纵坐标，纵坐标为 000 的点在 xxx 轴上。 动态理解可播放 / 切换帧单位圆：观察 sin θ 的纵坐标、零点与单调变化▶ 演示θ = 270° 重播 📖 来源 《数学必修第一册（人教A版2019）·必修第一册》7156318a-a2fc-4978-8a79-30da4be43b98 《数学必修第一册（人教A版2019）·必修第一册》d12bf7a2-8e6e-4a0b-bd67-51e5a7b8e20e 《数学必修第一册（人教A版2019）·必修第一册》c95d77d9-03cc-48e9-b3a2-adb7e76f73c8“5.4 三角函数的图象与性质 前面给出了三角函数的定义，如何从定义出发研究这个函数呢？类比已有的研究方法，可以先画出函数图象，通过观察图象的特征，获得函数性质的一些结论. 我们知道，单位圆上任意一点在圆周上旋转一周就回到原来的位置，这一现象可以用公式 $$ \\sin (x \\pm 2 \\pi) = \\sin x, \\cos (x \\pm 2 \\pi) = \\cos x $$ 来表示．这说明，自变量每增加 (减少) $2\\pi$ ，正弦函数值、余弦函数值将重复出现．利用这一特性，就可以简化正弦函数、余弦函数的图象与性质的研究过程.”“5.4.1 正弦函数、余弦函数的图象 下面先研究函数 $y = \\sin x$ ， $x \\in \\mathbf{R}$ 的图象，从画函数 $y = \\sin x$ ， $x \\in [0, 2\\pi]$ 的图象开始.”“5.3 诱导公式 前面利用圆的几何性质，得到了同角三角函数之间的基本关系。我们知道，圆的最重要的性质是对称性，而对称性 (如奇偶性)也是函数的重要性质。由此想到，可以利用圆的对称性，研究三角函数的对称性。”回原题先由 s"
+      }
+    },
+    {
+      "turn": 4,
+      "aiTail": "约掉后 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx)。接下来把它展开：2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx 和 2cos⁡2x2\\cos^2 x2cos2x 分别用二倍角公式处理，你试试写成 Asin⁡2x+Bcos⁡2x+CA\\sin 2x+B\\cos 2x+CAsin2x+Bcos2x+C 的形式。 按导师提示，把 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx) 展开并用二倍角公式整理成 Asin⁡2x+Bcos⁡2x+CA\\sin 2x+B\\cos 2x+CAsin2x+Bcos2x+C 的形式。填空补全f(x)=2\\sin x\\cos x-2\\cos^2 x=\\Box_1-\\Box_2-1 0/2 空已填填好了AI 生成· 仅供参考，请核实",
+      "liveForms": [
+        "cloze"
+      ],
+      "liveChoices": 0,
+      "knowledgeCount": 1,
+      "knowledgeFigureCount": 1,
+      "knowledgeChainCount": 1,
+      "figureCount": 1,
+      "complete": 0,
+      "thinkingToggle": "false",
+      "cardInfo": {
+        "title": "从单位圆看正弦值为零",
+        "source": "textbook",
+        "sourceLabel": "教材引用",
+        "layers": 3,
+        "hasFigure": true,
+        "text": "π知识回溯 · AI 即时补课从单位圆看正弦值为零教材引用展开卡在 sin x=0 的解集来源，需回到单位圆上正弦值为零的点来理解。 课程图谱函数的定义域正弦函数的图象与性质正弦函数的单调区间知识链 · 按需补课1单位圆与正弦值教材前置知识2图象上的零点教材前置知识3周期性合并解集教材前置知识先讲最少必要的一层，再回到题目。第 1 层正弦函数的图象与性质先看懂，再自己写一遍教材指出，单位圆上任意一点在圆周上旋转一周就回到原来的位置，正弦函数值重复出现。正弦值对应单位圆上点的纵坐标，纵坐标为 000 的点在 xxx 轴上。 动态理解可播放 / 切换帧单位圆：观察 sin θ 的纵坐标、零点与单调变化▶ 演示θ = 270° 重播 📖 来源 《数学必修第一册（人教A版2019）·必修第一册》7156318a-a2fc-4978-8a79-30da4be43b98 《数学必修第一册（人教A版2019）·必修第一册》d12bf7a2-8e6e-4a0b-bd67-51e5a7b8e20e 《数学必修第一册（人教A版2019）·必修第一册》c95d77d9-03cc-48e9-b3a2-adb7e76f73c8“5.4 三角函数的图象与性质 前面给出了三角函数的定义，如何从定义出发研究这个函数呢？类比已有的研究方法，可以先画出函数图象，通过观察图象的特征，获得函数性质的一些结论. 我们知道，单位圆上任意一点在圆周上旋转一周就回到原来的位置，这一现象可以用公式 $$ \\sin (x \\pm 2 \\pi) = \\sin x, \\cos (x \\pm 2 \\pi) = \\cos x $$ 来表示．这说明，自变量每增加 (减少) $2\\pi$ ，正弦函数值、余弦函数值将重复出现．利用这一特性，就可以简化正弦函数、余弦函数的图象与性质的研究过程.”“5.4.1 正弦函数、余弦函数的图象 下面先研究函数 $y = \\sin x$ ， $x \\in \\mathbf{R}$ 的图象，从画函数 $y = \\sin x$ ， $x \\in [0, 2\\pi]$ 的图象开始.”“5.3 诱导公式 前面利用圆的几何性质，得到了同角三角函数之间的基本关系。我们知道，圆的最重要的性质是对称性，而对称性 (如奇偶性)也是函数的重要性质。由此想到，可以利用圆的对称性，研究三角函数的对称性。”回原题先由 s"
+      }
+    },
+    {
+      "turn": 4,
+      "kind": "memory-probe",
+      "aiTail": "记得，你一开始就说想先展开 sin⁡2x\\sin 2xsin2x，我上一步正是按这个思路走的：sin⁡2x=2sin⁡xcos⁡x\\sin 2x=2\\sin x\\cos xsin2x=2sinxcosx，约掉 sin⁡x\\sin xsinx 后得到 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx)。现在继续沿你的路线展开它，把 2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx 和 2cos⁡2x2\\cos^2 x2cos2x 分别用二倍角公式改写，你写出来看看？ AI 生成· 仅供参考，请核实",
+      "mentionsSin2x": true
+    }
+  ],
+  "final": {
+    "aiCount": 6,
+    "lastAi": {
+      "text": "记得，你一开始就说想先展开 sin⁡2x\\sin 2xsin2x，我上一步正是按这个思路走的：sin⁡2x=2sin⁡xcos⁡x\\sin 2x=2\\sin x\\cos xsin2x=2sinxcosx，约掉 sin⁡x\\sin xsinx 后得到 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx)。现在继续沿你的路线展开它，把 2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx 和 2cos⁡2x2\\cos^2 x2cos2x 分别用二倍角公式改写，你写出来看看？ AI 生成· 仅供参考，请核实",
+      "forms": [
+        "cloze"
+      ],
+      "choices": [],
+      "knowledge": [
+        {
+          "title": "从单位圆看正弦值为零",
+          "source": "textbook",
+          "sourceLabel": "教材引用",
+          "layers": 3,
+          "hasFigure": true,
+          "text": "π知识回溯 · AI 即时补课从单位圆看正弦值为零教材引用展开卡在 sin x=0 的解集来源，需回到单位圆上正弦值为零的点来理解。 课程图谱函数的定义域正弦函数的图象与性质正弦函数的单调区间知识链 · 按需补课1单位圆与正弦值教材前置知识2图象上的零点教材前置知识3周期性合并解集教材前置知识先讲最少必要的一层，再回到题目。第 1 层正弦函数的图象与性质先看懂，再自己写一遍教材指出，单位圆上任意一点在圆周上旋转一周就回到原来的位置，正弦函数值重复出现。正弦值对应单位圆上点的纵坐标，纵坐标为 000 的点在 xxx 轴上。 动态理解可播放 / 切换帧单位圆：观察 sin θ 的纵坐标、零点与单调变化▶ 演示θ = 270° 重播 📖 来源 《数学必修第一册（人教A版2019）·必修第一册》7156318a-a2fc-4978-8a79-30da4be43b98 《数学必修第一册（人教A版2019）·必修第一册》d12bf7a2-8e6e-4a0b-bd67-51e5a7b8e20e 《数学必修第一册（人教A版2019）·必修第一册》c95d77d9-03cc-48e9-b3a2-adb7e76f73c8“5.4 三角函数的图象与性质 前面给出了三角函数的定义，如何从定义出发研究这个函数呢？类比已有的研究方法，可以先画出函数图象，通过观察图象的特征，获得函数性质的一些结论. 我们知道，单位圆上任意一点在圆周上旋转一周就回到原来的位置，这一现象可以用公式 $$ \\sin (x \\pm 2 \\pi) = \\sin x, \\cos (x \\pm 2 \\pi) = \\cos x $$ 来表示．这说明，自变量每增加 (减少) $2\\pi$ ，正弦函数值、余弦函数值将重复出现．利用这一特性，就可以简化正弦函数、余弦函数的图象与性质的研究过程.”“5.4.1 正弦函数、余弦函数的图象 下面先研究函数 $y = \\sin x$ ， $x \\in \\mathbf{R}$ 的图象，从画函数 $y = \\sin x$ ， $x \\in [0, 2\\pi]$ 的图象开始.”“5.3 诱导公式 前面利用圆的几何性质，得到了同角三角函数之间的基本关系。我们知道，圆的最重要的性质是对称性，而对称性 (如奇偶性)也是函数的重要性质。由此想到，可以利用圆的对称性，研究三角函数的对称性。”回原题先由 s"
+        }
+      ],
+      "figures": 1,
+      "complete": [],
+      "resume": 0,
+      "backtrack": 0
+    },
+    "liveForms": [
+      "cloze"
+    ],
+    "liveChoices": [],
+    "formLead": "按导师提示，把 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx) 展开并用二倍角公式整理成 Asin⁡2x+Bcos⁡2x+CA\\sin 2x+B\\cos 2x+CAsin2x+Bcos2x+C 的形式。",
+    "allForms": [
+      "expr_input",
+      "cloze"
+    ],
+    "knowledgeCount": 1,
+    "knowledgeFigureCount": 1,
+    "knowledgeChainCount": 1,
+    "figureCount": 1,
+    "completeCount": 0,
+    "resumeCount": 0,
+    "backtrackCount": 0,
+    "inputDisabled": false,
+    "sendDisabled": true,
+    "streaming": false,
+    "thinkingToggle": "false"
+  },
+  "memoryProbe": {
+    "turn": 4,
+    "aiTail": "记得，你一开始就说想先展开 sin⁡2x\\sin 2xsin2x，我上一步正是按这个思路走的：sin⁡2x=2sin⁡xcos⁡x\\sin 2x=2\\sin x\\cos xsin2x=2sinxcosx，约掉 sin⁡x\\sin xsinx 后得到 f(x)=2cos⁡x(sin⁡x−cos⁡x)f(x)=2\\cos x(\\sin x-\\cos x)f(x)=2cosx(sinx−cosx)。现在继续沿你的路线展开它，把 2sin⁡xcos⁡x2\\sin x\\cos x2sinxcosx 和 2cos⁡2x2\\cos^2 x2cos2x 分别用二倍角公式改写，你写出来看看？ AI 生成· 仅供参考，请核实",
+    "mentionsSin2x": true
+  },
+  "knowledgeCard": {
+    "title": "从单位圆看正弦值为零",
+    "source": "textbook",
+    "sourceLabel": "教材引用",
+    "layers": 3,
+    "hasFigure": true,
+    "text": "π知识回溯 · AI 即时补课从单位圆看正弦值为零教材引用收起卡在 sin x=0 的解集来源，需回到单位圆上正弦值为零的点来理解。 课程图谱函数的定义域正弦函数的图象与性质正弦函数的单调区间知识链 · 按需补课1单位圆与正弦值教材前置知识2图象上的零点教材前置知识3周期性合并解集教材前置知识先讲最少必要的一层，再回到题目。第 1 层正弦函数的图象与性质先看懂，再自己写一遍教材指出，单位圆上任意一点在圆周上旋转一周就回到原来的位置，正弦函数值重复出现。正弦值对应单位圆上点的纵坐标，纵坐标为 000 的点在 xxx 轴上。 动态理解可播放 / 切换帧单位圆：观察 sin θ 的纵坐标、零点与单调变化▶ 演示θ = 270° 重播 📖 来源 《数学必修第一册（人教A版2019）·必修第一册》7156318a-a2fc-4978-8a79-30da4be43b98 《数学必修第一册（人教A版2019）·必修第一册》d12bf7a2-8e6e-4a0b-bd67-51e5a7b8e20e 《数学必修第一册（人教A版2019）·必修第一册》c95d77d9-03cc-48e9-b3a2-adb7e76f73c8“5.4 三角函数的图象与性质 前面给出了三角函数的定义，如何从定义出发研究这个函数呢？类比已有的研究方法，可以先画出函数图象，通过观察图象的特征，获得函数性质的一些结论. 我们知道，单位圆上任意一点在圆周上旋转一周就回到原来的位置，这一现象可以用公式 $$ \\sin (x \\pm 2 \\pi) = \\sin x, \\cos (x \\pm 2 \\pi) = \\cos x $$ 来表示．这说明，自变量每增加 (减少) $2\\pi$ ，正弦函数值、余弦函数值将重复出现．利用这一特性，就可以简化正弦函数、余弦函数的图象与性质的研究过程.”“5.4.1 正弦函数、余弦函数的图象 下面先研究函数 $y = \\sin x$ ， $x \\in \\mathbf{R}$ 的图象，从画函数 $y = \\sin x$ ， $x \\in [0, 2\\pi]$ 的图象开始.”“5.3 诱导公式 前面利用圆的几何性质，得到了同角三角函数之间的基本关系。我们知道，圆的最重要的性质是对称性，而对称性 (如奇偶性)也是函数的重要性质。由此想到，可以利用圆的对称性，研究三角函数的对称性。”回原题先由 s"
+  },
+  "consoleErrors": [],
+  "formsSeen": [
+    "expr_input",
+    "cloze"
+  ],
+  "knowledgeCards": 1,
+  "knowledgeFigures": 1,
+  "figures": 1,
+  "completed": false
+}

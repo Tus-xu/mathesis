@@ -1,3 +1,7 @@
+// ⚠️ LEGACY COMPAT ONLY：本脚本只验证 guided_v4 旧链路。
+// 运行前必须设置 TEACHING_AGENT_ENABLED=0 + GUIDED_ENGINE_V4=1；不要用它验收新会话。
+// 当前新会话验收请使用 frontend/e2e/teaching-agent-*.mjs。
+//
 // guided-v4 批量黑箱回归（公开 API 等价链路，不注入答案、不按题号分支）。
 //
 // 题目来源（全部真实，禁止自拟）：

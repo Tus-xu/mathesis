@@ -1,0 +1,23 @@
+{
+  "source": "cn-math-taxonomy",
+  "license": "CC-BY-NC-4.0",
+  "attribution": "https://github.com/xiaoyang111222/cn-math-taxonomy",
+  "version": "cn-math-taxonomy-2026-11-27",
+  "source_commit": "5789080b0ddacddb28dd3f9ff43683ffec9ab075",
+  "files": {
+    "topics": {
+      "path": "topics.json",
+      "sha256": "e1e0dea135ff523ec51e7edd24f6a205c23b7812a76a915522d45fa422668f1a",
+      "bytes": 4299110
+    },
+    "dependencies": {
+      "path": "dependencies.json",
+      "sha256": "4f4ec44546cd480feaea4ad8e2e9fd2255a6c73193524f5b73840f1fd19dfa23",
+      "bytes": 1417365
+    }
+  },
+  "counts": {
+    "topics": 883,
+    "edges": 1484
+  }
+}

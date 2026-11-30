@@ -75,7 +75,13 @@ function canonicalBlankId(id) {
  */
 const segments = computed(() => {
   const raw = String(props.spec?.body_latex || props.spec?.body || '')
-  const text = raw.replace(/\$\s*□\s*_?\s*([A-Za-z0-9]+)\s*\$/g, '□_$1')
+  let boxSeq = 0
+  const text = raw
+    .replace(/\$\s*□\s*_?\s*([A-Za-z0-9]+)\s*\$/g, '□_$1')
+    // 模型可能把空位写成 \boxed{_1} / \boxed{1} / \boxed{\vphantom{1}} / \boxed{}，
+    // 统一成组件可识别的 □_N；没有编号的按出现顺序编号。
+    .replace(/\\boxed\s*\{\s*_?\s*([A-Za-z0-9]+)\s*\}/g, '□_$1')
+    .replace(/\\boxed\s*\{\s*(?:\\vphantom\s*\{[^}]*\})?\s*\}/g, () => `□_${++boxSeq}`)
   const out = []
   let buf = ''
   let inMath = false
