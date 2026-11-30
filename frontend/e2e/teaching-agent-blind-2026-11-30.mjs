@@ -3,7 +3,7 @@
 // → 两问完成 → 每步截图 + DOM 证据。
 //
 // 运行前：API 8000 与前端 5176 已启动，TEACHING_AGENT_ENABLED=1。
-// 用法：cd frontend && PHONE=13800001989 node e2e/teaching-agent-blind-2026-11-30.mjs
+// 用法：cd frontend && PHONE=<demo-phone> node e2e/teaching-agent-blind-2026-11-30.mjs
 import { chromium } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,7 +11,7 @@ import path from 'node:path'
 const base = process.env.BASE || 'http://127.0.0.1:5176'
 const OUT = process.env.OUTDIR
   || 'D:/zxsy-math-arena/docs/superpowers/evidence/teaching-agent-v1/context-ux-20261130'
-const phone = process.env.PHONE || '13800001989'
+const phone = process.env.PHONE || '13800000000'
 const QUESTION = process.env.QUESTION
   || '已知函数 f(x)=((sin x-cos x)sin2x)/sin x。(1) 求 f(x) 的定义域及最小正周期；(2) 求 f(x) 的单调递减区间。'
 const MAX_TURNS = Number(process.env.MAX_TURNS || 40)

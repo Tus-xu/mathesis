@@ -13,7 +13,7 @@
 | 旧会话 | `TutorSession.plan.engine == "guided_v4"` | `guided_v4` | `guided_v4/engine.handle_followup` | **LIVE COMPAT / 只读演进** |
 | 旧会话 | 无 `plan.engine`（V2/V3） | V2/V3 policy | `socratic_solver/main.py` 的 policy 分支 | **LIVE COMPAT / 只读演进** |
 | 旧会话 | `plan.engine == "teaching_agent_v1"` | `teaching_agent_v1` | `teaching_agent.engine.handle_message` | **LIVE** |
-| 会话快照 | TA 会话 | `teaching_agent.state.public_snapshot` | `GET /api/tutor/sessions/{id}/state` | **LIVE** |
+| 会话快照 | TA 会话 | `teaching_agent.state.public_snapshot` | `GET /api/agent/tutor/sessions/{id}/state` | **LIVE** |
 | 会话快照 | 旧 v4 会话 | `guided_v4.engine.snapshot_payload` | 同上 | **LIVE COMPAT** |
 
 ## 2. 配置默认值（2026-11-30 起）
