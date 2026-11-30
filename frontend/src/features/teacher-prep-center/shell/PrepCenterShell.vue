@@ -24,6 +24,7 @@ import { cleanInlineSlice, slicePreviewText, refSectionId } from '@/features/tea
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import HistoryPanel from '@/features/teacher-prep-center/workspace/classroom/HistoryPanel.vue'
 import TextbookViewerDrawer from '@/features/teacher-prep-center/workspace/classroom/TextbookViewerDrawer.vue'
+import PublishCoursewareDialog from '@/features/teacher-prep-center/publish/PublishCoursewareDialog.vue'
 import { useConversation } from '@/features/teacher-prep-center/workspace/conversation/useConversation'
 import {
   STUDIO_EDIT_TAB_PARENT,
@@ -307,6 +308,8 @@ interface ExportSlot {
 }
 
 const exportOpen = ref(false)
+/** 发布课堂（V2 顶栏主操作）：打开审阅对话框，学生仅在教师确认后可见。 */
+const publishOpen = ref(false)
 const exportDialogRef = ref<HTMLElement | null>(null)
 const exportActiveKey = ref<ExportCardKey | null>(null)
 const exportAbort = ref<AbortController | null>(null)
@@ -731,6 +734,21 @@ onBeforeUnmount(() => {
           <span v-if="hasUnsynced && !syncing" class="pc-header__sync-dot" aria-hidden="true"></span>
         </button>
       </template>
+      <!-- 发布课堂（V2 顶栏主操作）：真实审阅摘要 + 精确 revision/hash 后才允许提交 -->
+      <button
+        v-if="deckStore.deckId"
+        type="button"
+        class="pc-header__tool pc-header__tool--publish"
+        aria-haspopup="dialog"
+        title="发布到班级课堂（先审阅版本，再确认发布）"
+        @click="publishOpen = true"
+      >
+        <svg class="pc-header__tool-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2.2 13.6 5.4v5.2L8 13.8 2.4 10.6V5.4L8 2.2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+          <path d="m5.2 8.1 1.9 1.9 3.7-3.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        发布课堂
+      </button>
       <!-- 导出（R5 / §6.4）：居中对话框；课件 + 教案全部格式 -->
       <button
         v-if="viewTab === 'ppt' || viewTab === 'plan'"
@@ -809,6 +827,14 @@ onBeforeUnmount(() => {
 
     <!-- 备课对话：R4b 起为内容区三栏主面（/w/:sid/chat），抽屉实现移除（单实现冻结 G2）。 -->
 
+    <!-- 发布课堂审阅对话框（S6：真实 revision/hash + 教师显式确认） -->
+    <PublishCoursewareDialog
+      :open="publishOpen"
+      :session-id="sessionId"
+      :deck-id="deckStore.deckId || undefined"
+      :deck-title="courseTitleText"
+      @close="publishOpen = false"
+    />
     <!-- 历史版本面板（真实 revision 快照；R3.7） -->
     <HistoryPanel />
     <!-- 教材原文查看抽屉（真实切片原文；R3.6） -->
@@ -1044,6 +1070,13 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
   color: var(--pc-text-faint);
 }
+.pc-header__tool--publish {
+  background: var(--pc-studio-accent, #5041e8);
+  border-color: var(--pc-studio-accent, #5041e8);
+  color: #fff;
+  font-weight: 600;
+}
+.pc-header__tool--publish:hover { background: #4335cf; border-color: #4335cf; color: #fff; }
 .pc-header__tool--outline {
   border: 1px solid var(--pc-line);
   background: var(--pc-panel);
