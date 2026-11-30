@@ -256,6 +256,13 @@ onBeforeUnmount(() => {
   border-color: var(--pc-studio-accent, #5041e8);
 }
 
+/* 窄屏：抽屉入口悬浮在对话右上，给 slim 头部状态 chip 预留空间（不重叠）。 */
+@media (max-width: 900px) {
+  .pc-studio__conversation :deep(.pc-conv__studio-head) {
+    padding-right: 128px;
+  }
+}
+
 /* V2 教师消息语言：紫底白字（仅 Studio 作用域；chat 全宽视图保持既有 token）。 */
 .pc-studio :deep(.pc-msg--user .pc-msg__bubble) {
   background: var(--pc-studio-accent, #5041e8);

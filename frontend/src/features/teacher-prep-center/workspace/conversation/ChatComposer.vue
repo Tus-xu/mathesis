@@ -455,6 +455,13 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
   margin: 0 auto;
   font-family: var(--pc-font);
 }
+/* 窄屏：平台 Dock（悬浮 AI 助手）位于右下；composer 预留右侧安全区，
+   避免发送/语音按钮被遮挡（1440 左列远小于 Dock 位置，不受影响）。 */
+@media (max-width: 900px) {
+  .pc-composer {
+    padding-right: 64px;
+  }
+}
 /* 深度编辑路由（pptedit/classroomedit）：编辑器自身不是 flex 列，沿用既有悬浮
    composer 语义；宽度按内容区（扣除平台侧栏 216px）收敛，不覆盖侧栏。 */
 .pc-composer.is-overlay {
