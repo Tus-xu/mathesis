@@ -69,3 +69,35 @@ TEACHING_AGENT_ENABLED=0 GUIDED_ENGINE_V4=1 pytest tests/test_guided_v4_engine.p
 - TA 开启 + V4 开启时 TA 优先；
 - 旧 `guided_v4` 会话的 follow-up 不被 TA 截走；
 - 快照端点对 TA 不泄露 `pending_interaction.private`。
+
+## 6. 首回合求解、失败升级与知识候选（2026-12-01）
+
+### 6.1 首回合短暂等待参考解
+
+- `main.py::_retrieve_draft()` 现在是题目级 RAG 的唯一首查：返回 `(draft, knowledge_pack)`。
+- `enter_guided()` 在 `plan.solve_pending=True` 时先发 `status(stage=solving)`，最多等待
+  `TEACHING_AGENT_FIRST_TURN_SOLVE_WAIT_S`（默认 6s）；到点仍未就绪则如实继续，
+  由 prompt 限制只做题意/方向，不做深层微分解。
+- 不等待/不伪造 `steps`；`solve_failed` 仍保持诚实降级。
+
+### 6.2 同一教学焦点的失败升级
+
+- `state.step_attempts` 记录 `{key, failures, streak, last_verdict}`：
+  - `failures`：当前焦点（focus）内连续失败数，**只由它驱动 2/3 次升级阈值**；
+  - `streak`：跨微步骤连续失败数，仅作遥测/日志，不参与“同一微步骤”阈值，
+    避免学生正常进入新步骤各错一次就被误判成同一微步骤连续失败。
+- 2 次连续失败：prompt 要求**升级提示**，不得重复同一问题/继续拆更小步骤。
+- 3 次连续失败：prompt 要求**完整示范当前步骤或收口**；服务端同时抑制新的
+  微步骤卡（`retry_budget_suppress_card`），只阻断循环，不替模型编造示范内容。
+- `valid` 清零；`unknown` 不计失败；升级不得改变当前题目、焦点或解法路线。
+
+### 6.3 题目知识候选（KB + KG）
+
+- 首查复用 `_retrieve_draft()` 的同一次 RAG 结果，构造 `plan["knowledge_pack"]`：
+  - `chunks`：top 3 学生端教材切片（含 `chunk_id/doc_title/kp_code/quote`）；
+  - `kg_path`：从首个 `kp_code` 取 `kp_graph.prereq_layers`；若为 `cnm_*` 课标概念，
+    改走 `curriculum_prereq_paths`；
+  - 只作为模型上下文里的“题目知识候选（内部，可选）”，不自动发知识卡，
+    不改变焦点/解法路线；学生明确概念缺口时才由模型请求知识卡。
+- 不新建第二套 RAG/图谱/RAG 内核；全部走 `ctx.rag.retrieve`、`kp_graph`、
+  `curriculum_topics` 既有服务。

@@ -16,6 +16,7 @@ from app.skills.socratic_solver.teaching_agent.state import (
     new_state,
     persist_payload,
     public_snapshot,
+    record_step_outcome,
     record_taught,
     set_milestones,
 )
@@ -355,3 +356,42 @@ def test_load_state_backfills_defaults_and_does_not_trust_status_values():
     assert st["budget"]["turns_limit"] == 30
     assert st["disclosure"] == {"revealed_milestones": [], "blocked_leaks": 0}
     assert load_state(None)["engine"] == ENGINE
+
+
+def test_last_interaction_round_trips_for_designer_dedupe():
+    st = new_state("题目")
+    st["last_interaction"] = {"form": "expr_input", "prompt": "第(1)问收尾：写出 P", "step_no": 11}
+    restored = load_state(persist_payload(st))
+    assert restored["last_interaction"] == {
+        "form": "expr_input",
+        "prompt": "第(1)问收尾：写出 P",
+        "step_no": 11,
+    }
+
+
+def test_record_step_outcome_counts_same_step_and_resets_on_valid():
+    st = new_state("题目")
+    first = record_step_outcome(st, key="微步骤A", verdict="invalid")
+    second = record_step_outcome(st, key="微步骤A", verdict="partial")
+    other = record_step_outcome(st, key="微步骤B", verdict="invalid")
+    valid = record_step_outcome(st, key="微步骤B", verdict="valid")
+
+    assert first["failures"] == 1
+    assert second["failures"] == 2
+    assert other["failures"] == 1  # 换步骤重新计数
+    assert valid["failures"] == 0
+
+    st["step_attempts"] = second
+    restored = load_state(persist_payload(st))
+    assert restored["step_attempts"]["failures"] == 2
+    assert restored["step_attempts"]["last_verdict"] == "partial"
+
+
+def test_step_attempts_streak_survives_micro_step_renames():
+    st = new_state("题目")
+    record_step_outcome(st, key="微步骤A", verdict="invalid")
+    second = record_step_outcome(st, key="微步骤B", verdict="invalid")
+    third = record_step_outcome(st, key="微步骤C", verdict="invalid")
+    assert second["failures"] == 1
+    assert third["streak"] == 3
+    assert third["last_verdict"] == "invalid"

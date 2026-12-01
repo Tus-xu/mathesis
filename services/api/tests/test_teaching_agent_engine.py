@@ -403,6 +403,43 @@ async def test_wrong_emits_specific_feedback_no_resume_card(monkeypatch):
     assert "socratic_backtrack" not in types
 
 
+async def test_attempt_turn_replaces_stale_pending_with_new_interaction():
+    """学生用自由文本推进到下一步时，旧待作答卡必须被新卡替换。
+
+    真实缺陷：上一张 cloze/expr_input 卡还在 pending，学生发「回到题目，继续」；
+    主模型只回自然语言（未按 JSON），交互设计器因 pending 被跳过，随后
+    assessment.status=attempt 又把 pending 清空 → 学生看到问题但没有可作答卡。
+    """
+    plan = make_plan()
+    plan["ta"]["pending_interaction"] = {
+        "form": "cloze",
+        "prompt": "先把分母约掉",
+        "spec": {"body_latex": "x=□_1", "blanks": [{"id": "b1"}]},
+        "allow_text_fallback": False,
+        "private": {"_answers": {"b1": "1"}, "interaction_id": "ix-stale"},
+    }
+    session = FakeSession(plan)
+    executor = FakeExecutor(
+        [
+            "好，回到刚才卡住的地方。把 sin2x 代进去，约掉 sin x，先把它展开成两项写出来。",
+            "好，回到刚才那一步。约掉 sin x 后，把剩下的式子展开成两项写出来。",
+        ]
+    )
+
+    events = await _collect(
+        ta_engine.handle_message(
+            executor, session, "回到题目，继续刚才的步骤。", None, FakeCtx(), {}
+        )
+    )
+
+    types = _card_types(events)
+    assert "socratic_interaction" in types
+    st = session.plan["ta"]
+    assert st["pending_interaction"]["form"] == "expr_input"
+    assert st["pending_interaction"]["private"]["interaction_id"] != "ix-stale"
+    assert st["pending_interaction"]["prompt"] == "用符号键写出这一步"
+
+
 async def test_question_interruption_answers_and_keeps_pending_interaction():
     plan = make_plan()
     pending = {
@@ -504,6 +541,24 @@ async def test_parse_failure_retries_once_then_safe_fallback():
 # --------------------------------------------------------------------------- #
 # 完成闸门
 # --------------------------------------------------------------------------- #
+
+
+async def test_turn_unavailable_still_emits_fallback_card(monkeypatch):
+    """provider 整体不可用时，兜底文案仍要带一个可作答组件，不能只留一句问句。"""
+    plan = make_plan()
+    session = FakeSession(plan)
+    executor = FakeExecutor([])
+
+    async def no_design(executor, ctx, output, st, plan, student_message, *, allow_replace=False):
+        return output
+
+    monkeypatch.setattr(ta_engine, "_design_interaction", no_design)
+    events = await _collect(
+        ta_engine.handle_message(executor, session, "随便写点", "attempt", FakeCtx(), {})
+    )
+
+    assert _tokens(events) == FALLBACK_TEXT
+    assert "socratic_interaction" in _card_types(events)
 
 
 async def test_completion_rejected_without_evidence_emits_partial_text():
@@ -881,3 +936,165 @@ async def test_knowledge_card_returns_none_without_content(monkeypatch):
     monkeypatch.setattr(knowledge_card, "build_backtrack", fake_backtrack)
     st = ta_state.new_state(PROBLEM)
     assert await knowledge_card.build_card(FakeCtx(), st, {"query": "sinx 的零点"}, None) is None
+
+
+def test_infer_knowledge_request_from_natural_card_intent():
+    st = make_plan()["ta"]
+    st["focus"] = "椭圆 a,b,c 关系"
+    output = ta_engine.contracts.TurnOutput(
+        reply_md="先给你放一张椭圆 a,b,c 关系的知识卡，看完你就清楚了。",
+        assessment=ta_engine.contracts.Assessment(status="attempt", observed="fallback"),
+    )
+    ta_engine._infer_knowledge_request(output, "椭圆焦点和长轴、短轴是什么关系？给我一个卡片", st)
+    assert output.knowledge_request["query"].startswith("椭圆焦点")
+    assert ta_engine._should_emit_knowledge(output, "给我一个卡片", True, st) is True
+
+
+def test_fallback_interaction_when_designer_returns_nothing():
+    output = ta_engine.contracts.TurnOutput(
+        reply_md="回到刚才那一步：φ 要同时满足两个条件，你试着定一下 φ 是多少？",
+        assessment=ta_engine.contracts.Assessment(status="attempt", observed="fallback"),
+    )
+    interaction = ta_engine._fallback_interaction(output)
+    assert interaction is not None
+    assert interaction.form == "expr_input"
+    assert interaction.prompt.endswith("？")
+    assert interaction.allow_text_fallback is True
+
+
+def test_fallback_interaction_not_emitted_without_question():
+    output = ta_engine.contracts.TurnOutput(
+        reply_md="这一步先把分母消掉，没有别的变换。",
+        assessment=ta_engine.contracts.Assessment(status="attempt", observed="fallback"),
+    )
+    assert ta_engine._fallback_interaction(output) is None
+
+
+async def test_decision_recovery_is_model_driven_not_keyword_matching():
+    class DecisionExecutor:
+        calls: list = []
+
+        async def _chat(self, ctx, messages, *, temperature, max_tokens, thinking, scene):
+            self.calls.append({"messages": messages, "scene": scene})
+            return json.dumps(
+                {
+                    "assessment": {
+                        "status": "attempt",
+                        "observed": "学生请求椭圆知识卡，导师要求继续化简",
+                        "evidence": [],
+                    },
+                    "focus": "辅助角化简",
+                    "interaction": None,
+                    "knowledge_request": {
+                        "query": "椭圆焦点与长轴短轴的关系",
+                        "reason": "学生明确要求知识卡",
+                    },
+                    "figure_request": None,
+                    "finish_proposal": None,
+                },
+                ensure_ascii=False,
+            )
+
+    executor = DecisionExecutor()
+    st = make_plan()["ta"]
+    output = await ta_engine._recover_structured_output(
+        executor,
+        FakeCtx(),
+        st=st,
+        plan=make_plan(),
+        natural_reply="先给你放一张椭圆 a,b,c 关系的知识卡。回头继续化简。",
+        student_message="椭圆焦点和长轴、短轴是什么关系？给我一个卡片",
+    )
+
+    assert output is not None
+    assert output.reply_md.startswith("先给你放一张")
+    assert output.knowledge_request["query"].startswith("椭圆")
+    assert output.interaction is None
+    assert executor.calls[0]["scene"] == "socratic_ta_decision"
+
+
+async def test_generate_turn_recovers_structured_decision_after_natural_fallback():
+    class NaturalThenDecision:
+        calls: list = []
+
+        async def _chat(self, ctx, messages, *, temperature, max_tokens, thinking, scene):
+            self.calls.append(scene)
+            if scene == "socratic_ta_turn":
+                return "先给你放一张椭圆 a,b,c 关系的知识卡。回头继续化简。"
+            if scene == "socratic_ta_decision":
+                return json.dumps(
+                    {
+                        "assessment": {
+                            "status": "attempt",
+                            "observed": "学生请求知识卡，导师要求继续化简",
+                            "evidence": [],
+                        },
+                        "interaction": None,
+                        "knowledge_request": {
+                            "query": "椭圆焦点与长轴短轴的关系",
+                            "reason": "导师回复明确要展示知识卡",
+                        },
+                    },
+                    ensure_ascii=False,
+                )
+            return None
+
+    executor = NaturalThenDecision()
+    output = await ta_engine._generate_turn(
+        executor,
+        FakeCtx(),
+        [{"role": "user", "content": "x"}],
+        st=make_plan()["ta"],
+        plan=make_plan(),
+        student_message="椭圆焦点和长轴、短轴是什么关系？给我一个卡片",
+    )
+    assert output is not None
+    assert output.knowledge_request
+    assert output.knowledge_request["query"].startswith("椭圆")
+    assert executor.calls[:3] == [
+        "socratic_ta_turn",
+        "socratic_ta_turn",
+        "socratic_ta_decision",
+    ]
+
+
+def test_stale_part1_card_guard_when_tutor_enters_part2():
+    st = {"last_interaction": {"form": "expr_input", "prompt": "第(1)问收尾：写出 P", "step_no": 11}}
+    assert ta_engine._stale_part1_card("第(1)问收尾：写出 P", "第(1)问完成，进第(2)问。", st)
+    assert not ta_engine._stale_part1_card("第(2)问：写出 l1 的方程", "第(2)问：写出 l1 的方程。", st)
+    assert not ta_engine._stale_part1_card("第(1)问：写出 P", "先写出 P 的坐标。", st)
+
+
+def test_retry_directive_escalates_without_breaking_focus():
+    assert "升级提示" in ta_engine._retry_directive(2)
+    assert "完整示范" in ta_engine._retry_directive(3)
+    assert "参考解尚未就绪" in ta_engine._retry_directive(0, solve_pending=True)
+    assert ta_engine._retry_directive(1) == ""
+
+
+async def test_enter_guided_waits_briefly_for_background_solution(monkeypatch):
+    plan = ta_engine.initial_plan_payload(PROBLEM)
+    plan["solve_pending"] = True
+    session = FakeSession(plan)
+    executor = FakeExecutor([])
+
+    async def fake_wait(session, ctx, *, timeout_s=0):
+        session.plan["solve_pending"] = False
+        session.plan["steps"] = [{"assertion": "由 sin x ≠ 0 得 x ≠ kπ"}]
+        return True
+
+    executor._await_solve_ready = fake_wait
+
+    async def fake_turn_events(*args, **kwargs):
+        yield {"type": "token", "data": {"text": "开始"}}
+
+    monkeypatch.setattr(ta_engine, "_turn_events", fake_turn_events)
+    events = await _collect(ta_engine.enter_guided(executor, session, FakeCtx(), {}))
+    assert any(e.get("type") == "status" and e["data"].get("stage") == "solving" for e in events)
+    assert _tokens(events) == "开始"
+
+
+def test_retry_failures_uses_per_focus_failures_not_global_streak():
+    st = {"step_attempts": {"key": "focus-a", "failures": 1, "streak": 3, "last_verdict": "invalid"}}
+    assert ta_engine._retry_failures(st) == 1
+    assert "升级提示" not in ta_engine._retry_directive(ta_engine._retry_failures(st))

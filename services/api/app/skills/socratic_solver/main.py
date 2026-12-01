@@ -499,12 +499,13 @@ class SocraticSolverExecutor(SkillExecutor):
         """
         # ① 题库底稿（RAG 可用时；SRS F1 第一层供给）
         draft = None
+        knowledge_pack = None
         if ctx.rag is not None:
             yield {
                 "type": "status",
                 "data": {"stage": "kb_search", "text": "正在检索题库，看有没有匹配的标准解析…"},
             }
-            draft = await self._retrieve_draft(question, ctx)
+            draft, knowledge_pack = await self._retrieve_draft(question, ctx)
 
         # ② 会话先建 + 立即持久化（plan.solve_pending 断流保护）
         plan: dict[str, Any] = {
@@ -541,6 +542,10 @@ class SocraticSolverExecutor(SkillExecutor):
                 plan.update(initial_plan_payload(question, image_sha))
         except Exception as _init_exc:  # noqa: BLE001
             logger.warning("socratic.engine_init_failed", error=str(_init_exc)[:160])
+        if knowledge_pack:
+            # 首回合知识候选：题目级 RAG 切片 + 图谱前置；只作模型可选输入，
+            # 不自动发知识卡，不改变当前焦点/解法路线。
+            plan["knowledge_pack"] = knowledge_pack
         if image_sha:
             plan["problem_source_sha256"] = image_sha
         if image_file_ids:
@@ -1270,12 +1275,15 @@ class SocraticSolverExecutor(SkillExecutor):
     ) -> bool:
         """等待后台求解写回（§3.1 ⑦）。返回 True=就绪；False=失败/超时（调用方走 degraded）。"""
         sid = str(session.id)
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout_s
         task = self._bg_solve_tasks.get(sid)
         if task is not None and not task.done():
             with contextlib.suppress(Exception):
-                await asyncio.wait_for(asyncio.shield(task), timeout=timeout_s)
-        loop = asyncio.get_event_loop()
-        deadline = loop.time() + timeout_s
+                await asyncio.wait_for(
+                    asyncio.shield(task),
+                    timeout=max(0.0, deadline - loop.time()),
+                )
         while loop.time() < deadline:
             try:
                 await ctx.db.refresh(session)
@@ -8301,11 +8309,155 @@ class SocraticSolverExecutor(SkillExecutor):
 
     # ========== 题库底稿（RAG best-effort） ==========
 
-    async def _retrieve_draft(self, question: str, ctx: SkillContext) -> dict | None:
-        """检索题库标准解析作为已验证底稿；任何失败静默返回 None（不影响主流程）
+    @staticmethod
+    def _pack_chunk(chunk: Any) -> dict | None:
+        """把 ScoredChunk / dict 归一成知识候选切片；无真实 chunk_id 丢弃。"""
+        def field(name: str, default: Any = None) -> Any:
+            if isinstance(chunk, dict):
+                return chunk.get(name, default)
+            return getattr(chunk, name, default)
 
-        P0-2 提速：整体 2.5s 超时兜底——draft 是"锦上添花"（命中省一次 LLM 求解），
-        不能让它拖慢首响应（当前无向量路时 RAG 约 8~15s，首答 95s 的元凶之一）。
+        meta = field("meta", {}) or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        chunk_id = str(field("chunk_id", "") or meta.get("chunk_id") or "").strip()
+        quote = str(field("quote", "") or field("content", "") or "").strip()
+        if not chunk_id or not quote:
+            return None
+        kp_raw = meta.get("kp_code") or field("kp_code", "") or meta.get("kp_ids") or []
+        if isinstance(kp_raw, list):
+            kp_raw = next((item for item in kp_raw if item), "")
+        kp_code = str(kp_raw or "").strip()
+        return {
+            "chunk_id": chunk_id,
+            "doc_title": str(field("doc_title", "") or meta.get("book_name") or "教材"),
+            "kp_code": kp_code or None,
+            "quote": quote[:220],
+            "score": float(field("score", 0.0) or 0.0),
+        }
+
+    async def _knowledge_pack_from_result(
+        self, question: str, result: Any, ctx: SkillContext
+    ) -> dict | None:
+        """从同一次题目级 RAG 结果构造 KB+KG 候选；不额外检索、不阻塞首答。"""
+        raw_chunks = list(getattr(result, "chunks", None) or [])[:3]
+        chunks = [
+            item for item in (self._pack_chunk(chunk) for chunk in raw_chunks) if item is not None
+        ]
+        if not chunks:
+            return None
+        kp_codes: list[str] = []
+        topic_codes: list[str] = []
+        kg_path: list[dict] = []
+        try:
+            from sqlalchemy import select
+
+            kp_uuids: list[uuid.UUID] = []
+            chunk_uuids: list[uuid.UUID] = []
+            for raw in raw_chunks:
+                meta = getattr(raw, "meta", None) if not isinstance(raw, dict) else raw.get("meta")
+                meta = meta if isinstance(meta, dict) else {}
+                ids = getattr(raw, "kp_ids", None) if not isinstance(raw, dict) else raw.get("kp_ids")
+                if not ids:
+                    ids = meta.get("kp_ids") or []
+                for value in ids if isinstance(ids, list) else [ids]:
+                    with contextlib.suppress(Exception):
+                        kp_uuids.append(uuid.UUID(str(value)))
+                cid = getattr(raw, "chunk_id", None) if not isinstance(raw, dict) else raw.get("chunk_id")
+                with contextlib.suppress(Exception):
+                    chunk_uuids.append(uuid.UUID(str(cid)))
+
+            if getattr(ctx, "db", None) is not None and (kp_uuids or chunk_uuids):
+                from app.models.curriculum import ChunkTopicLink
+                from app.models.knowledge_point import KnowledgePoint
+
+                kp_map: dict[str, str] = {}
+                async with ctx.db.begin_nested():
+                    if kp_uuids:
+                        rows = (
+                            await ctx.db.execute(
+                                select(KnowledgePoint.id, KnowledgePoint.code).where(
+                                    KnowledgePoint.id.in_(kp_uuids)
+                                )
+                            )
+                        ).all()
+                        kp_map = {str(row.id): str(row.code) for row in rows}
+                    if chunk_uuids:
+                        rows = (
+                            await ctx.db.execute(
+                                select(ChunkTopicLink.topic_code).where(
+                                    ChunkTopicLink.chunk_id.in_(chunk_uuids),
+                                    ChunkTopicLink.status == "approved",
+                                )
+                            )
+                        ).all()
+                        topic_codes = [
+                            str(row.topic_code) for row in rows if str(row.topic_code)
+                        ]
+                kp_codes = [
+                    code
+                    for code in kp_map.values()
+                    if code
+                ]
+                # 切片上已有的 kp_code 优先保留，避免 UUID 映射丢失旧物料。
+                kp_codes = [c["kp_code"] for c in chunks if c.get("kp_code")] + kp_codes
+
+                # topic link 可能指向无 approved 前置边的概念；按顺序找第一个真有
+                # 可教学路径的候选，而不是拿第一个 topic 就放弃图谱。
+                layers: list[dict] = []
+                for kg_code in (topic_codes[:4] + kp_codes[:2]):
+                    try:
+                        from app.skills.socratic_solver.backtrack import is_curriculum_topic
+
+                        if is_curriculum_topic(kg_code):
+                            from app.services.curriculum_topics import curriculum_prereq_paths
+
+                            paths = await asyncio.wait_for(
+                                curriculum_prereq_paths(ctx.db, kg_code, max_depth=2),
+                                timeout=0.8,
+                            )
+                            chain = paths[0] if paths and isinstance(paths[0], list) else []
+                            layers = [item for item in chain if isinstance(item, dict)]
+                        else:
+                            from app.services.kp_graph import prereq_layers
+
+                            layers = await asyncio.wait_for(
+                                prereq_layers(ctx.db, kg_code, max_depth=2), timeout=0.8
+                            ) or []
+                        if layers:
+                            break
+                    except Exception:
+                        layers = []
+                kg_path = [
+                    {
+                        "kp_code": str(item.get("kp_code") or ""),
+                        "kp_name": str(item.get("kp_name") or item.get("kp_code") or ""),
+                        "depth": int(item.get("depth") or 0),
+                        "confidence": float(item.get("confidence") or 0.0),
+                    }
+                    for item in layers
+                    if isinstance(item, dict) and item.get("kp_code")
+                ][:6]
+        except Exception as exc:  # noqa: BLE001 - 候选构造失败只丢图谱，保切片
+            logger.info("socratic.knowledge_pack_kg_failed", error=str(exc)[:150])
+        kp_codes = list(dict.fromkeys(kp_codes))[:6]
+        return {
+            "query": question[:300],
+            "chunks": chunks,
+            "kg_path": kg_path,
+            "kp_codes": kp_codes,
+            "topic_codes": list(dict.fromkeys(topic_codes))[:6],
+            "source": "textbook",
+        }
+
+    async def _retrieve_draft(
+        self, question: str, ctx: SkillContext
+    ) -> tuple[dict | None, dict | None]:
+        """检索题库标准解析 + 题目级知识候选；任何失败静默降级，不影响主流程。
+
+        返回 ``(draft, knowledge_pack)``。draft 只用于后台 solver；knowledge_pack
+        是首回合模型可选的知识库/图谱候选，不自动发卡。
+        P0-2 提速：整体 2.5s 超时兜底，不能拖慢首响应。
         """
         try:
             import asyncio as _asyncio
@@ -8324,26 +8476,34 @@ class SocraticSolverExecutor(SkillExecutor):
             )
         except Exception as e:
             logger.info("socratic.draft_retrieve_timeout_or_failed", error=str(e)[:150])
-            return None
+            return None, None
+        try:
+            knowledge_pack = await self._knowledge_pack_from_result(question, result, ctx)
+        except Exception as exc:  # noqa: BLE001 - 知识候选失败不得阻断新题入口
+            logger.info("socratic.knowledge_pack_failed", error=str(exc)[:150])
+            knowledge_pack = None
         if not getattr(result, "answerable", False) or not result.chunks:
-            return None
+            return None, knowledge_pack
         top = result.chunks[0]
         content = (top.content or "").strip()
         # 底稿门槛：内容足够长且像一份解析（含解/答/证明/步骤字样）
         if len(content) < 50 or not _DRAFT_SOLUTION_RE.search(content):
-            return None
+            return None, knowledge_pack
         logger.info(
             "socratic.draft_hit",
             chunk_id=top.chunk_id,
             score=round(top.score, 3),
             source=top.doc_title,
         )
-        return {
-            "content": content[:2500],
-            "source": top.doc_title or "题库",
-            "chunk_id": top.chunk_id,
-            "score": top.score,
-        }
+        return (
+            {
+                "content": content[:2500],
+                "source": top.doc_title or "题库",
+                "chunk_id": top.chunk_id,
+                "score": top.score,
+            },
+            knowledge_pack,
+        )
 
     # ========== F13 图形规划与发射 ==========
 

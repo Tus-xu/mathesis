@@ -240,6 +240,8 @@ def new_state(
         "taught_claims": [],
         "open_questions": [],
         "pending_interaction": None,
+        "last_interaction": None,
+        "step_attempts": {"key": "", "failures": 0, "streak": 0, "last_verdict": ""},
         "figure_emitted": False,
         "summary": "",
         "disclosure": {"revealed_milestones": [], "blocked_leaks": 0},
@@ -374,6 +376,35 @@ def _normalize_taught(raw: Any, milestone_ids: set[str]) -> list[dict]:
     return taught
 
 
+def _normalize_last_interaction(raw: Any) -> dict | None:
+    """上一张已发卡的摘要（只用于交互设计器防重复，不参与判答）。"""
+    if not isinstance(raw, dict):
+        return None
+    form = _text(raw.get("form"))
+    prompt = _text(raw.get("prompt"))
+    if not form and not prompt:
+        return None
+    return {
+        "form": form,
+        "prompt": prompt[:300],
+        "step_no": _as_int(raw.get("step_no"), 0, minimum=0),
+    }
+
+
+def _normalize_step_attempts(raw: Any) -> dict:
+    """同一微步骤的连续失败计数（只驱动提示升级，不参与判答）。"""
+    data = raw if isinstance(raw, dict) else {}
+    verdict = _text(data.get("last_verdict"))
+    if verdict not in {"valid", "partial", "invalid", "unknown"}:
+        verdict = ""
+    return {
+        "key": _text(data.get("key"))[:300],
+        "failures": _as_int(data.get("failures"), 0, minimum=0),
+        "streak": _as_int(data.get("streak"), 0, minimum=0),
+        "last_verdict": verdict,
+    }
+
+
 def _normalize_pending(raw: Any) -> dict | None:
     if not isinstance(raw, dict):
         return None
@@ -443,6 +474,8 @@ def _normalize_state(data: dict) -> dict:
         else []
     )
     state["pending_interaction"] = _normalize_pending(data.get("pending_interaction"))
+    state["last_interaction"] = _normalize_last_interaction(data.get("last_interaction"))
+    state["step_attempts"] = _normalize_step_attempts(data.get("step_attempts"))
     state["figure_emitted"] = bool(data.get("figure_emitted"))
 
     disclosure_raw = data.get("disclosure")
@@ -497,6 +530,39 @@ def load_state(plan: dict | None) -> dict:
 def persist_payload(st: dict) -> dict:
     """JSONB 浅合并载荷：引擎标记 + 完整 TA 状态。"""
     return {"engine": ENGINE, "ta": st, "stage": "", "phase": "guiding"}
+
+
+def record_step_outcome(st: dict, *, key: str, verdict: str) -> dict:
+    """记录同一微步骤的连续失败；只用于升级提示，不改变数学判定。
+
+    - valid：清零并更新 key；
+    - invalid/partial：同 key 累加，换 key 从 1 开始；
+    - unknown：保持原计数（不把“判不清”当失败）。
+    """
+    if not isinstance(st, dict):
+        raise TypeError("state must be a dict")
+    attempts = _normalize_step_attempts(st.get("step_attempts"))
+    step_key = _text(key)[:300]
+    normalized = _text(verdict).lower()
+    if normalized == "valid":
+        attempts = {
+            "key": step_key,
+            "failures": 0,
+            "streak": 0,
+            "last_verdict": "valid",
+        }
+    elif normalized in {"invalid", "partial"}:
+        failures = attempts["failures"] + 1 if attempts["key"] == step_key else 1
+        attempts = {
+            "key": step_key,
+            "failures": failures,
+            "streak": attempts["streak"] + 1,
+            "last_verdict": normalized,
+        }
+    elif normalized == "unknown":
+        attempts["last_verdict"] = "unknown"
+    st["step_attempts"] = attempts
+    return attempts
 
 
 def set_milestones(st: dict, milestones: list[dict]) -> None:
@@ -1176,6 +1242,7 @@ __all__ = [
     "normalize_claim",
     "persist_payload",
     "public_snapshot",
+    "record_step_outcome",
     "record_taught",
     "seed_milestones",
     "set_milestones",

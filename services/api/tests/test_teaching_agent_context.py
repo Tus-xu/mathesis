@@ -147,3 +147,20 @@ def test_context_includes_judge_result_when_provided():
     blob = _blob(messages)
     assert "只差 k∈Z 的说明" in blob
     assert "x=kπ" in blob
+
+
+def test_context_injects_retry_escalation_and_optional_knowledge_pack():
+    st = _state()
+    st["step_attempts"] = {"key": "第(1)问·定义域", "failures": 2, "last_verdict": "invalid"}
+    plan = {**_plan(), "solve_pending": True}
+    plan["knowledge_pack"] = {
+        "chunks": [
+            {"doc_title": "人教A版", "kp_code": "cnm_ellipse", "quote": "椭圆定义与焦点关系"}
+        ],
+        "kg_path": [{"kp_code": "cnm_ellipse", "kp_name": "椭圆", "depth": 0}],
+    }
+    system = build_messages(st, plan, student_message="我又算错了")[0]["content"]
+    assert "本步连续失败" in system
+    assert "升级提示" in system
+    assert "题目知识候选" in system
+    assert "不得改变当前焦点" in system

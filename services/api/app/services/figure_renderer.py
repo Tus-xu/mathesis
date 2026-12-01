@@ -1556,7 +1556,15 @@ def _conic_svg(fig: dict) -> str:
             foci = [(cx, cy - p["focal"], "F₁"), (cx, cy + p["focal"], "F₂")]
         for fx, fy, name in foci:
             body.append(_dot_mark(sx(fx), sy(fy)))
-            body.append(_text(sx(fx) - 9, sy(fy) + 14, name, fill="#c01c28"))
+            # 焦点标签避让坐标轴刻度：x 轴焦点标在上方，y 轴焦点标在右侧；
+            # 原先固定放左下方会和 -4/4 刻度叠成 “F₁4”。
+            if curve == "ellipse" and axis == "x":
+                lx, ly = sx(fx), sy(fy) - 10
+            elif curve == "ellipse":
+                lx, ly = sx(fx) + 10, sy(fy) + 4
+            else:
+                lx, ly = sx(fx) + 8, sy(fy) - 8
+            body.append(_text(lx, ly, name, fill="#c01c28"))
 
     # 焦半径（标注点与焦点相连，虚线——焦点三角形/焦半径题的观察对象）
     if p["show_focal_radii"] and p["points"] and p["show_foci"]:

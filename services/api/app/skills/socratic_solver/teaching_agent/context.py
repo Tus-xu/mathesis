@@ -217,6 +217,39 @@ def _context_payload(
         if isinstance(item, dict)
     ]
     signal = student_signal(student_message)
+    attempts = st.get("step_attempts") if isinstance(st.get("step_attempts"), dict) else {}
+    try:
+        failures = max(0, int(attempts.get("failures") or 0))
+    except (TypeError, ValueError):
+        failures = 0
+    solve_pending = bool(plan.get("solve_pending"))
+    if failures >= 3:
+        retry_hint = "必须完整示范当前步骤或明确收口；禁止再拆更小步骤或发同类卡。"
+    elif failures >= 2:
+        retry_hint = "必须升级提示，给出关键中间结论/方法；不得重复同一问题或再拆更小步骤。"
+    elif solve_pending:
+        retry_hint = "参考解未就绪：只做题意/方向或一个最小提示，不要连续发深层微步骤卡。"
+    else:
+        retry_hint = ""
+    knowledge_pack = plan.get("knowledge_pack") if isinstance(plan.get("knowledge_pack"), dict) else {}
+    pack_chunks = [
+        {
+            "doc_title": _text(item.get("doc_title")) or "教材",
+            "kp_code": _text(item.get("kp_code")) or None,
+            "quote": _text(item.get("quote"))[:180],
+        }
+        for item in (knowledge_pack.get("chunks") or [])[:3]
+        if isinstance(item, dict) and _text(item.get("quote"))
+    ]
+    pack_kg = [
+        {
+            "kp_code": _text(item.get("kp_code")),
+            "kp_name": _text(item.get("kp_name")),
+            "depth": item.get("depth"),
+        }
+        for item in (knowledge_pack.get("kg_path") or [])[:6]
+        if isinstance(item, dict) and _text(item.get("kp_code"))
+    ]
     payload: dict = {
         "模式": _text(st.get("mode")) or "guided",
         "会话状态": _text(st.get("status")) or "active",
@@ -233,8 +266,17 @@ def _context_payload(
             else []
         ),
         "可用工具": _tool_catalog(),
+        "求解状态": "failed" if plan.get("solve_failed") else ("pending" if solve_pending else "ready"),
+        "本步连续失败": failures,
+        "本步升级要求": retry_hint,
         "私有参考（不得原样复述或提前告知学生）": private_facts(st, plan),
     }
+    if pack_chunks or pack_kg:
+        payload["题目知识候选（内部，可选，不得改变当前焦点/解法路线）"] = {
+            "使用纪律": "只在学生出现真实概念缺口或主动问概念时参考；不得每轮引用，不得把候选当成答案或改写当前解法。",
+            "教材切片": pack_chunks,
+            "知识图谱前置": pack_kg,
+        }
     if include_recent_turns:
         payload["最近对话"] = [
             {"role": _text(item.get("role")), "text": _text(item.get("text"))}

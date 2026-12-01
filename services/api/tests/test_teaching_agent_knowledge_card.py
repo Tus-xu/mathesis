@@ -22,6 +22,8 @@ async def test_ai_fallback_generates_explicit_ai_card(monkeypatch):
         return None
 
     async def fake_chat(messages, *, temperature, max_tokens, thinking, scene):
+        if scene == "socratic_ta_figure":
+            return '{"figure": null}'
         assert scene == "socratic_ta_knowledge"
         return "### 正弦函数的零点\n\n由 $\\sin x=0$ 得 $x=k\\pi$。"
 
@@ -32,6 +34,62 @@ async def test_ai_fallback_generates_explicit_ai_card(monkeypatch):
     assert card["citations"] == []
     assert card["degraded"] == "no_hit"
     assert "sin x=0" in card["body_md"]
+
+
+async def test_ai_figure_planner_lets_agent_choose_figure(monkeypatch):
+    async def fake_backtrack(**kwargs):
+        return {
+            "title": "正弦函数图象",
+            "subtitle": "",
+            "layers": [
+                {
+                    "title": "正弦函数图象",
+                    "body_md": "由 $\\sin x$ 的图象观察单调性。",
+                    "citations": [],
+                }
+            ],
+            "degraded": None,
+        }
+
+    async def fake_chat(messages, *, temperature, max_tokens, thinking, scene):
+        if scene == "socratic_ta_figure":
+            return (
+                '{"type":"function","params":{"curves":'
+                '[{"expr":"sin(x)","label":"y=sin x","domain":[-6.28,6.28]}],'
+                '"x_range":[-6.28,6.28],"y_range":[-1.5,1.5]},'
+                '"caption":"观察正弦曲线在区间上的升降"}'
+            )
+        return "### 正弦函数图象\n\n观察曲线。"
+
+    monkeypatch.setattr(knowledge_card, "build_backtrack", fake_backtrack)
+    card = await knowledge_card.build_card(
+        FakeCtx(), _st(), {"query": "正弦函数图象与单调性"}, fake_chat
+    )
+    assert card is not None
+    assert card["blocks"]
+    figure = card["blocks"][0]["figure"]
+    assert figure["figure_params"]["type"] == "function"
+    assert figure["figure_params"]["params"]["curves"][0]["expr"] == "sin(x)"
+    assert figure["caption"]
+
+
+async def test_ai_figure_planner_can_choose_no_figure(monkeypatch):
+    async def fake_backtrack(**kwargs):
+        return {
+            "title": "正弦函数定义",
+            "layers": [{"title": "正弦函数定义", "body_md": "定义内容。", "citations": []}],
+            "degraded": None,
+        }
+
+    async def fake_chat(messages, *, temperature, max_tokens, thinking, scene):
+        if scene == "socratic_ta_figure":
+            return '{"figure": null}'
+        return "定义内容。"
+
+    monkeypatch.setattr(knowledge_card, "build_backtrack", fake_backtrack)
+    card = await knowledge_card.build_card(FakeCtx(), _st(), {"query": "sin x 的定义"}, fake_chat)
+    assert card is not None
+    assert card["blocks"] == []
 
 
 async def test_ai_fallback_without_chat_returns_none(monkeypatch):
@@ -75,3 +133,22 @@ async def test_textbook_layers_keep_citations(monkeypatch):
     assert card["blocks"]
     assert card["blocks"][0]["type"] == "figure"
     assert card["blocks"][0]["figure"]["frames"]
+
+
+async def test_knowledge_card_retrieval_uses_query_not_current_problem(monkeypatch):
+    captured: dict = {}
+
+    async def fake_backtrack(**kwargs):
+        captured.update(kwargs)
+        return None
+
+    monkeypatch.setattr(knowledge_card, "build_backtrack", fake_backtrack)
+    await knowledge_card.build_card(
+        FakeCtx(),
+        _st(),
+        {"query": "椭圆焦点和长轴、短轴是什么关系？"},
+        None,
+    )
+    assert captured["problem_text"].startswith("椭圆焦点")
+    assert captured["goal_text"].startswith("椭圆焦点")
+    assert captured["query"].startswith("椭圆焦点")

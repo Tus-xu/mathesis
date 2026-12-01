@@ -48,11 +48,58 @@ from .state import (
     new_state,
     normalize_claim,
     persist_payload,
+    record_step_outcome,
     seed_milestones,
 )
 from .tools import execute_tool
 
 logger = structlog.get_logger(__name__)
+
+# 同一微步骤的失败升级门槛：2 次升级提示，3 次示范/收口。
+RETRY_UPGRADE_AT = 2
+RETRY_DEMO_AT = 3
+
+
+def _retry_failures(st: dict) -> int:
+    attempts = st.get("step_attempts") if isinstance(st, dict) else None
+    attempts = attempts if isinstance(attempts, dict) else {}
+    try:
+        return max(0, int(attempts.get("failures") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _step_attempt_key(st: dict) -> str:
+    """失败计数按“当前教学焦点”聚合，而不是按卡片措辞聚合。
+
+    否则模型每次把步骤拆得更细，prompt 变了，计数器就被重置，仍会无限微步骤化。
+    聚焦点变化（进入下一问/下一里程碑）才自然重置。
+    """
+    focus = _text(st.get("focus")) if isinstance(st, dict) else ""
+    if focus:
+        return normalize_claim(focus)[:300]
+    pending = st.get("pending_interaction") if isinstance(st, dict) else None
+    pending = pending if isinstance(pending, dict) else {}
+    last = st.get("last_interaction") if isinstance(st, dict) else None
+    last = last if isinstance(last, dict) else {}
+    prompt = _text(pending.get("prompt")) or _text(last.get("prompt"))
+    return normalize_claim(prompt)[:300] or "current-step"
+
+
+def _retry_directive(failures: int, *, solve_pending: bool = False) -> str:
+    if solve_pending and failures <= 0:
+        return "参考解尚未就绪：只做题意/方向或一个最小提示，不要连续发深层微步骤卡。"
+    if failures >= RETRY_DEMO_AT:
+        return (
+            "本微步骤已连续失败 3 次：必须完整示范当前步骤，或明确收口/结束本轮；"
+            "禁止再拆更小步骤、禁止再发同类微步骤卡，禁止改变当前题目与焦点。"
+        )
+    if failures >= RETRY_UPGRADE_AT:
+        return (
+            "本微步骤已连续失败 2 次：必须升级提示（给出关键中间结论或方法），"
+            "不得重复同一问题、不得继续拆更小步骤。"
+        )
+    return ""
 
 ALLOWED_FORMS = frozenset(interactions.ALL_FORMS)
 _TURN_SCENE = "socratic_ta_turn"
@@ -102,23 +149,10 @@ def _has_evidence_claim(output: contracts.TurnOutput) -> bool:
     return any(_text(item.claim) for item in (output.assessment.evidence or []))
 
 
-_KNOWLEDGE_CUES = (
-    "不懂",
-    "不会",
-    "不知道",
-    "忘了",
-    "忘记",
-    "什么是",
-    "为什么",
-    "怎么",
-    "如何",
-    "知识卡",
-    "解释",
-    "概念",
-    "没学过",
-    "回顾",
-    "复习",
+_CARD_INTENT_RE = re.compile(
+    r"知识卡|卡片|知识回顾|补一补|放一张|来一张|给你一张|展示一下|讲一讲|解释一下"
 )
+_QUESTION_RE = re.compile(r"[?？]|写出来|是多少|是什么|求什么|告诉我|试着|定一下|算一下")
 
 
 _DESIGN_FORMS = frozenset({"choice", "binary", "expr_input", "cloze"})
@@ -139,6 +173,42 @@ def _interaction_usable(interaction: contracts.InteractionProposal | None) -> bo
     if form in ("cloze", "assemble"):
         return bool(spec.get("blanks") or spec.get("slots"))
     return True
+
+
+_PART1_RE = re.compile(r"第\s*[（(]?\s*1\s*[）)]?\s*问")
+_PART2_RE = re.compile(r"第\s*[（(]?\s*2\s*[）)]?\s*问")
+
+
+def _stale_part1_card(prompt: str, reply: str, st: dict) -> bool:
+    """导师已宣布进入第(2)问，却仍发第(1)问收尾卡——这是真实的步骤错位。"""
+    if not _PART2_RE.search(_text(reply)) or not _PART1_RE.search(_text(prompt)):
+        return False
+    previous = st.get("last_interaction") if isinstance(st.get("last_interaction"), dict) else {}
+    prev_prompt = _text(previous.get("prompt"))
+    return not prev_prompt or bool(_PART1_RE.search(prev_prompt))
+
+
+def _should_replace_pending(
+    st: dict,
+    judge_result: dict | None,
+    output: contracts.TurnOutput,
+    *,
+    record_student: bool,
+) -> bool:
+    """判断本轮交互设计器是否可以用新卡替换上一张待作答卡。
+
+    - 学生提交了上一张卡（source=interaction）：必须替换成下一步卡；
+    - 学生用自由文本推进/追问，且模型判断本轮是 ``attempt``：旧卡已陈旧，
+      允许设计器按“导师刚才的回复”生成新卡；
+    - ``question`` 类插问继续保留旧卡（G10 契约），不打断学生正在作答的卡。
+    """
+    if isinstance(judge_result, dict) and _text(judge_result.get("source")) == "interaction":
+        return True
+    if not record_student:
+        return False
+    if not isinstance(st.get("pending_interaction"), dict):
+        return False
+    return _text(output.assessment.status) == "attempt"
 
 
 def _parse_design_json(raw: str | None) -> dict | None:
@@ -210,11 +280,19 @@ async def _design_interaction(
         ],
     }
     problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+    previous = st.get("last_interaction") if isinstance(st.get("last_interaction"), dict) else {}
     prompt = prompts.INTERACTION_DESIGNER_PROMPT.format(
         problem=_text(problem.get("text"))[:1200],
         focus=_text(st.get("focus"))[:200],
         student=_text(student_message)[:700],
         reply=_text(output.reply_md)[:900],
+        previous_card=json.dumps(previous, ensure_ascii=False)[:600] if previous else "（无）",
+        retry=(
+            f"failures={_retry_failures(st)}; "
+            + _retry_directive(
+                _retry_failures(st), solve_pending=bool((plan or {}).get("solve_pending"))
+            )
+        ),
         private_facts=json.dumps(private, ensure_ascii=False)[:2400],
     )
     try:
@@ -246,6 +324,18 @@ async def _design_interaction(
             reason="form_or_spec",
             form=form,
             raw_preview=(raw or "")[:500],
+        )
+        return output
+    card_prompt = " ".join(
+        _text(value)
+        for value in (data.get("prompt"), spec.get("question"), spec.get("prompt"))
+        if _text(value)
+    )
+    if _stale_part1_card(card_prompt, _text(output.reply_md), st):
+        logger.warning(
+            "teaching_agent.interaction_design_stale_step",
+            prompt=card_prompt[:120],
+            reply=_text(output.reply_md)[:120],
         )
         return output
     spec = dict(spec)
@@ -431,14 +521,63 @@ async def _verify_student_evidence(
 def _should_emit_knowledge(
     output: contracts.TurnOutput, student_message: str, record_student: bool, st: dict
 ) -> bool:
-    """知识卡不是每轮默认动作：只在学生明确求助/问概念时发，且每会话至多 2 张。"""
+    """知识卡是否下发由模型决定（knowledge_request），这里只做会话级预算闸门。
+
+    不在服务端用关键词猜测“学生是不是想要知识卡”：主模型或结构化决策器已经
+    看过完整上下文并给出 knowledge_request；关键词匹配只应作为模型失败后的
+    最后兜底，不能覆盖模型明确选择的“不需要卡”。
+    """
     if not record_student:
         return False
     budget = st.get("budget") if isinstance(st.get("budget"), dict) else {}
-    if int(budget.get("knowledge_cards") or 0) >= 2:
-        return False
-    text = student_message or ""
-    return any(cue in text for cue in _KNOWLEDGE_CUES)
+    return int(budget.get("knowledge_cards") or 0) < 2
+
+
+def _infer_knowledge_request(output: contracts.TurnOutput, student_message: str, st: dict) -> None:
+    """模型漏掉 knowledge_request 时，从“放一张卡”类自然语言恢复。
+
+    不发明卡片内容；只补一个 query，真正内容仍由 knowledge_card.build_card 的
+    教材链路 / AI 概念解释生成。找不到可用 query 就不补。
+    """
+    if isinstance(output.knowledge_request, dict) and output.knowledge_request:
+        return
+    blob = f"{student_message or ''} {_text(output.reply_md)}"
+    if not _CARD_INTENT_RE.search(blob):
+        return
+    query = _text(student_message)
+    if len(query) < 4:
+        query = _text(st.get("focus"))
+    if len(query) < 4:
+        problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+        query = _text(problem.get("text"))[:120]
+    if len(query) < 4:
+        return
+    output.knowledge_request = {"query": query[:300], "reason": "inferred_card_intent"}
+    logger.info("teaching_agent.knowledge_request_inferred", query=query[:80])
+
+
+def _fallback_interaction(output: contracts.TurnOutput) -> contracts.InteractionProposal | None:
+    """交互设计器失败时保证仍有一个可作答组件（通用式子输入卡）。
+
+    这是失败兜底，不是教学内容生成：优先取导师回复中最后一个问句作为 prompt；
+    没有明显问句则不硬塞卡。提交后由既有 expr_input 判答链处理（unknown 也诚实返回）。
+    """
+    text = _text(output.reply_md)
+    if not text or not _QUESTION_RE.search(text):
+        return None
+    sentences = [item.strip() for item in re.split(r"(?<=[。！？!?])", text) if item.strip()]
+    prompt = next(
+        (item for item in reversed(sentences) if _QUESTION_RE.search(item)),
+        sentences[-1] if sentences else "",
+    )
+    if len(prompt) < 6:
+        return None
+    return contracts.InteractionProposal(
+        form="expr_input",
+        prompt=prompt[:300],
+        spec={"prompt": prompt[:300]},
+        allow_text_fallback=True,
+    )
 
 
 def _natural_fallback(raw: str) -> contracts.TurnOutput | None:
@@ -736,6 +875,10 @@ async def _generate_two_call(
         student=student_message[:900],
         reply=reply_text[:1500],
         forms=", ".join(sorted(ALLOWED_FORMS)),
+        retry_failures=_retry_failures(st),
+        retry_hint=_retry_directive(
+            _retry_failures(st), solve_pending=bool(plan.get("solve_pending"))
+        ),
     )
     try:
         raw = await executor._chat(
@@ -782,6 +925,65 @@ async def _generate_two_call(
     )
 
 
+async def _recover_structured_output(
+    executor: Any,
+    ctx: Any,
+    *,
+    st: dict,
+    plan: dict,
+    natural_reply: str,
+    student_message: str,
+) -> contracts.TurnOutput | None:
+    """主模型只给自然语言时，用独立决策模型恢复结构化字段。
+
+    这是模型判断，不是关键词匹配：决策器看题目/焦点/里程碑/学生发言/导师刚回复，
+    自主决定 assessment / interaction / knowledge_request / figure_request。
+    自然语言正文保持主模型原文，决策器只补结构化动作。
+    """
+    prompt = prompts.DECISION_PROMPT.format(
+        context=json.dumps(_decision_context(st, plan), ensure_ascii=False),
+        student=student_message[:1200],
+        reply=natural_reply[:1800],
+        forms=", ".join(sorted(ALLOWED_FORMS)),
+        retry_failures=_retry_failures(st),
+        retry_hint=_retry_directive(
+            _retry_failures(st), solve_pending=bool(plan.get("solve_pending"))
+        ),
+    )
+    try:
+        raw = await executor._chat(
+            ctx,
+            [{"role": "user", "content": prompt}],
+            temperature=_RETRY_TEMPERATURE,
+            max_tokens=900,
+            thinking=False,
+            scene="socratic_ta_decision",
+        )
+    except Exception as exc:  # noqa: BLE001 - 决策恢复失败保留自然语言
+        logger.warning("teaching_agent.decision_recovery_failed", error=str(exc)[:200])
+        return None
+    data = _parse_design_json(raw)
+    if not isinstance(data, dict):
+        logger.info("teaching_agent.decision_recovery_unparsed")
+        return None
+    data["reply_md"] = natural_reply
+    output = contracts.parse_turn_output(json.dumps(data, ensure_ascii=False))
+    if output is None:
+        logger.info("teaching_agent.decision_recovery_invalid")
+        return None
+    output, reason = contracts.validate_turn_output(output, ALLOWED_FORMS)
+    if output is None:
+        logger.info("teaching_agent.decision_recovery_rejected", reason=reason)
+        return None
+    logger.info(
+        "teaching_agent.decision_recovered",
+        status=_text(output.assessment.status),
+        has_interaction=output.interaction is not None,
+        has_knowledge=bool(output.knowledge_request),
+    )
+    return output
+
+
 async def _generate_turn(
     executor: Any,
     ctx: Any,
@@ -825,7 +1027,21 @@ async def _generate_turn(
         return retry_output
     # 第一次响应可能是完全可用的自然语言（模型没按 JSON 输出），第二次可能
     # 是坏 JSON。优先保留第一次的真实自然回复，绝不让坏重试覆盖好回答。
-    return _natural_fallback(raw) or _natural_fallback(retry_raw)
+    natural = _natural_fallback(raw) or _natural_fallback(retry_raw)
+    if natural is None:
+        return None
+    if isinstance(st, dict) and isinstance(plan, dict):
+        recovered = await _recover_structured_output(
+            executor,
+            ctx,
+            st=st,
+            plan=plan,
+            natural_reply=natural.reply_md,
+            student_message=student_message,
+        )
+        if recovered is not None:
+            return recovered
+    return natural
 
 
 async def _run_tools(
@@ -1163,6 +1379,14 @@ async def _turn_events(
     thinking: bool = False,
 ) -> AsyncGenerator[dict, None]:
     context_plan = {**(plan or {}), "ta": st}
+    # 交互提交的判答在生成回复前就有；先记账，保证本轮 prompt/设计器/硬抑制
+    # 看到的是包含本轮结果的计数，而不是上一轮计数。
+    attempts_recorded = False
+    if record_student and isinstance(judge_result, dict):
+        verdict = _text(judge_result.get("verdict")).lower()
+        if verdict:
+            record_step_outcome(st, key=_step_attempt_key(st), verdict=verdict)
+            attempts_recorded = True
     await _seed_milestones_before_turn(executor, ctx, st, context_plan)
     history: list[dict] = []
     history_meta: dict = {}
@@ -1233,15 +1457,31 @@ async def _turn_events(
             st,
             context_plan,
             student_message if record_student else "",
-            allow_replace=bool(
-                isinstance(judge_result, dict)
-                and _text(judge_result.get("source")) == "interaction"
+            allow_replace=_should_replace_pending(
+                st, judge_result, fallback_output, record_student=record_student
             ),
         )
+        # 模型整体不可用（如 provider 402）时设计器也会失败；此时仍要保留一个
+        # 可作答入口，否则学生只能看到“再写具体一点吗？”而没有输入组件。
+        if fallback_output.interaction is None and record_student and _retry_failures(st) < RETRY_DEMO_AT:
+            fallback_interaction = _fallback_interaction(fallback_output)
+            if fallback_interaction is not None:
+                fallback_output.interaction = fallback_interaction
+                logger.warning(
+                    "teaching_agent.interaction_fallback",
+                    form="expr_input",
+                    prompt=_text(fallback_interaction.prompt)[:120],
+                    source="turn_unavailable",
+                )
         fallback_card: dict | None = None
         if fallback_output.interaction is not None:
             pending = _pending_from(fallback_output.interaction)
             st["pending_interaction"] = pending
+            st["last_interaction"] = {
+                "form": _text(pending.get("form")),
+                "prompt": _text(pending.get("prompt"))[:300],
+                "step_no": int((st.get("budget") or {}).get("turns") or 0),
+            }
             fallback_card = _interaction_card(session, st, pending)
         append_turn_summary(
             st,
@@ -1261,10 +1501,20 @@ async def _turn_events(
         st,
         context_plan,
         student_message if record_student else "",
-        allow_replace=bool(
-            isinstance(judge_result, dict) and _text(judge_result.get("source")) == "interaction"
+        allow_replace=_should_replace_pending(
+            st, judge_result, output, record_student=record_student
         ),
     )
+
+    # 硬性收口：连续失败 3 次后不再允许新微步骤卡。模型仍应示范/收口；
+    # 这里只阻断“继续拆小步骤”的结构性循环，不替模型编造示范内容。
+    if _retry_failures(st) >= RETRY_DEMO_AT and output.interaction is not None:
+        logger.warning(
+            "teaching_agent.retry_budget_suppress_card",
+            failures=_retry_failures(st),
+            prompt=_text(output.interaction.prompt)[:120],
+        )
+        output.interaction = None
 
     # 服务端判答：
     # - 交互提交已由 judge_interaction 判定；
@@ -1320,6 +1570,22 @@ async def _turn_events(
                 effective_judge["verification"] = "interaction"
         except Exception as exc:  # noqa: BLE001 - 记账失败不得中断回合
             logger.warning("teaching_agent.interaction_evidence_failed", error=str(exc)[:200])
+
+    # 同一微步骤连续失败计数：只驱动提示升级，不改变判答/证据。
+    if record_student and isinstance(effective_judge, dict) and not attempts_recorded:
+        verdict = _text(effective_judge.get("verdict")).lower()
+        if verdict:
+            attempts = record_step_outcome(
+                st,
+                key=_step_attempt_key(st),
+                verdict=verdict,
+            )
+            logger.info(
+                "teaching_agent.step_attempts",
+                verdict=verdict,
+                failures=attempts.get("failures"),
+                key=attempts.get("key", "")[:100],
+            )
 
     try:
         apply_assessment(
@@ -1396,6 +1662,27 @@ async def _turn_events(
 
     # 交互卡：只有模型明确请求时才发；choice 单独用 socratic_step_choice。
     # free_text 不发卡——聊天主输入框就是该形式，卡会造成“卡还在但已用主输入作答”的陈旧态。
+    # 失败兜底：AI 设计器没产出卡、但导师明确在问下一步时，发一张通用式子输入卡，
+    # 保证学生不会只看到文字问题而无处作答。它不是教学内容生成，题面仍来自导师回复。
+    if (
+        output.interaction is None
+        and record_student
+        and not completed_now
+        and _retry_failures(st) < RETRY_DEMO_AT
+    ):
+        pending_now = st.get("pending_interaction")
+        can_replace = (
+            not isinstance(pending_now, dict) or _text(output.assessment.status) == "attempt"
+        )
+        if can_replace:
+            fallback_interaction = _fallback_interaction(output)
+            if fallback_interaction is not None:
+                output.interaction = fallback_interaction
+                logger.warning(
+                    "teaching_agent.interaction_fallback",
+                    form="expr_input",
+                    prompt=_text(fallback_interaction.prompt)[:120],
+                )
     interaction = output.interaction
     if completed_now:
         st["pending_interaction"] = None
@@ -1407,6 +1694,11 @@ async def _turn_events(
     if interaction is not None:
         pending = _pending_from(interaction)
         st["pending_interaction"] = pending
+        st["last_interaction"] = {
+            "form": _text(pending.get("form")),
+            "prompt": _text(pending.get("prompt"))[:300],
+            "step_no": int((st.get("budget") or {}).get("turns") or 0),
+        }
         pending_card = _interaction_card(session, st, pending)
     else:
         submitted = _text((effective_judge or {}).get("source")) == "interaction"
@@ -1465,6 +1757,13 @@ async def _turn_events(
     # 知识卡优先构建：若知识卡内含动态图，则不再单独下发同类型 figure，
     # 让学生看到“知识链 + 图形 + 讲解”在同一张卡里，而不是两张重复卡。
     knowledge_card: dict | None = None
+    # 正常路径完全信任模型的结构化 knowledge_request；只有“主模型 JSON 失败且
+    # 独立决策器也失败”时，才用自然语言意图做最后兜底，避免关键词覆盖模型判断。
+    if (
+        not output.knowledge_request
+        and _text(output.assessment.observed) == "natural_language_fallback"
+    ):
+        _infer_knowledge_request(output, student_message, st)
     knowledge_request = output.knowledge_request
     if (
         isinstance(knowledge_request, dict)
@@ -1515,6 +1814,40 @@ async def enter_guided(
     st = load_state(plan)
     if not _text((st.get("problem") or {}).get("text")):
         st = new_state(_text(getattr(session, "question_text", "")))
+
+    # 首回合短暂等待参考解：避免在 solve_pending 状态下先做深层微分解。
+    # 超时则如实显示 solving，并让 prompt 限制只做题意/方向；绝不伪造步骤。
+    if plan.get("solve_pending") and callable(getattr(executor, "_await_solve_ready", None)):
+        yield {
+            "type": "status",
+            "data": {
+                "stage": "solving",
+                "text": "老师也在做自己的解法，先确认参考步骤，马上回来…",
+            },
+        }
+        try:
+            from app.config import settings as _settings  # noqa: PLC0415
+
+            wait_s = float(
+                getattr(_settings, "teaching_agent_first_turn_solve_wait_s", 6.0) or 6.0
+            )
+            ready = await executor._await_solve_ready(session, ctx, timeout_s=max(1.0, wait_s))
+        except Exception as exc:  # noqa: BLE001 - 等待失败不阻断首回合
+            logger.warning("teaching_agent.first_solve_wait_failed", error=str(exc)[:160])
+            ready = False
+        plan = getattr(session, "plan", None) or plan
+        st = load_state(plan)
+        if not _text((st.get("problem") or {}).get("text")):
+            st = new_state(_text(getattr(session, "question_text", "")))
+        logger.info(
+            "teaching_agent.first_solve_wait",
+            ready=bool(ready),
+            solve_pending=bool(plan.get("solve_pending")),
+            steps=len(plan.get("steps") or []),
+        )
+        if isinstance(meta, dict):
+            meta["solve_pending"] = bool(plan.get("solve_pending"))
+
     async for event in _turn_events(
         executor,
         session,
