@@ -19,7 +19,8 @@ import { cleanInlineSlice, forMarkdown, hasMarkdownStructure } from '@/features/
 import { renderMarkdown } from '@/utils/markdown'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
 import SelectionCard from './SelectionCard.vue'
-import type { PrepChatMessage, SelectionCardInfo } from './useConversation'
+import AttachmentCard from './AttachmentCard.vue'
+import type { MessageAttachment, PrepChatMessage, SelectionCardInfo } from './useConversation'
 
 const store = usePrepSessionStore()
 
@@ -61,6 +62,20 @@ const bodyText = computed<string>(() => {
   const p = propsOf.value
   if (typeof p.text === 'string' && p.text) return p.text
   return props.message?.text ?? ''
+})
+
+/**
+ * 教师消息的图片附件（S4）：只读服务端 props（读取时补短期签名 URL）。
+ * 防御式：非数组/脏项过滤，绝不因附件字段导致消息渲染失败。
+ */
+const userAttachments = computed<MessageAttachment[]>(() => {
+  if (!isUser.value) return []
+  if (type.value && type.value !== 'user_text') return []
+  const raw = propsOf.value.attachments
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (item): item is MessageAttachment => !!item && typeof item === 'object',
+  )
 })
 
 /* ── assistant 侧文本清洗（G22 同源：cleanInlineSlice）──────────────────────
@@ -443,6 +458,8 @@ const isPlain = computed(() => {
           <div v-if="assistantMdHtml" class="pc-msg__md" v-html="assistantMdHtml"></div>
           <template v-else-if="plainOpening"><span class="pc-msg__open"><KatexText :text="plainOpening.head" /></span><KatexText v-if="plainOpening.rest" :text="plainOpening.rest" /></template>
           <KatexText v-else :text="displayBody" />
+          <!-- S4 教师消息图片附件（V2：位于教师气泡内）：缩略图 + 真实识别状态 -->
+          <AttachmentCard v-if="userAttachments.length" :attachments="userAttachments" />
         </div>
         <!-- AI meta 弱化（golden1 ⑥）：去掉卡外名称行，仅保留弱化小时间戳 -->
         <span v-if="!isUser && timeText" class="pc-msg__time-under">{{ timeText }}</span>

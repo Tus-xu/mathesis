@@ -80,18 +80,57 @@ async def upload_file(
          留下一批裂图垃圾行（用户看到的「题库图片显示不出来」正是这批）。
     统一走后端中转：key 语义不变（DB 仍只存 key），前端拿到的 `url` 是
     presigned GET，`<img>` 可直接渲染。
+
+    S4 加固（2026-12-01）：**声明为位图**的上传（PNG/JPEG/WebP/GIF，或通用
+    MIME + 受支持扩展名）做 magic bytes + Pillow verify + ≤40MP + ≤20MB，
+    不信任客户端 content_type；损坏/超限 422、伪装图片 415。
+    非图片资料（PDF/PPTX/DOCX/TXT 等）与 SVG 保持原有中转能力（题库示例图仍用
+    SVG；SVG 仅做保守脚本特征拒绝，且聊天附件层不接受 SVG）。
     """
+    from ..teacher_prep.conversation.attachments import (
+        InvalidImageContent,
+        UnsupportedImageType,
+        extension_for_mime,
+        inspect_image_bytes,
+    )
+
     data = await file.read()
     if not data:
         raise ApiError(ErrorCode.VALIDATION, "上传内容为空")
     if len(data) > 20 * 1024 * 1024:
         raise ApiError(ErrorCode.VALIDATION, "文件超过 20MB 上限")
-    ctype = file.content_type or "application/octet-stream"
-    bucket = "teacher-photos" if ctype.startswith("image/") else "teacher-assets"
-    ext = ""
-    if file.filename and "." in file.filename:
-        ext = "." + file.filename.rsplit(".", 1)[-1].lower()[:8]
-    object_name = f"originals/{user.id}/{uuid.uuid4().hex}{ext or '.bin'}"
+
+    declared = (file.content_type or "").split(";", 1)[0].strip().lower()
+    filename = (file.filename or "").strip()
+    ext = ("." + filename.rsplit(".", 1)[-1].lower()[:8]) if "." in filename else ".bin"
+    raster_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    raster_mimes = {"image/png", "image/jpeg", "image/webp", "image/gif", "image/jpg"}
+
+    if declared in raster_mimes or (declared in ("", "application/octet-stream") and ext in raster_exts):
+        try:
+            ctype, _width, _height = inspect_image_bytes(data)
+        except UnsupportedImageType as exc:
+            raise ApiError(ErrorCode.VALIDATION, str(exc), status_code=415) from exc
+        except InvalidImageContent as exc:
+            raise ApiError(ErrorCode.VALIDATION, str(exc)) from exc
+        bucket = "teacher-photos"
+        object_name = f"originals/{user.id}/{uuid.uuid4().hex}{extension_for_mime(ctype)}"
+    elif declared == "image/svg+xml":
+        # SVG 仅作为题库示意图：拒绝脚本/事件/外链执行特征；聊天附件层不接受 SVG。
+        if len(data) > 2 * 1024 * 1024:
+            raise ApiError(ErrorCode.VALIDATION, "SVG 超过 2MB 上限")
+        lowered = data[:200_000].lower()
+        if any(marker in lowered for marker in (b"<script", b"<foreignobject", b"javascript:", b" onload=", b" onerror=")):
+            raise ApiError(ErrorCode.VALIDATION, "SVG 含可执行内容，已拒绝", status_code=415)
+        bucket = "teacher-photos"
+        object_name = f"originals/{user.id}/{uuid.uuid4().hex}.svg"
+        ctype = "image/svg+xml"
+    else:
+        # 非图片资料沿用原语义：teacher-assets，保留真实扩展名（DB 只存 key）。
+        bucket = "teacher-assets"
+        object_name = f"uploads/{user.id}/{uuid.uuid4().hex}{ext}"
+        ctype = declared or "application/octet-stream"
+
     storage = get_storage()
     storage.put_bytes(bucket, object_name, data, content_type=ctype)
     url = storage.presign_get(bucket, object_name, expires_seconds=3600)

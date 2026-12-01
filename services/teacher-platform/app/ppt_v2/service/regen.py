@@ -16,7 +16,7 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
-from app.ppt_v2.adapters.ai import AIPlatformAdapter
+from app.ppt_v2.adapters.ai import AIPlatformAdapter, build_platform_adapter
 from app.ppt_v2.service import spec_edit
 
 _REQUIRED_REFS = (
@@ -139,7 +139,12 @@ def _reject_topic_drift(spec: Any, slide: Any, generated: str) -> None:
 
 
 def get_ai_adapter() -> AIPlatformAdapter:
-    return AIPlatformAdapter()
+    """生产 AI 适配器：跟随平台 LLM profile（deepseek/matrix），PG ai_runs 记 feature。
+
+    regen/pages/教案块重生成的公共构造点；task_id/user_id 在此不可得，只记
+    feature=ppt_v2_regen 与 prompt_name=regen（用户/任务维度由调用链另行补足）。
+    """
+    return build_platform_adapter(feature="ppt_v2_regen", prompt_name="regen")
 
 
 def validate_refs(spec: Any, refs: dict[str, Any] | None, expected_revision: int) -> dict[str, Any]:

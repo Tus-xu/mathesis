@@ -133,6 +133,7 @@ def test_spark_deployment_registered_only_with_key():
 
     settings = LlmSettings(_env_file=None, api_key_spark="ak-x", active_profile="spark", model_spark="spark-x2.5-4b",
                            model_longform="", model_vision="",
+                           api_key_deepseek="", api_key_qwen="", api_key_zhipu="",
                            # litellm import 时 load_dotenv() 会把 CWD .env 灌进环境变量（压过 _env_file=None），
                            # rescue 必须以 init kwargs 显式置空（init 优先级最高）。
                            api_key_rescue="", base_url_rescue="", model_rescue="")
@@ -140,7 +141,7 @@ def test_spark_deployment_registered_only_with_key():
     names = {d["model_name"] for d in router.model_list}
     assert names == {"spark-x2.5-4b"}
     empty = build_router(LlmSettings(_env_file=None, api_key_spark="", real_router_enabled=False, active_profile="matrix",
-                                     api_key_rescue="", base_url_rescue="", model_rescue=""))
+                                     api_key_deepseek="", api_key_qwen="", api_key_zhipu="", api_key_rescue="", base_url_rescue="", model_rescue=""))
     assert empty.model_list == []  # 零 key → 零部署（FakeBackend 注入路线）
 
 

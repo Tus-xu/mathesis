@@ -1,0 +1,76 @@
+{
+  "session": "a589db22-553e-4baf-babf-23423ed02a00",
+  "phone": "13800001007",
+  "width": 800,
+  "height": 900,
+  "steps": [
+    {
+      "step": "ppt-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-ppt-drawer.png"
+    },
+    {
+      "step": "plan-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-plan-drawer.png"
+    },
+    {
+      "step": "classroom-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-classroom-drawer.png"
+    },
+    {
+      "step": "materials-drawer",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-materials-drawer.png"
+    },
+    {
+      "step": "drawer-open",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-drawer-open.png"
+    },
+    {
+      "step": "drawer-closed",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-drawer-closed.png"
+    },
+    {
+      "step": "geometry",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-800-geometry.png"
+    }
+  ],
+  "errors": [
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+  ],
+  "checks": {
+    "geometry": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "top": 0,
+        "right": 216,
+        "bottom": 900,
+        "left": 0
+      },
+      "composer": {
+        "x": 232,
+        "y": 782.8125,
+        "width": 552,
+        "height": 93.1875,
+        "top": 782.8125,
+        "right": 784,
+        "bottom": 876,
+        "left": 232
+      },
+      "pane": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      },
+      "navHit": true,
+      "scrollW": 800,
+      "clientW": 800
+    }
+  }
+}

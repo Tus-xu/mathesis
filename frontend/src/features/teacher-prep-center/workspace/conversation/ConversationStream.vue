@@ -25,10 +25,16 @@ import {
 import { newIdempotencyKey } from '@/features/teacher-prep-center/api/deckApi'
 import MessageBubble from './MessageBubble.vue'
 import SessionHeadCard from './SessionHeadCard.vue'
+import GenerationProgressCard from './GenerationProgressCard.vue'
+import SlidePreviewCard from './SlidePreviewCard.vue'
+import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
+import { useGenerate } from '../useGenerate'
 import { retryMessage, pickSection, reloadMessages, sendConversationMessage, useConversation } from './useConversation'
 import type { PrepChatMessage, SelectionCardInfo } from './useConversation'
 
 const store = usePrepSessionStore()
+const deckStore = useDeckEditorStore()
+const gen = useGenerate()
 const route = useRoute()
 const { state } = useConversation()
 
@@ -36,8 +42,14 @@ const { state } = useConversation()
  * 展开/不折叠形态（抽屉专用）：展示全部消息、滚动区撑满容器。
  * prop 为 true 时不渲染折叠开关与内部标题（抽屉面板自带标题与关闭），
  * 主列场景（默认 false）行为与之前完全一致。
+ *
+ * `studio`：Studio 左列形态（S3）——顶部用 slim 头（AI 备课对话 + 真实状态 chip）
+ * 取代 S2 全宽对话的 SessionHeadCard；默认 false，chat 全宽视图行为不变。
  */
-const props = withDefaults(defineProps<{ expanded?: boolean }>(), { expanded: false })
+const props = withDefaults(defineProps<{ expanded?: boolean; studio?: boolean }>(), {
+  expanded: false,
+  studio: false,
+})
 const unfolded = computed(() => props.expanded)
 
 const scroller = ref<HTMLElement | null>(null)
@@ -107,6 +119,59 @@ const selectionActive = computed(
 const showSkeleton = computed(() => state.loading && safeMessages.value.length === 0)
 const showEmpty = computed(() => !state.loading && state.loaded && safeMessages.value.length === 0)
 const offline = computed(() => state.streamStatus === 'reconnecting')
+
+/* ── S3 派生区：生成进度 / 页预览（只读 store，不写数据库、不伪造）────────
+ * 进度值只取 enrich 作业 durable progress（deckStore.enrichProgress）；
+ * 阶段优先作业真实阶段（enrichStage），其次 useGenerate 的真实动作阶段；
+ * 失败页数只取 enrich_result.errors 的真实明细。 */
+const GENERATING_PHASES = new Set(['confirming', 'projecting', 'enriching'])
+const showGenerationProgress = computed(
+  () => deckStore.enrichBusy || GENERATING_PHASES.has(gen.phase.value),
+)
+const progressStage = computed(() => deckStore.enrichStage || gen.stage.value)
+const progressCount = computed(() => {
+  // 仅在本轮 enrich 作业/阶段内呈现 n/N，避免带出上一次作业的陈旧读数。
+  if (!(deckStore.enrichBusy || gen.phase.value === 'enriching')) return null
+  return deckStore.enrichProgress
+})
+const progressDone = computed(() => progressCount.value?.done ?? 0)
+const progressTotal = computed(() => progressCount.value?.total ?? 0)
+const progressFailed = computed(() => deckStore.enrichFailedPages.length)
+
+/* Studio slim 头状态 chip：全部由真实 workspace / 会话 / 派生状态判定，无固定文案。 */
+type StudioStatusTone = 'new' | 'chat' | 'confirm' | 'gen' | 'approval' | 'recover'
+/** Studio 左列副标题：真实课时上下文（窄屏顶栏被压缩时仍可读）。 */
+const studioCourseTitle = computed(() => {
+  const title = String(store.currentCourseTitle || '').trim()
+  const hours = store.lessonHoursDisplay
+  const suffix = hours != null ? `第 ${hours} 课时` : ''
+  const text = [title, suffix].filter(Boolean).join(' · ')
+  return text || '围绕当前课程与教学成果持续共创'
+})
+
+const studioStatus = computed<{ label: string; tone: StudioStatusTone }>(() => {
+  const ws = store.current
+  const generating =
+    state.busy ||
+    gen.busy.value ||
+    deckStore.enrichBusy ||
+    GENERATING_PHASES.has(gen.phase.value) ||
+    (ws?.available_actions ?? []).some((a) => a.action === 'cancel_run')
+  if (generating) return { label: '生成中', tone: 'gen' }
+  const recoverable =
+    !!state.error ||
+    !!deckStore.enrichError ||
+    deckStore.enrichFailedPages.length > 0 ||
+    safeMessages.value.some((m) => m.pending === 'failed')
+  if (recoverable) return { label: '可恢复', tone: 'recover' }
+  const sessionStatus = String(ws?.session?.status ?? '')
+  if (['awaiting_approval', 'awaiting_review', 'pending_approval'].includes(sessionStatus)) {
+    return { label: '待审批', tone: 'approval' }
+  }
+  if (ws?.artifact?.blueprint?.status === 'proposal') return { label: '待确认', tone: 'confirm' }
+  if (safeMessages.value.length === 0) return { label: '新会话', tone: 'new' }
+  return { label: '对话中', tone: 'chat' }
+})
 
 /* ── 生成中：服务端阶段文案（ai.stage）+ 已用时（真实计时，禁止假进度）────── */
 const now = ref(Date.now())
@@ -264,8 +329,19 @@ function onOverflow(on: boolean): void {
 <template>
   <div class="pc-conv-wrap">
     <!-- S2 会话头卡（golden1 中栏顶部）：返回链+状态 pill 行 + 头卡（图标/标题/副行/四步进度）。
-         仅三栏主面（expanded，R4b：抽屉形态已移除后唯一 S2 形态）渲染；课堂设计内嵌会话条不加。 -->
-    <SessionHeadCard v-if="unfolded" class="pc-conv__headcard" />
+         仅 chat 全宽主面（expanded）渲染；Studio 左列用下方 slim 头；课堂设计内嵌会话条不加。 -->
+    <SessionHeadCard v-if="unfolded && !studio" class="pc-conv__headcard" />
+
+    <!-- S3 Studio 左列 slim 头：标题 + 真实 workspace 派生状态 chip（不复制全宽会话头卡）。 -->
+    <header v-if="studio" class="pc-conv__studio-head" data-testid="studio-conversation-head">
+      <span class="pc-conv__studio-headings">
+        <span class="pc-conv__studio-title">AI 备课对话</span>
+        <small class="pc-conv__studio-sub" data-testid="studio-course-title">{{ studioCourseTitle }}</small>
+      </span>
+      <span class="pc-conv__studio-status" :class="`is-${studioStatus.tone}`">
+        <span class="pc-conv__studio-status-dot" aria-hidden="true"></span>{{ studioStatus.label }}
+      </span>
+    </header>
 
     <section
       class="pc-conv"
@@ -273,8 +349,8 @@ function onOverflow(on: boolean): void {
       aria-label="备课对话"
     >
     <!-- 抽屉形态由面板提供标题与关闭 → 此处仅在有断线提示时才保留条头（避免重复标题） -->
-    <header v-if="!unfolded || offline" class="pc-conv__bar">
-      <span v-if="!unfolded" class="pc-conv__bar-title">备课对话</span>
+    <header v-if="(!unfolded && !studio) || offline" class="pc-conv__bar">
+      <span v-if="!unfolded && !studio" class="pc-conv__bar-title">备课对话</span>
       <span v-if="offline" class="pc-conv__offline">
         <span class="pc-conv__offline-dot" aria-hidden="true"></span>连接已断开，正在重连…
       </span>
@@ -334,6 +410,24 @@ function onOverflow(on: boolean): void {
           @decide="onDecide"
         />
 
+        <!-- S3 派生区（消息末尾、失败/typing 之前）：生成中真实进度 + 有 deck 页时页预览。
+             只读真实 store；完成后进度卡消失、页预览卡保留。 -->
+        <div v-if="showGenerationProgress || deckStore.slides.length" class="pc-conv__derived">
+          <GenerationProgressCard
+            v-if="showGenerationProgress"
+            :stage="progressStage"
+            :done="progressDone"
+            :total="progressTotal"
+            :failed="progressFailed"
+          />
+          <SlidePreviewCard
+            v-if="deckStore.slides.length"
+            :slides="deckStore.slides"
+            :index="deckStore.currentIndex"
+            @select="deckStore.selectPage"
+          />
+        </div>
+
         <!-- 失败态：中文软提示 + 行内重试（幂等，见 useConversation.retryMessage） -->
         <div v-if="!state.busy && (state.error || confirmError)" class="pc-conv__failed">
           <span>{{ confirmError || state.error }}</span>
@@ -373,6 +467,74 @@ function onOverflow(on: boolean): void {
 }
 .pc-conv__headcard {
   margin-bottom: 12px;
+}
+/* S3 Studio 左列 slim 头：只占一行，不复制全宽会话头卡。 */
+.pc-conv__studio-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 10px;
+  font-family: var(--pc-font);
+}
+.pc-conv__studio-headings { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.pc-conv__studio-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--pc-text-muted, #6b7280);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(520px, 52vw);
+}
+.pc-conv__studio-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--pc-text, #111827);
+}
+.pc-conv__studio-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--pc-bg, #f6f8fb);
+  color: var(--pc-text-muted, #6b7280);
+}
+.pc-conv__studio-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pc-conv__studio-status.is-gen,
+.pc-conv__studio-status.is-chat {
+  background: var(--pc-primary-soft, #eff4ff);
+  color: var(--pc-primary, #2563eb);
+}
+.pc-conv__studio-status.is-confirm {
+  background: #fff7ed;
+  color: var(--pc-warning, #d97706);
+}
+.pc-conv__studio-status.is-approval {
+  background: #f3efff;
+  color: #6d4df2;
+}
+.pc-conv__studio-status.is-recover {
+  background: #fef2f2;
+  color: var(--pc-danger, #dc2626);
+}
+.pc-conv__studio-status.is-new {
+  background: var(--pc-bg, #f6f8fb);
+  color: var(--pc-text-muted, #6b7280);
+}
+.pc-conv__derived {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .pc-conv {
   display: flex;

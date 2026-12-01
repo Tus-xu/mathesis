@@ -277,10 +277,15 @@ def test_gateway_has_no_embed() -> None:
 
 
 def test_gateway_thinking_default_off_for_spark() -> None:
-    """R11 前提：spark 文本用例 default 不开启 thinking（结构化解析干扰）；V2 需按用例显式开启。"""
+    """R11 前提：spark 文本用例 default 不开启 thinking（结构化解析干扰）；V2 需按用例显式开启。
+
+    外发语法以 gateway._call_kwargs 实测契约为准：Spark MaaS 只认顶层
+    ``enable_thinking``；旧 ``{"thinking":{"type":"disabled"}}`` 在该通道不生效
+    （reasoning token 翻倍 1726→8687、延迟 25.4s→108.4s，见 gateway.py 注释）。
+    """
     gw = _gateway(profile="spark")
     kwargs = gw._call_kwargs("spark-x2.5-4b", use_case="chat", temperature=0.3, tools=None)
-    assert kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
+    assert kwargs["extra_body"] == {"enable_thinking": False}
     assert kwargs["timeout"] == USE_CASE_ROUTES["chat"].timeout_s
 
 

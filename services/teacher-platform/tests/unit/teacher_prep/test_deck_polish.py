@@ -662,3 +662,71 @@ def test_worked_example_and_practice_keep_full_problem_line() -> None:
     practice = next(s for s in spec.slides if s.type == "practice")
     assert worked.content.splitlines()[0].startswith("例1 已知直线过点(1,2)")
     assert practice.content.splitlines()[0].startswith("例2 已知直线在y轴上的截距是4")
+
+
+def _dense_spec(slide_type: str) -> TeachingDeckSpec:
+    from app.ppt_v2.domain.spec import (
+        DeckMetadata,
+        SlideElement,
+        SlideSpec,
+        TextbookSourceRef,
+    )
+
+    items_a = [f"要点 A{i}" for i in range(1, 9)]
+    items_b = [f"要点 B{i}" for i in range(1, 9)]
+    elements = [
+        SlideElement(role="definition", text="本页核心定义。" if slide_type != "worked-example" else None),
+        SlideElement(role="knowledge_card", title="关键点", items=items_a),
+        SlideElement(role="knowledge_card", title="补充", items=items_b),
+        SlideElement(role="note", text="页脚提示。"),
+    ]
+    if slide_type == "worked-example":
+        elements = [
+            SlideElement(role="bullets", items=[f"例1 条件 {i}" for i in range(1, 4)]),
+            SlideElement(role="steps", items=[f"步骤 {i}" for i in range(1, 9)]),
+            SlideElement(role="steps", items=[f"续步骤 {i}" for i in range(1, 9)]),
+        ]
+    return TeachingDeckSpec(
+        id=f"deck-{slide_type}",
+        metadata=DeckMetadata(title="列表页拆分测试"),
+        textbook_sources=[TextbookSourceRef(textbook_id="tb-1", section_id="sec-1")],
+        slides=[
+            SlideSpec(
+                id="s1",
+                type=slide_type,  # type: ignore[arg-type]
+                teaching_goal="验证列表页拆分不丢内容",
+                title="过密列表页",
+                content="",
+                elements=elements,
+                layout_hint=slide_type if slide_type in ("definition", "worked-example") else None,  # type: ignore[arg-type]
+            )
+        ],
+        outline=[],
+    )
+
+
+@pytest.mark.parametrize("slide_type", ["definition", "worked-example"])
+def test_dense_list_pages_split_without_losing_items(slide_type: str) -> None:
+    source = _dense_spec(slide_type)
+    original_items = {
+        str(it)
+        for slide in source.slides
+        for el in slide.elements
+        for it in (el.items or [])
+        if str(it).strip()
+    }
+    polished, report = polish_deck_spec(source)
+    assert report.get("list_pages_split", 0) >= 1
+    assert len(polished.slides) >= 2
+    polished_items = {
+        str(it)
+        for slide in polished.slides
+        for el in slide.elements
+        for it in (el.items or [])
+        if str(it).strip()
+    }
+    assert original_items <= polished_items, f"拆分丢了条目：{original_items - polished_items}"
+    # 续页保留原页溯源与教学意图
+    cont = [s for s in polished.slides if s.id != "s1"]
+    assert cont and all(s.source_refs == source.slides[0].source_refs for s in cont)
+    assert all("（续）" in s.title for s in cont)

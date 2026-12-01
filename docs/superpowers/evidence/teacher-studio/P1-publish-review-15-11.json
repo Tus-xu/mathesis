@@ -1,0 +1,30 @@
+{
+ "code": 0,
+ "message": "ok",
+ "data": {
+  "deck": {
+   "deck_id": "27dc1009-b902-4c0f-822e-c49f5bcff6a9",
+   "revision": 5,
+   "sha256": "2d9e4ba6a11690e623399c333b39812faa52c96aa5472f4421dbe7ac87dda061",
+   "pages": 15,
+   "logical_pages": 11,
+   "title": "5.4.1 正弦函数、余弦函数的图象"
+  },
+  "plan": {
+   "spec_id": "0bd29dac-5f1d-453f-acc7-0f8ee7d008b2",
+   "revision": 1,
+   "sha256": "444810fd4fe83b1c4cefd7974577168d7d64f2a60402edb8cd693c2705551c81",
+   "title": "5.4.1 正弦函数、余弦函数的图象"
+  },
+  "classroom": {
+   "script_ready": false,
+   "practice_count": 0,
+   "interaction_count": 0,
+   "generated_at": "2026-11-30T19:10:48.572915+00:00"
+  },
+  "warnings": [
+   "课堂练习/互动数量由 8000 在发布后异步准备，发布审阅阶段无法取得真实数量，此处显示 0"
+  ]
+ },
+ "request_id": "76d5b539f5d74aa6"
+}

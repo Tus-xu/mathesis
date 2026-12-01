@@ -99,6 +99,13 @@ class LlmSettings(BaseSettings):
     # 讯飞 MaaS 图像理解模型（与 Spark 同端点；LLM_MODEL_VISION 可覆盖）
     model_vision: str = "xophunyuanocr"
 
+    # ── DeepSeek 官方 API（OpenAI 兼容；deepseek-flash = V4.1 Flash，1M 上下文、原生图片输入）──
+    # active_profile='deepseek' 时全部用例（含 vision）解析到该模型；key 只从环境读取。
+    model_deepseek: str = "deepseek-flash"
+    # DeepSeek v4 思考开关（官方端点接受 {"thinking":{"type":"disabled"}}；默认关，
+    # 与方舟一致：思考会显著拉长结构化任务时延/token）
+    deepseek_thinking: bool = False
+
     # ── 救援通道（rescue，2026-09-23 新增）──────────────────────────────────
     # 主通道整体不可用时的兜底 LLM（OpenAI 兼容端点）。触发场景（实测）：
     #   ① 方舟欠费 → 403 AccountOverdueError；② 模型月度额度耗尽 → 429。
@@ -140,6 +147,11 @@ class LlmSettings(BaseSettings):
         return bool(self.api_key_spark)
 
     @property
+    def deepseek_available(self) -> bool:
+        """DeepSeek 官方通道是否可用（key 齐备才注册部署）。"""
+        return bool(self.api_key_deepseek)
+
+    @property
     def rescue_available(self) -> bool:
         """救援通道是否可用（key + base_url + model 三者齐备才注册部署）。"""
         return bool(self.api_key_rescue and self.base_url_rescue and self.model_rescue)
@@ -153,6 +165,15 @@ class LlmSettings(BaseSettings):
         route = USE_CASE_ROUTES.get(use_case)
         if route is None:
             raise ValueError(f"未知用例 {use_case!r}，可选：{sorted(USE_CASE_ROUTES)}")
+        if self.active_profile == "deepseek" and self.deepseek_available:
+            # DeepSeek 官方端点单部署：全部文本/结构化/视觉用例统一走 model_deepseek。
+            # deepseek-flash 原生支持图片输入，vision 用例无需另设 OCR 模型。
+            return UseCaseRoute(
+                primary=self.model_deepseek,
+                fallback=None,
+                timeout_s=route.timeout_s,
+                temperature=route.temperature,
+            )
         if self.active_profile == "spark" and self.spark_available:
             if use_case in ("long_form", "deck_full"):
                 return UseCaseRoute(primary=self.model_longform or self.model_spark, fallback=None,

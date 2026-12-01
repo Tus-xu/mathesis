@@ -44,7 +44,7 @@ async def test_ingest_rejects_incomplete_profile_citation(session) -> None:  # n
     assert ei.value.error_key == "profile_citation_invalid"
 
 
-@pytest.mark.parametrize("n", [7, 13])
+@pytest.mark.parametrize("n", [7, 17])
 async def test_ingest_rejects_page_budget(session, n: int) -> None:  # noqa: ANN001
     with pytest.raises(ApiError) as ei:
         await ingest_deck(session, build_spec(bad={"pages": n}))

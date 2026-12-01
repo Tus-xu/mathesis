@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from app.ppt_v2.adapters.ai import MODEL_VISION, AIPlatformAdapter
+from app.ppt_v2.adapters.ai import MODEL_VISION, AIPlatformAdapter, build_platform_adapter
 from app.ppt_v2.adapters.dto import OcrDraft, VisionAnalysis, extract_json_object
 from app.ppt_v2.adapters.errors import AdapterFatalError
 
@@ -25,7 +25,8 @@ class VisionAdapter:
     """V2 视觉适配：结构化理解 + OCR 显式 opt-in。"""
 
     def __init__(self, ai: AIPlatformAdapter | None = None) -> None:
-        self._ai = ai or AIPlatformAdapter()
+        # 生产默认：跟随平台 LLM profile（deepseek-flash 原生图片输入）+ PG ai_runs。
+        self._ai = ai or build_platform_adapter(feature="ppt_v2_vision", prompt_name="vision")
 
     @property
     def model(self) -> str:

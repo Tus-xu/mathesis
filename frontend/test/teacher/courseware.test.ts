@@ -288,8 +288,29 @@ describe('Phase D · 8000 课堂课件客户端', () => {
 /* ─────────────────────── 3. 发布对话框 ─────────────────────── */
 
 describe('Phase D · 发布对话框', () => {
+  const REVIEW = {
+    deck: {
+      deck_id: 'deck-1',
+      revision: 2,
+      sha256: 'a'.repeat(64),
+      pages: 10,
+      logical_pages: 10,
+      title: '1.1 集合的概念',
+    },
+    plan: null,
+    classroom: { script_ready: false, practice_count: 0, interaction_count: 0, generated_at: null },
+    warnings: [],
+  }
+
   function mountDialog(fetchHandler: RouteHandler) {
-    stubFetch(fetchHandler)
+    // S6：发布必须先取得真实 revision/hash 审阅；测试统一提供合法审阅，
+    // 各用例只关心自己的发布/轮询失败分支。
+    stubFetch((call) => {
+      if (call.url.endsWith('/sessions/sess-1/publish-review')) {
+        return { body: { code: 0, data: REVIEW } }
+      }
+      return fetchHandler(call)
+    })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -343,6 +364,8 @@ describe('Phase D · 发布对话框', () => {
       deck_id: 'deck-1',
       title: '1.1 集合的概念',
       include_practice: true,
+      expected_deck_revision: 2,
+      expected_deck_sha: 'a'.repeat(64),
     })
     expect(wrapper.find('[data-testid="publish-preparing"]').exists()).toBe(true)
   })

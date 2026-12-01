@@ -3,7 +3,7 @@
  *
  * 端点（8100 `/api/teacher-v3/artifacts/**`，ppt_v2 artifacts 权威面）：
  * - POST /decks/{deck_id}/exports            → 受理课件导出（format: pptx|pdf）
- * - POST /lesson-plans/{spec_id}/exports     → 受理教案导出（format: markdown|pdf）
+ * - POST /lesson-plans/{spec_id}/exports     → 受理教案导出（format: markdown|pdf|docx）
  * - GET  /exports/{job_id}                   → 导出作业视图（status/progress/artifact_id/error）
  * - POST /{artifact_id}/tickets              → 签发一次性下载票据
  * - GET  /downloads/{ticket}                 → 文件字节（二进制，附 Content-Disposition）
@@ -21,7 +21,7 @@ export const ARTIFACTS_API_BASE = '/api/teacher-v3/artifacts'
 
 export type ExportStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
 export type DeckExportFormat = 'pptx' | 'pdf'
-export type LessonPlanExportFormat = 'markdown' | 'pdf'
+export type LessonPlanExportFormat = 'markdown' | 'pdf' | 'docx'
 export type ExportFormat = DeckExportFormat | LessonPlanExportFormat
 
 /** 导出作业视图（GET /exports/{job_id}；宽松保留未知字段）。 */
@@ -111,7 +111,7 @@ export function startDeckExport(
   })
 }
 
-/** 受理教案导出（markdown|pdf）。 */
+/** 受理教案导出（markdown|pdf|docx；docx 为后端已支持的可编辑 Word）。 */
 export function startLessonPlanExport(
   specId: string,
   format: LessonPlanExportFormat,

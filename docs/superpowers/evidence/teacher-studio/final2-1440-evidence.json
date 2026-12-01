@@ -1,0 +1,66 @@
+{
+  "session": "a589db22-553e-4baf-babf-23423ed02a00",
+  "phone": "13800001007",
+  "width": 1440,
+  "height": 900,
+  "steps": [
+    {
+      "step": "ppt",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-1440-ppt.png"
+    },
+    {
+      "step": "plan",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-1440-plan.png"
+    },
+    {
+      "step": "classroom",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-1440-classroom.png"
+    },
+    {
+      "step": "materials",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-1440-materials.png"
+    },
+    {
+      "step": "geometry",
+      "file": "D:\\zxsy-math-arena\\docs\\superpowers\\evidence\\teacher-studio\\final2-1440-geometry.png"
+    }
+  ],
+  "errors": [],
+  "checks": {
+    "geometry": {
+      "nav": {
+        "x": 0,
+        "y": 0,
+        "width": 216,
+        "height": 900,
+        "top": 0,
+        "right": 216,
+        "bottom": 900,
+        "left": 0
+      },
+      "composer": {
+        "x": 232,
+        "y": 782.8125,
+        "width": 703.203125,
+        "height": 93.1875,
+        "top": 782.8125,
+        "right": 935.203125,
+        "bottom": 876,
+        "left": 232
+      },
+      "pane": {
+        "x": 948.203125,
+        "y": 125,
+        "width": 474.796875,
+        "height": 762,
+        "top": 125,
+        "right": 1423,
+        "bottom": 887,
+        "left": 948.203125
+      },
+      "navHit": true,
+      "scrollW": 1440,
+      "clientW": 1440
+    }
+  }
+}

@@ -287,6 +287,19 @@ def grade_for_volume(volume: str) -> str:
     return "通用"
 
 
+_VOLUME_RE = re.compile(r"(选择性必修第[一二三四五]册|必修第[一二三四五]册)")
+
+
+def infer_volume_from_title(doc_title: str) -> str:
+    """从真实 doc 标题派生册次（如「数学必修第一册（人教A版2019）·必修第一册」→必修第一册）。
+
+    真实库的 chunk meta 缺 volume 时，这是唯一可溯源的册次来源；派生不到则返回空串，
+    绝不猜测或编造。
+    """
+    m = _VOLUME_RE.search(doc_title or "")
+    return m.group(1) if m else ""
+
+
 def _as_text(value: Any) -> str:
     return value if isinstance(value, str) else ("" if value is None else str(value))
 
@@ -337,12 +350,13 @@ async def load_corpus(source_engine: AsyncEngine, *, book_filter: str | None = N
         doc_id = _as_text(r["doc_id"])
         if doc_id not in books:
             meta = _parse_json_obj(r["doc_meta"])
+            doc_title = _as_text(r["doc_title"])
             books[doc_id] = BookCorpus(
                 doc_id=doc_id,
-                doc_title=_as_text(r["doc_title"]),
+                doc_title=doc_title,
                 file_uri=r["file_uri"] if isinstance(r["file_uri"], str) else None,
                 book_id=_as_text(meta.get("book_id")),
-                volume=_as_text(meta.get("volume")),
+                volume=_as_text(meta.get("volume")) or infer_volume_from_title(doc_title),
                 book_name=_as_text(meta.get("book_name")),
                 publisher=_as_text(meta.get("publisher")) or "人教A版",
                 edition=_as_text(meta.get("edition")) or "2019",
@@ -513,6 +527,17 @@ async def _get_or_create_source(session: AsyncSession, plan: SourcePlan) -> tupl
         .first()
     )
     if existing is not None:
+        # 元数据修复（2026-12-01）：历史导入把 volume 留空、grade 落「通用」，
+        # 导致 6 本教材在选项卡里同名不可区分。这里只按真实语料计划回填
+        # publisher/edition/grade/volume/subject（幂等、不触碰内容/权利/hash）。
+        repaired = False
+        for field in ("publisher", "edition", "grade", "volume", "subject"):
+            value = getattr(plan, field)
+            if value and getattr(existing, field) != value:
+                setattr(existing, field, value)
+                repaired = True
+        if repaired:
+            await session.flush()
         return existing, False
 
     source = TextbookSource(

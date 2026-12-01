@@ -19,8 +19,10 @@ import type { V3ClassInfo } from '@/types/teacherV3'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
 import {
   PrepCenterApiError,
+  getPublishReview,
   publishClassroom,
   type PublishClassroomResult,
+  type PublishReview,
 } from '@/features/teacher-prep-center/api/prepCenterApi'
 import type { ApiCoursewareDetail } from '@/api/api8000'
 
@@ -57,6 +59,10 @@ const result = ref<PublishClassroomResult | null>(null)
 const detail = ref<ApiCoursewareDetail | null>(null)
 const pollError = ref('')
 const classesLoading = ref(false)
+/** S6 发布审阅：真实 deck/plan revision+sha+页数（无 deck → null，禁止发布）。 */
+const review = ref<PublishReview | null>(null)
+const reviewLoading = ref(false)
+const reviewError = ref('')
 
 let pollTimer: number | undefined
 let pollStartedAt = 0
@@ -73,6 +79,8 @@ const canSubmit = computed(
     !!props.sessionId &&
     !!classId.value &&
     !submitting.value &&
+    !reviewLoading.value &&
+    !!review.value?.deck &&
     phase.value !== 'preparing' &&
     phase.value !== 'published',
 )
@@ -138,10 +146,27 @@ function init() {
   result.value = null
   detail.value = null
   pollError.value = ''
+  review.value = null
+  reviewError.value = ''
   includePractice.value = true
   titleText.value = (props.deckTitle || prep.current?.session.title || '').trim()
   classId.value = preferredClassId(classOptions.value)
   void ensureClasses()
+  void loadReview()
+}
+
+/** 拉取发布审阅（真实 revision/hash/页数）；失败不阻塞班级选择但禁止发布。 */
+async function loadReview() {
+  if (!props.sessionId) return
+  reviewLoading.value = true
+  reviewError.value = ''
+  try {
+    review.value = await getPublishReview(props.sessionId)
+  } catch (e) {
+    reviewError.value = errText(e)
+  } finally {
+    reviewLoading.value = false
+  }
 }
 
 watch(
@@ -169,6 +194,19 @@ async function submit() {
       ...(props.deckId ? { deck_id: props.deckId } : {}),
       ...(titleText.value.trim() ? { title: titleText.value.trim() } : {}),
       include_practice: includePractice.value,
+      // S6：发布必须绑定审阅时看到的精确版本；服务端复核不一致 → 409。
+      ...(review.value?.deck
+        ? {
+            expected_deck_revision: review.value.deck.revision,
+            expected_deck_sha: review.value.deck.sha256,
+          }
+        : {}),
+      ...(review.value?.plan
+        ? {
+            expected_plan_revision: review.value.plan.revision,
+            expected_plan_sha: review.value.plan.sha256,
+          }
+        : {}),
     }
     const r = await publishClassroom(props.sessionId, body)
     result.value = r
@@ -191,6 +229,10 @@ async function submit() {
   } catch (e) {
     phase.value = 'failed'
     error.value = errText(e)
+    // 版本冲突：重新审阅（展示当前真实版本），教师确认后再发布。
+    if (e instanceof PrepCenterApiError && e.kind === 'conflict') {
+      void loadReview()
+    }
   }
 }
 
@@ -358,6 +400,47 @@ onBeforeUnmount(() => {
         <div v-else class="pc-pub__body">
           <p v-if="error" class="pc-pub__error" role="alert" data-testid="publish-error">{{ error }}</p>
 
+          <!-- S6 发布审阅：真实版本/页数/hash；无 deck 时禁止发布 -->
+          <section class="pc-pub__review" data-testid="publish-review">
+            <p v-if="reviewLoading" class="pc-pub__hint">正在读取待发布版本…</p>
+            <p v-else-if="reviewError" class="pc-pub__error">
+              {{ reviewError }}
+              <button type="button" class="pc-pub__link" @click="loadReview">重新读取</button>
+            </p>
+            <template v-else-if="review?.deck">
+              <div class="pc-pub__review-row">
+                <b>课件</b>
+                <span>
+                  v{{ review.deck.revision }} · {{ review.deck.pages }} 页
+                  <template v-if="review.deck.logical_pages && review.deck.logical_pages !== review.deck.pages">
+                    （{{ review.deck.logical_pages }} 逻辑页，含版式续页）
+                  </template>
+                  · {{ review.deck.title }}
+                </span>
+              </div>
+              <div class="pc-pub__review-row">
+                <b>版本指纹</b>
+                <code>{{ review.deck.sha256.slice(0, 12) }}…</code>
+              </div>
+              <div class="pc-pub__review-row">
+                <b>教案</b>
+                <span v-if="review.plan">v{{ review.plan.revision }} · {{ review.plan.title }}</span>
+                <span v-else>尚未生成（本次仅发布课件）</span>
+              </div>
+              <div class="pc-pub__review-row">
+                <b>课堂</b>
+                <span>{{ review.classroom.script_ready ? '讲稿已就绪' : '讲稿待课堂服务准备' }} · 练习/互动由课堂服务异步生成</span>
+              </div>
+              <ul v-if="review.warnings.length" class="pc-pub__warnings">
+                <li v-for="(w, i) in review.warnings" :key="`rw-${i}`">{{ w }}</li>
+              </ul>
+              <p class="pc-pub__note">发布后如果课件或教案再次修改，需要重新审阅才能发布新版本。</p>
+            </template>
+            <p v-else-if="review" class="pc-pub__hint">
+              当前会话还没有生成的课件，请先确认大纲并生成 PPT，再发布课堂。
+            </p>
+          </section>
+
           <label class="pc-pub__field">
             <span class="pc-pub__label">选择班级</span>
             <select v-model="classId" class="pc-pub__input" data-testid="publish-class" :disabled="submitting">
@@ -460,6 +543,19 @@ onBeforeUnmount(() => {
 .pc-pub__x:hover { background: rgba(15, 23, 42, 0.06); }
 .pc-pub__body { padding: 16px 20px 18px; }
 .pc-pub__field { display: block; margin-bottom: 14px; }
+.pc-pub__review {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--pc-line, #e5e9f2);
+  border-radius: 12px;
+  background: var(--pc-bg-soft, #f8fafc);
+  font-size: 12.5px;
+  color: var(--pc-text, #111827);
+}
+.pc-pub__review-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; line-height: 1.6; }
+.pc-pub__review-row b { flex: none; width: 72px; color: var(--pc-text-muted, #6b7280); font-weight: 600; }
+.pc-pub__review-row code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: #4b5563; }
+.pc-pub__link { margin-left: 6px; border: 0; background: none; padding: 0; color: #2563eb; font-size: 12.5px; cursor: pointer; text-decoration: underline; }
 .pc-pub__label { display: block; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--pc-text-2, #1f2937); }
 .pc-pub__input {
   width: 100%;
@@ -490,7 +586,7 @@ onBeforeUnmount(() => {
 .pc-pub__check input { margin-top: 2px; accent-color: var(--pc-primary, #2563eb); }
 .pc-pub__check b { display: block; font-weight: 600; }
 .pc-pub__check em { display: block; margin-top: 2px; font-style: normal; font-size: 12px; line-height: 1.55; color: var(--pc-text-muted, #6b7280); }
-.pc-pub__hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-warning, #d97706); }
+.pc-pub__hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; color: #b45309; }
 .pc-pub__error {
   margin: 0 0 14px;
   padding: 9px 12px;
@@ -526,10 +622,10 @@ onBeforeUnmount(() => {
 .pc-pub__btn:hover:not(:disabled) { border-color: var(--pc-primary, #2563eb); color: var(--pc-primary, #2563eb); }
 .pc-pub__btn.is-primary {
   border-color: transparent;
-  background: var(--pc-primary, #2563eb);
+  background: #5041e8;
   color: #fff;
 }
-.pc-pub__btn.is-primary:hover:not(:disabled) { background: var(--pc-primary-hover, #1d4fd8); color: #fff; }
+.pc-pub__btn.is-primary:hover:not(:disabled) { background: #4335cf; color: #fff; }
 .pc-pub__btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .pc-pub__state {
   display: flex;
@@ -542,7 +638,7 @@ onBeforeUnmount(() => {
 }
 .pc-pub__state b { font-size: 14px; }
 .pc-pub__state-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-text-2, #1f2937); }
-.pc-pub__state-dot { flex: none; width: 18px; text-align: center; color: var(--pc-warning, #d97706); font-weight: 700; }
+.pc-pub__state-dot { flex: none; width: 18px; text-align: center; color: #b45309; font-weight: 700; }
 .pc-pub__spinner {
   flex: none;
   width: 16px;
@@ -558,6 +654,6 @@ onBeforeUnmount(() => {
 .pc-pub__success-icon { flex: none; color: var(--pc-success, #16a34a); }
 .pc-pub__success-title { font-size: 14.5px; font-weight: 700; }
 .pc-pub__success-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-text-2, #1f2937); }
-.pc-pub__warn { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--pc-warning, #d97706); }
+.pc-pub__warn { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: #b45309; }
 .pc-pub__warnings { margin: 10px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: var(--pc-text-muted, #6b7280); }
 </style>

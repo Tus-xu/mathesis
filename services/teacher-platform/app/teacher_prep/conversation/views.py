@@ -31,13 +31,42 @@ from .schema import MessageView, WorkspaceSnapshot
 _SNIPPET_LEN = 160
 
 
+def _decorate_attachment_urls(props: dict[str, Any]) -> dict[str, Any]:
+    """给已持久化的聊天图片附件补**读取时重签**的短期 URL（绝不落库）。
+
+    DB 只存 key；刷新/重进后前端仍需可渲染的缩略图 → 在此处 presign（10 分钟）。
+    任何签名失败都不影响消息本身（附件保留 key/analysis，UI 可显示占位）。
+    """
+    items = props.get("attachments") if isinstance(props, dict) else None
+    if not isinstance(items, list) or not items:
+        return props
+    try:
+        from app.storage.minio import get_storage
+
+        storage = get_storage()
+        decorated: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            with_url = dict(item)
+            key = str(with_url.get("key") or "")
+            if key and not with_url.get("url"):
+                with_url["url"] = storage.presign_get("teacher-photos", key, expires_seconds=600)
+            decorated.append(with_url)
+        return {**props, "attachments": decorated}
+    except Exception:  # noqa: BLE001 —— 签名失败不阻断消息读取
+        return props
+
+
 def message_view(row: ConversationMessageRow, run_status: str | None = None) -> MessageView:
     component: dict[str, Any] | None = None
     if row.component_type and row.component_props is not None:
         # 落库前已校验；此处再次过闸门（防脏数据 / 迁移遗留）
         component = {
             "type": row.component_type,
-            "props": catalog.validate_component(row.component_type, row.component_props),
+            "props": _decorate_attachment_urls(
+                catalog.validate_component(row.component_type, row.component_props)
+            ),
         }
     return MessageView(
         message_id=str(row.id),

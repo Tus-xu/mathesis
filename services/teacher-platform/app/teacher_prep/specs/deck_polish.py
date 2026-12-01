@@ -1246,6 +1246,126 @@ def _split_dense_inquiry(spec: TeachingDeckSpec, report: dict[str, Any]) -> None
         i += 2
 
 
+# 列表页版式容量（单位=可见文本条目；definition 的横幅/公式/注脚各计 1）。
+# 修复 2026-12-01 P1：definition/concept/worked/summary 的 supporting/points/steps
+# 超过容量时曾被渲染器静默丢弃；现在按容量拆分续页，全部事实保留。
+_LIST_PAGE_CAP = {
+    # 与 8201 版式实际容量对齐（10-11pt / 2-3 栏）：容量内交给动态排版，
+    # 超容量才拆续页，避免把 10 页课件膨胀到 20 页触发 8200 页数预算。
+    "definition": 12,
+    "concept": 12,
+    "introduction": 12,
+    "derivation": 12,
+    "worked-example": 12,
+    "practice": 8,
+    "summary": 12,
+}
+_ITEM_ROLES = ("bullets", "steps", "table", "knowledge_card")
+
+
+def _element_units(el: Any) -> int:
+    if str(getattr(el, "role", "")) in _ITEM_ROLES:
+        return max(1, len([it for it in (getattr(el, "items", None) or []) if str(it).strip()]))
+    return 1
+
+
+def _split_dense_list_pages(spec: TeachingDeckSpec, report: dict[str, Any]) -> bool:
+    """列表页过密 → 按版式容量拆续页（只移动真实条目，不删内容）。
+
+    与 `_split_dense_visual_pages` 同哲学：一条内容只改变承载页；续页沿用原
+    teaching_goal/source_refs，标题加「（续）」。8201 的 layout_resolver 对超容量
+    槽位显式失败（LayoutFitError），因此这里必须先把页拆到容量以内。
+    """
+    changed = False
+    i = 0
+    while i < len(spec.slides):
+        slide = spec.slides[i]
+        cap = _LIST_PAGE_CAP.get(str(slide.type))
+        if not cap or _is_cover(slide):
+            i += 1
+            continue
+        units = _slide_units_from_elements(slide.elements)
+        if units <= cap:
+            i += 1
+            continue
+        chunks: list[list[Any]] = []
+        cur: list[Any] = []
+        cur_units = 0
+        for el in slide.elements:
+            u = _element_units(el)
+            if u > cap and str(getattr(el, "role", "")) in _ITEM_ROLES:
+                if cur:
+                    chunks.append(cur)
+                    cur = []
+                    cur_units = 0
+                items = [str(it) for it in (el.items or [])]
+                for start in range(0, len(items), cap):
+                    part = items[start:start + cap]
+                    if not part:
+                        continue
+                    part_el = el.model_copy(deep=True)
+                    part_el.items = part
+                    chunks.append([part_el])
+                continue
+            if cur and cur_units + u > cap:
+                chunks.append(cur)
+                cur = []
+                cur_units = 0
+            cur.append(el)
+            cur_units += u
+        if cur:
+            chunks.append(cur)
+        if len(chunks) <= 1:
+            i += 1
+            continue
+        slide.elements = chunks[0]
+        insert_at = i + 1
+        new_ids: list[str] = []
+        for ci, chunk in enumerate(chunks[1:], start=1):
+            cont_type = "derivation" if any(
+                str(getattr(e, "role", "")) in ("steps", "formula") for e in chunk
+            ) else "concept"
+            new_id = f"{slide.id}-listcont"
+            suffix = 2
+            while any(s.id == new_id for s in spec.slides):
+                new_id = f"{slide.id}-listcont{suffix}"
+                suffix += 1
+            cont = SlideSpec(
+                id=new_id,
+                type=cont_type,  # type: ignore[arg-type]
+                teaching_goal=slide.teaching_goal,
+                title=_clip(f"{slide.title}（续）", 120),
+                content="",
+                elements=chunk,
+                source_refs=list(slide.source_refs),
+                layout_hint=cont_type,  # type: ignore[arg-type]
+                status=slide.status,
+                qa_status="pending",
+            )
+            spec.slides.insert(insert_at, cont)
+            insert_at += 1
+            new_ids.append(new_id)
+        for entry in spec.outline:
+            if slide.id in entry.slide_ids:
+                entry.slide_ids = [*entry.slide_ids, *new_ids]
+                break
+        else:
+            spec.outline.append(
+                OutlineEntry(
+                    id=f"stage-{new_ids[0]}",
+                    goal=slide.teaching_goal or slide.title,
+                    slide_ids=list(new_ids),
+                )
+            )
+        report["list_pages_split"] = int(report.get("list_pages_split", 0)) + 1
+        report["warnings"].append(
+            f"列表页「{slide.title}」{units} 条超过版式容量 {cap}，拆分 {len(chunks)} 页（不丢内容）"
+        )
+        changed = True
+        i = insert_at
+    return changed
+
+
 def _split_dense_visual_pages(spec: TeachingDeckSpec, report: dict[str, Any]) -> bool:
     """视觉页过密 → 拆出「（续）」页，保住全部事实且让 observe 版式不溢出。
 
@@ -1689,6 +1809,7 @@ def polish_deck_spec(
         "practice_answers_removed": 0,
         "intro_pages_retyped": 0,
         "inquiry_pages_split": 0,
+        "list_pages_split": 0,
         "notation_fixes": 0,
         "warnings": [],
     }
@@ -1729,6 +1850,10 @@ def polish_deck_spec(
     # 视觉页（有真实图）过密时两种模式都要拆分：课堂若直接塞 8 条观察会溢出。
     # 拆分只移动真实事实，不删内容、不产生空续页。
     split_changed = _split_dense_visual_pages(work, report)
+    # P1（2026-12-01）：definition/concept/worked/summary 的列表页按版式容量拆续页，
+    # 修掉「supporting/points/steps 超出后被静默丢弃」。
+    list_split_changed = _split_dense_list_pages(work, report)
+    split_changed = split_changed or list_split_changed
     inquiry_changed = False
     if not classroom_compat:
         before_inquiry = len(work.slides)
