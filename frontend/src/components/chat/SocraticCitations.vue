@@ -8,10 +8,10 @@
     <button
       v-for="(c, i) in cleanCitations" :key="i" type="button"
       class="soc-cite-badge" :data-soc-cite="String(c.doc_title || i)"
-      :title="`章节/切片：${c.chunk_id || '未知'}${c.kp_codes?.length ? ' · 知识点：' + c.kp_codes.join('、') : ''}`"
+      :title="`${c.doc_title}\n章节/切片：${c.chunk_id || '未知'}${c.kp_codes?.length ? '\n知识点：' + c.kp_codes.join('、') : ''}`"
       @click="toggle(i)"
     >
-      《{{ c.doc_title }}》<span v-if="c.chunk_id" class="soc-cite-chunk">{{ c.chunk_id }}</span>
+      《{{ shortTitle(c.doc_title) }}》<span class="soc-cite-idx">{{ i + 1 }}</span>
     </button>
     <div v-for="(c, i) in cleanCitations" v-show="openIdx === i" :key="'q' + i" class="soc-cite-quote">
       <span class="soc-cite-quote-mark">“</span>{{ c.quote || '（该来源未附原文摘录）' }}<span class="soc-cite-quote-mark">”</span>
@@ -42,6 +42,13 @@ const openIdx = ref(-1)
 function toggle(i) {
   openIdx.value = openIdx.value === i ? -1 : i
 }
+
+/** 徽标只显示可读册次；完整书名 + chunk_id 放 tooltip，避免 36 位 UUID 撑高引用区。 */
+function shortTitle(value) {
+  const text = String(value || '').replace(/^《|》$/g, '').replace(/（[^）]*）/g, '').trim()
+  const tail = text.split('·').filter(Boolean).at(-1) || text
+  return tail.length > 18 ? `${tail.slice(0, 18)}…` : tail
+}
 </script>
 
 <style scoped>
@@ -51,10 +58,11 @@ function toggle(i) {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: 11px; font-weight: 600; color: #0f766e; cursor: pointer;
   background: #f0fdfa; border: 1px solid rgba(13, 148, 136, 0.3);
-  border-radius: 999px; padding: 2px 9px; max-width: 100%;
+  border-radius: 999px; padding: 2px 9px; max-width: min(100%, 260px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .soc-cite-badge:hover { border-color: #0d9488; }
-.soc-cite-chunk { font-weight: 400; opacity: 0.75; }
+.soc-cite-idx { font-weight: 400; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .soc-cite-quote {
   flex-basis: 100%; margin-top: 4px; padding: 6px 10px;
   font-size: 12px; color: #134e4a; background: rgba(240, 253, 250, 0.85);

@@ -471,6 +471,15 @@ export const FORM_ZH = {
  * ② 后端 LLM 判答兜底输入（sympy 解析失败/未知形式时按 message 走 _judge）。
  * 各形式摘要保持「前缀 + 关键作答内容」短句，绝不包含答案判分信息。
  */
+/** 交互作答回显：裸 LaTeX/公式交给 MarkdownView 的 $...$ 行内公式，避免用户气泡显示源码。 */
+function clozeAnswerText(value) {
+  const text = String(value ?? '').trim()
+  if (!text || text.includes('$')) return text
+  // 纯中文选项（上/下/正/负）和普通文字不进数学模式；只有真含公式记号才包 $。
+  if (!/[\\^_=]|\\[A-Za-z]|√/.test(text)) return text
+  return `$${text}$`
+}
+
 export function summarizeInteraction(form, spec, payload) {
   const p = payload && typeof payload === 'object' ? payload : {}
   const s = spec && typeof spec === 'object' ? spec : {}
@@ -510,7 +519,9 @@ export function summarizeInteraction(form, spec, payload) {
     }
     case 'cloze': {
       const entries = Object.entries(p.blanks || {})
-      return entries.length ? `[填空] ${entries.map(([, v]) => v).join(' · ')}` : '[填空] 已提交'
+      return entries.length
+        ? `[填空] ${entries.map(([, v]) => clozeAnswerText(v)).join(' · ')}`
+        : '[填空] 已提交'
     }
     case 'errorhunt': {
       const lines = Array.isArray(s.lines) ? s.lines : []
@@ -561,7 +572,7 @@ export function summarizeInteraction(form, spec, payload) {
     }
     case 'expr_input': {
       const latex = String(p.latex || '').trim()
-      return latex ? `[式子] ${latex}` : '[式子] 已提交'
+      return latex ? `[式子] ${clozeAnswerText(latex)}` : '[式子] 已提交'
     }
     default:
       return `[${FORM_ZH[form] || form || '作答'}] 已提交`

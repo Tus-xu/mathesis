@@ -37,8 +37,31 @@ const normalizedKeys = computed(() =>
     .filter((p) => p && p.v !== undefined && p.v !== null && String(p.v) !== ''),
 )
 
-/** 显示标签：模板键换易读文案（沿 ExprAssembler 同表），其余显示原值 */
+/** 显示标签：模板键 / 裸 LaTeX 命令换易读文案，其余显示原值。 */
+const KEY_LABELS = {
+  frac: 'a/b',
+  '\\frac': 'a/b',
+  '\\frac{}{}': 'a/b',
+  '\\dfrac': 'a/b',
+  sqrt: '√‾',
+  '\\sqrt': '√‾',
+  '\\sqrt{}': '√‾',
+  '\\sin': 'sin',
+  '\\cos': 'cos',
+  '\\tan': 'tan',
+  '\\pi': 'π',
+  '\\geq': '≥',
+  '\\ge': '≥',
+  '\\leq': '≤',
+  '\\le': '≤',
+  '\\neq': '≠',
+  '\\ne': '≠',
+  '\\cdot': '·',
+  '\\times': '×',
+  '\\pm': '±',
+  '\\infty': '∞',
+}
 function keyLabel(p) {
-  return { frac: 'a/b', sqrt: '√‾' }[p.v] || String(p.v)
+  return KEY_LABELS[p.v] || String(p.v).replace(/^\\/, '')
 }
 </script>

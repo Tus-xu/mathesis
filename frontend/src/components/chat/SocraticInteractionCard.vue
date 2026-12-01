@@ -22,7 +22,7 @@
 
     <!-- sgv4：L1 高亮线索随卡下发（阶梯 L1 不改形式，§5.5） -->
     <div v-if="hintText" class="si-hint" data-soc-ix-hint="">
-      <span class="si-hint-level">{{ hintLevelZh }}</span>{{ hintText }}
+      <span class="si-hint-level">{{ hintLevelZh }}</span><LatexText :text="hintText" />
     </div>
     <!-- sgv4：last_resort 理由标签（R1：打字例外必须显式说明为什么） -->
     <div v-if="lastResort" class="si-lastresort" data-soc-ix-last-resort="">

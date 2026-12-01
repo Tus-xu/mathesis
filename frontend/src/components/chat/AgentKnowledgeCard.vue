@@ -504,6 +504,7 @@ function onDismiss() {
 .sk-md {
   max-height: 320px;
   overflow-y: auto;
+  overflow-x: auto;
   padding: 2px 6px 2px 0;
   font-size: 14px;
   line-height: 1.85;
@@ -521,7 +522,7 @@ function onDismiss() {
 .sk-md :deep(.md-body p) { margin: 0 0 0.65em; }
 .sk-md :deep(.md-body p:last-child) { margin-bottom: 0; }
 .sk-md :deep(.md-body strong) { color: #111827; font-weight: 700; }
-.sk-md :deep(.katex) { font-size: 1.04em; }
+.sk-md :deep(.katex) { font-size: 1.04em; white-space: nowrap; }
 .sk-md :deep(.katex-display) { margin: 0.5em 0; }
 .sk-visual {
   margin-top: 12px;

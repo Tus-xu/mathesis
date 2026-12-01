@@ -128,6 +128,8 @@ describe('SocraticQaCard（插问回答 · 引用展开 · 不自动推进）', 
     expect(w.find('.sq-question').text()).toContain('为什么离心率是 c/a')
     expect(w.find('.sq-answer').text()).toContain('椭圆的离心率定义为')
     expect(w.find('[data-soc-citations]').exists()).toBe(true)
+    expect(w.find('.soc-cite-badge').text()).not.toContain('ch-1')
+    expect(w.find('.soc-cite-badge').attributes('title')).toContain('ch-1')
 
     const quote = w.find('.soc-cite-quote')
     // v-show 直接写内联 display；jsdom 的 getComputedStyle 有缓存，

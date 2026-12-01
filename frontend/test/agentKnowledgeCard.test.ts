@@ -68,6 +68,9 @@ describe('AgentKnowledgeCard 内容与来源徽标', () => {
     expect(w.find('.sk-source').text()).toContain('教材引用')
     expect(w.find('[data-soc-citations]').exists()).toBe(true)
     expect(w.text()).toContain('人教A版必修一')
+    // 徽标只显示可读册次，chunk UUID 不再直接铺在界面上，只放 tooltip。
+    expect(w.find('.soc-cite-badge').text()).not.toContain('c1')
+    expect(w.find('.soc-cite-badge').attributes('title')).toContain('c1')
   })
 
   it('source=ai 且无引用时标注「AI 概念解释（未匹配教材出处）」', () => {

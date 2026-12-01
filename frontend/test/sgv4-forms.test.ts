@@ -274,6 +274,9 @@ describe('sgv4 FORM_ZH / summarizeInteraction 五新形式', () => {
     expect(summarizeInteraction('figure_probe', {}, { picked: [{ x: 2, y: 0 }] })).toBe('[探点] (2, 0)')
     expect(summarizeInteraction('figure_slider', {}, { values: { a: 1.5 }, trials: 3 })).toBe('[滑块] a=1.5（试探 3 次）')
     expect(summarizeInteraction('expr_input', {}, { latex: '(x-4)(x+4)' })).toBe('[式子] (x-4)(x+4)')
+    expect(
+      summarizeInteraction('cloze', {}, { blanks: { b1: String.raw`x_0=-\frac{a^2k}{\sqrt{a^2k^2+b^2}}`, b2: '正' } }),
+    ).toBe(String.raw`[填空] $x_0=-\frac{a^2k}{\sqrt{a^2k^2+b^2}}$ · 正`)
     expect(summarizeInteraction('binary', {}, {})).toBe('[判断] 已提交')
   })
 })

@@ -5,7 +5,7 @@
          不是裸 LaTeX 文本框：SymbolPalette 按题裁剪键集（spec.keypad，R1 强制）
          点选插入 + 可选 skeleton 骨架模板；输出 latex 交后端归一化 + sympy 等价判定。
          编辑操作 emit('edit')（§3.5 数据飞轮）。 -->
-    <div v-if="promptText" class="ix-ei-prompt">{{ promptText }}</div>
+    <div v-if="promptText" class="ix-ei-prompt"><LatexText :text="promptText" /></div>
 
     <!-- 骨架模板（可选）：一键填入骨架，□ 位置由学生用符号面板补齐 -->
     <div v-if="skeletonText" class="ix-ei-skeleton">
@@ -20,6 +20,10 @@
         maxlength="200" :placeholder="placeholder" :disabled="disabled"
         @input="emit('edit')" @keydown.enter.prevent="submit"
       />
+      <div v-if="previewText" class="ix-ei-preview" data-soc-expr-preview="">
+        <span class="ix-ei-preview-label">预览</span>
+        <LatexText :text="previewText" />
+      </div>
     </div>
     <SymbolPalette :keys="keypadKeys" palette-id="expr-input" @press="tapKey" />
 
@@ -32,6 +36,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import LatexText from '@/components/LatexText.vue'
 import SymbolPalette from '@/components/chat/SymbolPalette.vue'
 
 const props = defineProps({
@@ -47,6 +52,14 @@ const emit = defineEmits(['submit', 'edit'])
 const promptText = computed(() => String(props.spec?.prompt || '').trim())
 const skeletonText = computed(() => String(props.spec?.skeleton || '').trim())
 const placeholder = computed(() => promptText.value ? '用下面的符号键把式子写出来' : '把这一步的式子写出来')
+
+/** 把裸 LaTeX 包成行内数学；已有 $ 定界符时保持原样。 */
+function mathText(value) {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  return text.includes('$') ? text : `$${text}$`
+}
+const previewText = computed(() => mathText(latex.value))
 
 /** 按题裁剪键集：spec.keypad 优先（R1）；缺失走防御缺省集（不回退裸输入） */
 const DEFAULT_KEYPAD = ['x', 'y', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '-', '^2', '(', ')', '/']
@@ -111,6 +124,12 @@ defineExpose({ focus: () => inputRef.value?.focus() })
 }
 .ix-ei-input:focus { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.16); }
 .ix-ei-input:disabled { opacity: 0.5; }
+.ix-ei-preview {
+  margin-top: 6px; padding: 7px 10px; border-radius: var(--radius-sm);
+  background: #faf9ff; border: 1px dashed rgba(139, 92, 246, 0.32);
+  color: var(--text-primary); font-size: 14px; min-height: 18px;
+}
+.ix-ei-preview-label { font-size: 10.5px; font-weight: 700; color: #7c3aed; margin-right: 8px; }
 .ix-ei-actions { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
 .ix-ei-ghost {
   padding: 6px 12px; border-radius: var(--radius-md); cursor: pointer; font-size: 12px;

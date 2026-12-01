@@ -38,10 +38,17 @@ const BARE_TEX_REPLACEMENTS = [
   [/\\\./g, ''],
 ]
 
+const SUB_DIGITS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' }
+const SUP_DIGITS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' }
+const digits = (s, table) => [...String(s)].map((ch) => table[ch] || ch).join('')
+
 function renderPlainText(value) {
   // S11：课堂分层练习等场景用 \( \) 定界——归一为可读形式（先转 $..$ 走 KaTeX 的链路不需要，此管线直接剥壳）
   let result = escapeHtml(String(value || '').replace(/\\\((.+?)\\\)/g, '$1'))
   for (const [pattern, replacement] of BARE_TEX_REPLACEMENTS) result = result.replace(pattern, replacement)
+  // 交互卡的 prompt 常写裸 l_1 / y_0^2；不套 KaTeX，至少把上下标还原成人类可读字符。
+  result = result.replace(/\b([A-Za-z])_([0-9]+)\b/g, (_m, letter, ds) => letter + digits(ds, SUB_DIGITS))
+  result = result.replace(/\^([0-9]+)/g, (_m, ds) => digits(ds, SUP_DIGITS))
   // Keep a malformed or uncommon command readable without exposing source syntax.
   return result.replace(/\\([A-Za-z]+)/g, '$1')
 }

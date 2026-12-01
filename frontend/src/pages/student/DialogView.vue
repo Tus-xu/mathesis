@@ -200,22 +200,18 @@ const chat = useChat({
     resolveSkills: (keys) => keys.map((k) => SKILL_ID_BY_KEY[k]).filter(Boolean),
   },
 })
-// 打开一条引导会话时，开关应如实显示为“开”；只自动同步一次，
-// 之后学生手动关掉不会被新消息强行打开。
-let guidedSynced = false
-watch(() => conv.activeId, () => { guidedSynced = false })
-watch(
-  () => chat.messages.value.length,
-  (n) => {
-    if (guidedSynced || !n) return
-    guidedSynced = true
-    const guided = chat.messages.value.some(
-      (m) => m.skill === 'socratic_solver'
-        || (m.cards || []).some((c) => String(c.type || c.card_type || '').startsWith('socratic_')),
-    )
-    if (guided) guidedMode.value = true
-  },
+// 打开一条引导会话时，开关应如实显示为“开”。不能只看“助手消息是否已出现”：
+// 助手空壳先到、卡片稍后才追加，早同步会把 guided 锁成 false。直接监听
+// “会话里是否已有 socratic 卡片/技能”，出现时才置开；学生之后手动关掉不再强制打开。
+const hasSocraticMessage = computed(() =>
+  chat.messages.value.some(
+    (m) => m.skill === 'socratic_solver'
+      || (m.cards || []).some((c) => String(c.type || c.card_type || '').startsWith('socratic_')),
+  ),
 )
+watch(hasSocraticMessage, (guided) => {
+  if (guided) guidedMode.value = true
+}, { immediate: true })
 
 // ===== S1 首页 hero（V2 文档：首页即对话学习） =====
 import { useAuthStore } from '@/stores/auth'
@@ -327,16 +323,25 @@ const stepBadgeKp = computed(() => {
 const suggCollapsed = computed(() => chat.messages.value.length > 0)
 
 /* ===== 滚动管理 ===== */
+// 学生停在底部时，流式 token/交互卡/知识卡都必须继续跟随；学生主动上滑后
+// 不再抢滚动，只亮“有新消息”。旧逻辑用 240px 阈值，长公式一次增长超过阈值
+// 就会停止跟随，最后一行/卡片被输入区挡住。
+let stickBottom = true
+
 function scrollBottom(force = false) {
   nextTick(() => {
     const el = listRef.value
     if (!el) return
+    if (force) stickBottom = true
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 240
-    if (force || nearBottom) el.scrollTop = el.scrollHeight
+    if (force || stickBottom || nearBottom) {
+      el.scrollTop = el.scrollHeight
+      hasNew.value = false
+    }
   })
 }
 
-function onSseActivity(event) {
+function onSseActivity(event, data) {
   if (event === 'meta') {
     // 服务端已接受本条消息，才清理随消息发出的附件任务
     upload.clearSent()
@@ -347,17 +352,41 @@ function onSseActivity(event) {
   } else if (event === 'stream_end') {
     pendingDraftText = ''
   }
+  if (event === 'stream_start') {
+    stickBottom = true
+    hasNew.value = false
+  }
+  // 卡是“下一步要作答/要阅读的对象”：把卡头滚进视口，而不是盲目滚到消息底部。
+  // 知识卡很长，滚到底会把标题/第一层/动态图全推上去；交互卡也会被输入区挡住。
+  if (event === 'card' && data && typeof data === 'object') {
+    nextTick(() => {
+      const el = listRef.value
+      if (!el) return
+      const cards = el.querySelectorAll('.soc-knowledge, .soc-ix, .soc-choices, .soc-complete')
+      const card = cards[cards.length - 1]
+      if (!card) return
+      stickBottom = false
+      const top = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+      el.scrollTop = Math.max(0, top - 12)
+      hasNew.value = false
+    })
+    return
+  }
   nextTick(() => {
     const el = listRef.value
     if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 240
-    if (nearBottom) el.scrollTop = el.scrollHeight
-    else if (chat.streaming.value) hasNew.value = true
+    if (stickBottom) {
+      el.scrollTop = el.scrollHeight
+      hasNew.value = false
+    } else if (chat.streaming.value) {
+      hasNew.value = true
+    }
   })
 }
 
 watch(chat.streaming, (v) => {
   if (v) {
+    stickBottom = true
     hasNew.value = false
     scrollBottom(true)
   }
@@ -368,6 +397,7 @@ function onListScroll() {
   if (!el) return
   const dist = el.scrollHeight - el.scrollTop - el.clientHeight
   showBackBtn.value = dist > 240
+  stickBottom = dist <= 120
   if (dist <= 240) hasNew.value = false
   if (el.scrollTop < 80 && chat.historyHasMore.value && !chat.historyLoading.value && !chat.msgLoading.value) {
     onLoadOlder()

@@ -6,7 +6,7 @@
          交互：单选高亮 → 提交即抛（{choice: 选项id}）；改选 emit('edit')
          （§3.5 数据飞轮：改选次数计入 edit_count 脆弱掌握判据）。
          选项 maps_to 是后端误解映射判定键，前端不渲染不消费（防干扰作答）。 -->
-    <div v-if="question" class="ix-bj-q">{{ question }}</div>
+    <div v-if="question" class="ix-bj-q"><LatexText :text="question" /></div>
     <div v-if="options.length" class="ix-bj-opts" role="radiogroup" :aria-label="question || '判断选择'">
       <button
         v-for="o in options" :key="o.id" type="button" role="radio"
@@ -15,7 +15,7 @@
         @click="pick(o.id)"
       >
         <span class="ix-bj-key">{{ keyOf(o.id) }}</span>
-        <span class="ix-bj-label">{{ o.label || o.id }}</span>
+        <span class="ix-bj-label"><LatexText :text="labelText(o)" /></span>
         <span v-if="picked === o.id" class="ix-bj-check">✓</span>
       </button>
     </div>
@@ -28,6 +28,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import LatexText from '@/components/LatexText.vue'
 
 const props = defineProps({
   /** sgv4 §4.1 binary spec：{question, options:[{id,label,maps_to?}]}（_correct 后端剥离不下发） */
@@ -45,6 +46,12 @@ const options = computed(() =>
 
 const picked = ref('')
 const pickedEver = ref(false)
+// 模型偶尔把二元选项写成 yes/no/true/false；学生端统一显示中文，提交仍用原 id。
+const ZH_LABELS = { yes: '是', no: '否', true: '正确', false: '错误' }
+function labelText(option) {
+  const raw = String(option?.label ?? option?.id ?? '').trim()
+  return ZH_LABELS[raw.toLowerCase()] || raw
+}
 function keyOf(id) {
   const i = options.value.findIndex((o) => String(o.id) === String(id))
   return 'ABCDEF'[i] || '•'
