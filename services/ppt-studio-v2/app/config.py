@@ -50,7 +50,9 @@ class Settings(BaseSettings):
 
     # R21 生成预算
     min_deck_pages: int = 8
-    max_deck_pages: int = 12
+    # 续页预算：版式容量拆分出的（续）页也计入；12 页硬顶会让含续页的
+    # 完整课件无法导出（2026-12-01 P1 复盘），上限放宽到 16 并保留 8 页下限。
+    max_deck_pages: int = 16
     max_artifact_bytes: int = 50 * 1024 * 1024
     page_render_timeout_s: float = 150.0
     assemble_timeout_s: float = 480.0

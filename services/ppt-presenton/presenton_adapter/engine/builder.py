@@ -28,7 +28,7 @@ from presenton_adapter.engine import metrics as M
 from presenton_adapter.engine.layout_resolver import Element
 from presenton_adapter.engine.metrics import ShapeBox
 
-BUILDER_VERSION = "r21.1-engine-tp-h1-1.4.0"  # 1.4.0：R22 皮肤移植（文字内嵌 AUTO_SHAPE + 正文卡片化，对齐 golden-B-r211）；1.3.0：参数化 math_object → PNG 内嵌（figure 槽位 + 可见失败）；1.2.0：LaTeX→Unicode 过渡排版（R16 前临时方案）
+BUILDER_VERSION = "r21.1-engine-tp-h1-1.5.1"  # 1.5.0：列表条目只允许全部落位或 LayoutFitError（禁止静默丢条目）；1.4.0：R22 皮肤移植；1.3.0：math_object PNG；1.2.0：LaTeX→Unicode
 
 SLIDE_W_IN = 13.333
 SLIDE_H_IN = 7.5

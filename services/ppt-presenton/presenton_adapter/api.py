@@ -123,7 +123,13 @@ async def render_page(body: RenderPageBody) -> dict:
         visual_plan=body.visual_plan,
         deck_style_tokens=body.deck_style_tokens,
     )
-    result = await qa_mod.run_page_qa(req, store, render=body.render)
+    from presenton_adapter.engine.layout_resolver import LayoutFitError
+
+    try:
+        result = await qa_mod.run_page_qa(req, store, render=body.render)
+    except LayoutFitError as exc:
+        # 版式放不下 = 显式失败（禁止静默丢条目/截断）；8200 记为 permanent 页失败。
+        raise HTTPException(status_code=422, detail=f"content_fit: {exc}") from exc
     return {
         "ok": result.ok,
         "content_sha256": result.content_sha256,

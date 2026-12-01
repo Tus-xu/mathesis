@@ -44,6 +44,26 @@ def _engine() -> JobEngine:
     )
 
 
+async def _generate_dedupe_key(deck_id: str) -> str:
+    """generate 作业幂等键：deck 内容 + 渲染引擎版本。
+
+    与页级 checkpoint 的版本判定保持一致：引擎升级后必须允许新作业，
+    否则旧的 COMPLETED 作业会被当作“同请求”永久复用（产物不会重渲染）。
+    引擎不可达时退化为原键——让作业照常受理，由 worker 显式报引擎不可用，
+    而不是在提交阶段把可用性问题伪装成 500。
+    """
+    base = f"ppt.deck.generate:{deck_id}"
+    try:
+        from app.reliability.presenton_client import PresentonClient
+
+        s = get_settings()
+        version = await PresentonClient(s.presenton_base_url, s.presenton_service_token).engine_version()
+    except Exception as exc:  # noqa: BLE001 - 引擎探测失败不阻断受理
+        logger.warning("engine version probe failed for dedupe key: %s", type(exc).__name__)
+        return base
+    return f"{base}:{version}" if version and version != "unknown" else base
+
+
 # ── 健康检查 ──────────────────────────────────────────────────────
 @router.get("/healthz")
 async def healthz(request: Request) -> JSONResponse:
@@ -90,10 +110,13 @@ async def submit_job(
         raise ApiError(ErrorCode.VALIDATION, f"job_type 不在白名单: {body.job_type}", error_key="job_type_not_allowed")
     if body.job_type == "ppt.deck.generate" and not str(body.payload.get("deck_id") or ""):
         raise ApiError(ErrorCode.VALIDATION, "generate 作业必须携带 payload.deck_id", error_key="deck_id_required")
-    # 同请求幂等：generate 未显式给 dedupe_key 时按 deck_id 派生（同 deck → 单 job → 单产物）
+    # 同请求幂等：generate 未显式给 dedupe_key 时按 deck_id + 引擎版本派生。
+    # 引擎版本必须进入生成身份：渲染器升级（如 1.5.0 → 1.5.1 修复列表编号）后，
+    # 若仍按 deck_id 去重，已完成作业会永久复用旧产物，页面 checkpoint 的版本
+    # 失效检查根本没有机会执行（真实事故：导出 PPTX 与升级前字节完全相同）。
     dedupe = body.dedupe_key
     if body.job_type == "ppt.deck.generate" and not dedupe:
-        dedupe = f"ppt.deck.generate:{body.payload.get('deck_id')}"
+        dedupe = await _generate_dedupe_key(str(body.payload.get("deck_id") or ""))
     # R3 修复：dedupe_key 不得把【已终态（DLQ/FAILED/CANCELLED）或已超期】的作业当作
     # "仍在进行"——否则该 deck 的后续重试会永远 409，DECK_PPTX 永远等不到。
     # 终态/超期 → 释放旧 dedupe_key 再建新作业（同 deck 仍只保留一个活跃作业）。

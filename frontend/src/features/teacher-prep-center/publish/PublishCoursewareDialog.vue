@@ -410,7 +410,13 @@ onBeforeUnmount(() => {
             <template v-else-if="review?.deck">
               <div class="pc-pub__review-row">
                 <b>课件</b>
-                <span>v{{ review.deck.revision }} · {{ review.deck.pages }} 页 · {{ review.deck.title }}</span>
+                <span>
+                  v{{ review.deck.revision }} · {{ review.deck.pages }} 页
+                  <template v-if="review.deck.logical_pages && review.deck.logical_pages !== review.deck.pages">
+                    （{{ review.deck.logical_pages }} 逻辑页，含版式续页）
+                  </template>
+                  · {{ review.deck.title }}
+                </span>
               </div>
               <div class="pc-pub__review-row">
                 <b>版本指纹</b>

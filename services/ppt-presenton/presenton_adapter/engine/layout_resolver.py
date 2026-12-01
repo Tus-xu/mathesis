@@ -117,6 +117,91 @@ def _ts(tokens: dict[str, Any] | None, key: str, default: float) -> float:
         return default
 
 
+class LayoutFitError(RuntimeError):
+    """槽位内容在最小可读字号下仍放不下：必须显式失败，禁止静默丢条目/截断。"""
+
+
+def _fit_list(
+    items: list[Any],
+    *,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    font_pt: float,
+    shape_prefix: str,
+    prefix: str = "",
+    numbering: bool = False,
+    qa_kind: str = "body",
+    columns: int = 1,
+    min_pt: float = 11.0,
+    gap: float = 0.12,
+    color: str = C_INK,
+) -> list[Element]:
+    """把**全部**条目排入给定区域：动态字号/列数，放不下则 LayoutFitError。
+
+    这是“静默丢条目”的结构性修复：旧实现支持列表 `[:5]/[:6]` 或高度不足直接
+    `break`，页面看起来正常但事实被丢弃。现在条目只允许被完整放置，或失败。
+    """
+    def _strip_no(text: str) -> str:
+        # enrich 产出的条目常自带「1. / 2.」；编号版式会再画序号，先剥掉避免双编号。
+        return re.sub(r"^\s*\d+\s*[.、]\s*", "", str(text))
+
+    texts = [
+        (f"{i + 1}. {_strip_no(it)}" if numbering else f"{prefix}{it}")
+        for i, it in enumerate(items)
+    ]
+    if not texts:
+        return []
+    min_pt = min(float(min_pt), float(font_pt))
+    sizes: list[float] = []
+    pt = float(font_pt)
+    while pt >= min_pt - 1e-6:
+        sizes.append(round(pt, 2))
+        pt -= 1.5
+    for pt in sizes:
+        for cols in range(max(int(columns), 1), 0, -1):
+            col_w = (w - (cols - 1) * GUTTER) / cols
+            per = (len(texts) + cols - 1) // cols
+            groups = [texts[i * per:(i + 1) * per] for i in range(cols)]
+            measured: list[list[tuple[str, float]]] = []
+            for group in groups:
+                rows: list[tuple[str, float]] = []
+                for text in group:
+                    lines = M.safe_line_count(text, max(col_w - 0.10, 1.0), pt)
+                    row_h = max(0.30, lines * pt * 1.5 / 72.0 + 0.10)
+                    rows.append((text, row_h))
+                measured.append(rows)
+            total = max(
+                (sum(rh + gap for _, rh in rows) for rows in measured), default=0.0
+            )
+            if total <= h + 1e-6:
+                els: list[Element] = []
+                for ci, rows in enumerate(measured):
+                    cx = x + ci * (col_w + GUTTER)
+                    yy = y
+                    for ri, (text, row_h) in enumerate(rows):
+                        els.append(
+                            Element(
+                                "text",
+                                f"{shape_prefix}-{ci}-{ri}",
+                                qa_kind,
+                                cx,
+                                yy,
+                                col_w,
+                                row_h,
+                                text=text,
+                                font_pt=pt,
+                                color=color,
+                            )
+                        )
+                        yy += row_h + gap
+                return els
+    raise LayoutFitError(
+        f"{shape_prefix}: {len(texts)} 条在 {w:.2f}x{h:.2f} in / 最小 {min_pt}pt 下放不下"
+    )
+
+
 # ── 图形槽位（figure）：参数化 math_object / 绑定资产 → 右侧图形面板 ──────────
 
 
@@ -253,31 +338,18 @@ def _h_numbered(slots, top, tokens, vp):
     body_pt = _ts(tokens, "body", 18.0)
     text_col_w, fig_x, fig_w = _split_for_figure(slots)
     n = max(len(items), 1)
-    cols = 1 if fig_w else (2 if n > 3 else 1)
-    rows = (n + cols - 1) // cols
-    cell_h = min(0.92, (SLIDE_H - top - 0.6) / max(rows, 1))
-    grid_w = text_col_w - (cols - 1) * GUTTER
-    cell_w = grid_w / cols
-    text_w = cell_w - 0.68
-    for i, item in enumerate(items[:12]):
-        r, c = divmod(i, cols)
-        x = MARGIN + c * (cell_w + GUTTER)
-        y = top + r * (cell_h + BLOCK_GAP * 0.6)
-        text = str(item)
-        # 长提问自适应：字号从 body 档逐步收缩至装入格高（不截断、不丢内容）；
-        # 极端超长再走 clamp 兜底（QA 独立复核，双保险）。
-        pt = body_pt
-        while pt > 13.0 and M.estimate_height_in(text, text_w, pt) > cell_h - 0.04:
-            pt -= 1.0
-        if M.estimate_height_in(text, text_w, pt) > cell_h - 0.02:
-            text = M.clamp_lines_to_fit(text, text_w, cell_h - 0.04, pt)
-        els.append(Element("rect", f"dot-bg-{i}", "figure", x, y, 0.52, 0.52,
-                           fill=C_BRAND_BG, radius=0.5, qa_exempt=True))
-        els.append(Element("text", f"dot-{i}", "figure", x, y, 0.52, 0.52, text=str(i + 1),
-                           font_pt=body_pt, bold=True, color=C_BRAND, align="center",
-                           anchor="middle", single_line=True, qa_exempt=True))
-        els.append(Element("text", f"item-{i}", "body", x + 0.68, y, text_w, cell_h,
-                           text=text, font_pt=pt, color=C_INK, anchor="middle"))
+    els.extend(_fit_list(
+        [str(it) for it in items],
+        x=MARGIN,
+        y=top,
+        w=text_col_w,
+        h=SLIDE_H - top - 1.05,
+        font_pt=body_pt,
+        numbering=True,
+        shape_prefix="numbered",
+        columns=2 if (not fig_w and n > 4) else 1,
+        min_pt=10.5,
+    ))
     els.extend(_figure_panel(slots, fig_x, fig_w, top, SLIDE_H - 1.05))
     return els
 
@@ -352,8 +424,8 @@ def _h_concept(slots, top, tokens, vp):
     points = slots.get("points-2col", {}).get("items", [])
     takeaway_top = top + lead_h + BLOCK_GAP
     takeaway_h = SLIDE_H - takeaway_top - 1.05
-    # 密度自适应：≤3 条要点的概念页用单栏居中（避免大面积空白）
-    n_cols = 1 if (not fig_ids and len(points) <= 3) else 2
+    # 密度自适应：≤3 条单栏居中；>12 条三栏（全部落位，不丢条目）
+    n_cols = 1 if (not fig_ids and len(points) <= 3) else (3 if len(points) > 12 else 2)
     els.extend(prim_takeaway(points, MARGIN, takeaway_top, CONTENT_W, takeaway_h,
                               tokens, n_cols=n_cols))
     return els
@@ -387,20 +459,18 @@ def _h_equation(slots, top, tokens, vp):
                 text=eq, font_pt=eq_pt, bold=True, color=C_BRAND, align="center", anchor="middle"),
     ]
     y = top + eh + 0.25 + BLOCK_GAP
-    for i, ann in enumerate(slots.get("annotations", {}).get("items", [])[:5]):
-        is_math = any(ch in MATH_CHARS for ch in str(ann))
-        # annotations 长度自适应：单行且不过长才 single_line，否则允许换行
-        ann_text = str(ann)
-        ann_lines = M.safe_line_count(ann_text, text_w, _ts(tokens, "eq-inline", 20.0) if is_math else body_pt)
-        hh = max(0.56, ann_lines * (eq_pt if is_math else body_pt) * 1.5 / 72.0 + 0.16)
-        if y + hh > SLIDE_H - 1.05:
-            break
-        els.append(Element("text", f"ann-{i}", "formula" if is_math else "body",
-                           MARGIN, y, text_w, hh, text=ann_text,
-                           font_pt=_ts(tokens, "eq-inline", 20.0) if is_math else body_pt,
-                           bold=is_math, color=C_BRAND if is_math else C_INK,
-                           single_line=(ann_lines == 1)))
-        y += hh + 0.14
+    ann = [str(a) for a in slots.get("annotations", {}).get("items", [])]
+    els.extend(_fit_list(
+        ann,
+        x=MARGIN,
+        y=y,
+        w=text_w,
+        h=max(0.30, SLIDE_H - 1.05 - y),
+        font_pt=body_pt,
+        shape_prefix="ann",
+        min_pt=10.5,
+        gap=0.14,
+    ))
     els.extend(_figure_panel(slots, fig_x, fig_w, top, SLIDE_H - 1.05))
     return els
 
@@ -445,11 +515,17 @@ def _h_twocol(slots, top, tokens, vp):
     for col, slot_name in enumerate(("column-left", "column-right")):
         x = MARGIN + col * (col_w + GUTTER)
         items = slots.get(slot_name, {}).get("items", [])
-        y = top
-        for i, it in enumerate(items[:6]):
-            els.append(Element("text", f"{slot_name}-{i}", "body", x, y, col_w, 0.56,
-                               text="• " + str(it), font_pt=body_pt, color=C_INK, single_line=True))
-            y += 0.64
+        els.extend(_fit_list(
+            [str(it) for it in items],
+            x=x,
+            y=top,
+            w=col_w,
+            h=SLIDE_H - top - 1.05,
+            font_pt=body_pt,
+            prefix="• ",
+            shape_prefix=slot_name,
+            min_pt=10.5,
+        ))
     els.extend(_figure_panel(slots, fig_x, fig_w, top, SLIDE_H - 1.05))
     return els
 
@@ -464,11 +540,19 @@ def _h_checkpoint(slots, top, tokens, vp):
                 font_pt=_ts(tokens, "emphasis", 22.0), bold=True, color=C_INK),
     ]
     y = top + qh + BLOCK_GAP
-    for i, it in enumerate(slots.get("check-items", {}).get("items", [])[:4]):
-        els.append(Element("text", f"chk-{i}", "body", MARGIN, y, text_w, 0.56,
-                           text=str(i + 1) + ". " + str(it), font_pt=body_pt, color=C_MUTED,
-                           single_line=True))
-        y += 0.64
+    els.extend(_fit_list(
+        [str(i) for i in slots.get("check-items", {}).get("items", [])],
+        x=MARGIN,
+        y=y,
+        w=text_w,
+        h=max(0.30, SLIDE_H - 1.05 - y),
+        font_pt=body_pt,
+        numbering=True,
+        shape_prefix="chk",
+        color=C_MUTED,
+        columns=2 if len(slots.get("check-items", {}).get("items", [])) > 4 else 1,
+        min_pt=10.5,
+    ))
     els.extend(_figure_panel(slots, fig_x, fig_w, top, SLIDE_H - 1.05))
     return els
 
@@ -582,16 +666,20 @@ def prim_definition(banner: str, supporting: list[str], x: float, y: float, w: f
         Element("text", "def-text", "body", x + 0.42, y, w - 0.84, bh,
                 text=banner, font_pt=emphasis, bold=True, color=C_INK, anchor="middle"),
     ]
-    # 支持列表下行
-    yy = y + bh + BLOCK_GAP
-    for i, it in enumerate(supporting[:5]):
-        hh = 0.56
-        if yy + hh > y + h:
-            break
-        els.append(Element("text", f"def-sup-{i}", "body", x, yy, w, hh,
-                           text="· " + str(it), font_pt=body_pt, color=C_INK,
-                           single_line=True))
-        yy += hh + 0.14
+    # 支持列表：全部条目必须落位（允许动态字号/双栏；放不下 → LayoutFitError）
+    support_h = max(0.30, h - bh - BLOCK_GAP)
+    els.extend(_fit_list(
+        supporting,
+        x=x,
+        y=y + bh + BLOCK_GAP,
+        w=w,
+        h=support_h,
+        font_pt=body_pt,
+        prefix="· ",
+        shape_prefix="def-sup",
+        columns=2 if len(supporting) > 5 else 1,
+        min_pt=10.5,
+    ))
     return els
 
 
@@ -599,26 +687,23 @@ def prim_derivation(steps: list[str], x: float, y: float, w: float, h: float,
                     tokens) -> list[Element]:
     """prim_derivation —— 步骤纵向推进，步步可回看；数学行自动强调。"""
     body_pt = _ts(tokens, "body", 18.0)
-    eq_pt = _ts(tokens, "eq-inline", 20.0)
-    items = list(steps)[:6]
+    items = [str(st) for st in steps]
     if not items:
         return []
-    row_h = min(0.85, (h) / len(items))
-    els: list[Element] = []
-    yy = y
-    for i, st in enumerate(items):
-        is_math = any(ch in MATH_CHARS for ch in str(st))
-        els.append(Element("rect", f"der-dot-{i}", "figure", x, yy + row_h / 2 - 0.19, 0.38, 0.38,
-                           fill=C_BRAND, radius=0.5, qa_exempt=True))
-        els.append(Element("text", f"der-n-{i}", "figure", x, yy + row_h / 2 - 0.19, 0.38, 0.38,
-                           text=str(i + 1), font_pt=14, bold=True, color=C_SURFACE,
-                           align="center", anchor="middle", single_line=True, qa_exempt=True))
-        els.append(Element("text", f"der-{i}", "formula" if is_math else "body",
-                           x + 0.60, yy, w - 0.60, row_h, text=str(st),
-                           font_pt=eq_pt if is_math else body_pt,
-                           bold=is_math, color=C_BRAND if is_math else C_INK, anchor="middle"))
-        yy += row_h + 0.12
-    return els
+    # 全部步骤必须落位（>7 条自动双栏 + 动态字号；放不下 → LayoutFitError）
+    return _fit_list(
+        items,
+        x=x,
+        y=y,
+        w=w,
+        h=h,
+        font_pt=body_pt,
+        numbering=True,
+        shape_prefix="der",
+        columns=3 if len(items) > 12 else (2 if len(items) > 7 else 1),
+        min_pt=10.0,
+        gap=0.10,
+    )
 
 
 def prim_example(problem: str, steps: list[str], x: float, y: float, w: float, h: float,
@@ -634,19 +719,20 @@ def prim_example(problem: str, steps: list[str], x: float, y: float, w: float, h
         els.append(Element("text", "ex-prob", "body", x + 0.30, y, w - 0.60, ph,
                            text=problem, font_pt=body_pt, bold=True, color=C_INK,
                            anchor="middle"))
-    yy = y + ph + BLOCK_GAP
-    for i, st in enumerate(list(steps)[:6]):
-        if yy + 0.60 > y + h:
-            break
-        is_math = any(ch in MATH_CHARS for ch in str(st))
-        hh = 0.60
-        els.append(Element("rect", f"ex-bar-{i}", "accent", x, yy + 0.06, 0.10, hh - 0.12,
-                           fill=C_BRAND, qa_exempt=True))
-        els.append(Element("text", f"ex-{i}", "formula" if is_math else "body",
-                           x + 0.32, yy, w - 0.32, hh, text=str(st),
-                           font_pt=eq_pt if is_math else body_pt, bold=is_math,
-                           color=C_BRAND if is_math else C_INK, anchor="middle"))
-        yy += hh + 0.10
+    step_h = max(0.30, h - ph - BLOCK_GAP)
+    els.extend(_fit_list(
+        [str(st) for st in steps],
+        x=x,
+        y=y + ph + BLOCK_GAP,
+        w=w,
+        h=step_h,
+        font_pt=body_pt,
+        numbering=True,
+        shape_prefix="ex",
+        columns=3 if len(steps) > 12 else (2 if len(steps) > 7 else 1),
+        min_pt=10.0,
+        gap=0.10,
+    ))
     return els
 
 
@@ -695,14 +781,19 @@ def prim_prompt(text: str, hints: list[str], x: float, y: float, w: float, h: fl
     els.append(Element("text", "prompt", "body", x + 0.30, y, w - 0.60, ph,
                        text=text, font_pt=body_pt, bold=True, color=C_INK,
                        anchor="middle"))
-    yy = y + ph + BLOCK_GAP
-    for i, hint in enumerate(list(hints)[:4]):
-        if yy + 0.50 > y + h:
-            break
-        els.append(Element("text", f"prompt-hint-{i}", "support",
-                           x, yy, w, 0.50, text="提示 · " + str(hint),
-                           font_pt=support_pt, color=C_MUTED, single_line=True))
-        yy += 0.58
+    els.extend(_fit_list(
+        [str(h) for h in hints],
+        x=x,
+        y=y + ph + BLOCK_GAP,
+        w=w,
+        h=max(0.30, h - ph - BLOCK_GAP),
+        font_pt=support_pt,
+        prefix="提示 · ",
+        shape_prefix="prompt-hint",
+        qa_kind="support",
+        columns=2 if len(hints) > 4 else 1,
+        min_pt=10.5,
+    ))
     return els
 
 
@@ -712,24 +803,16 @@ def prim_takeaway(items: list[str], x: float, y: float, w: float, h: float,
     body_pt = _ts(tokens, "body", 18.0)
     if not items:
         return []
-    if n_cols <= 1:
-        cols = [list(items)]
-        col_w = w
-    else:
-        half = (len(items) + 1) // 2
-        cols = [list(items[:half]), list(items[half:])]
-        col_w = (w - (n_cols - 1) * GUTTER) / n_cols
-    els: list[Element] = []
-    y_max = y + h - 0.05
-    for ci, group in enumerate(cols):
-        cx = x + ci * (col_w + GUTTER)
-        yy = y
-        for i, it in enumerate(group[:6]):
-            ln = M.safe_line_count(str(it), col_w - 0.10, body_pt)
-            hh = max(0.40, ln * body_pt * 1.5 / 72.0 + 0.16)
-            if yy + hh > y_max:
-                break
-            els.append(Element("text", f"take-{ci}-{i}", "body", cx, yy, col_w, hh,
-                               text=prefix + str(it), font_pt=body_pt, color=C_INK))
-            yy += hh + 0.14
-    return els
+    return _fit_list(
+        [str(it) for it in items],
+        x=x,
+        y=y,
+        w=w,
+        h=h,
+        font_pt=body_pt,
+        prefix=prefix,
+        shape_prefix="take",
+        columns=max(1, n_cols),
+        min_pt=10.0,
+        gap=0.14,
+    )

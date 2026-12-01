@@ -493,12 +493,20 @@ async def publish_review(
         warnings.append("当前备课会话还没有生成的课件，无法提供课堂摘要（请先生成 PPT 再发布课堂）")
     else:
         row, spec = resolved
+        # 发布/导出会先跑确定性 polish（含过密页拆续页）→ 审阅页数必须与被发布
+        # 的页数一致，而不是源 spec 的逻辑页数；同时保留 logical_pages 供 UI 解释。
+        from app.teacher_prep.specs.deck_polish import polish_deck_spec
+
+        polished, _polish_report = polish_deck_spec(
+            spec.model_copy(deep=True), classroom_compat=True
+        )
         deck_payload = {
             "deck_id": str(row.id),
             "revision": int(row.revision),
             "sha256": _deck_sha256(row),
-            "pages": len(spec.slides),
-            "title": _publish_title(None, spec),
+            "pages": len(polished.slides),
+            "logical_pages": len(spec.slides),
+            "title": _publish_title(None, polished),
         }
         classroom = {
             # 讲稿是否就绪：以页级 speaker_note 为准（deck.speaker_notes 汇总历史恒空）

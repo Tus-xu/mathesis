@@ -165,6 +165,9 @@ function nextPage() {
         <span class="pc-at-deck__change-label">本次修改</span>
         <span class="pc-at-deck__change-text">{{ changeText }}</span>
       </div>
+      <p class="pc-at-deck__render-note" data-testid="deck-render-note">
+        导出/发布按版式拆分续页，最终页数以发布审阅为准
+      </p>
 
     </template>
   </section>
@@ -302,6 +305,12 @@ function nextPage() {
   font-size: 10.5px;
   line-height: 16px;
   text-align: center;
+}
+.pc-at-deck__render-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--pc-studio-muted, #8796ad);
 }
 .pc-at-deck__change {
   display: flex;

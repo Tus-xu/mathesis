@@ -2,7 +2,7 @@
 
 ## STATUS
 
-**本轮垂直切片已实现并完成真实链路验证；不等于 FINAL COMPLETE。** 工作区视觉/交互、图片附件、真实生成与导出、发布审阅已落地；仍存在 1 个真实产物 P1 缺陷（渲染静默丢条目）、8000 两阶段审批缺口、1024 知识库未接入、真盲测隔离未建立。**未 push、未创建 PR。**
+**本轮垂直切片已实现并完成真实链路验证；不等于 FINAL COMPLETE。** 工作区视觉/交互、图片附件、真实生成与导出、发布审阅已落地；真实产物 P1（渲染静默丢条目、页数不一致、列表双重编号）已修复并重新导出验证。仍存在 8000 两阶段审批缺口、1024 知识库未接入、真盲测隔离未建立。**未 push、未创建 PR。**
 
 ## SCOPE
 
@@ -28,6 +28,8 @@
 | `97e5f07` | 附件 UI（上传/粘贴/拖拽/识别/刷新恢复，S4） |
 | `8e7c078`、`656d726`、`1f77d79` | 窄屏 Dock 避让、Dock 安全区、测试 env 隔离 |
 | `0204f2d` | 实施/验收报告与证据清单 |
+| `0fabb3c` | 独立视觉审查 P1 修复与证据重拍 |
+| 本次提交 | P1 产物完整性修复：LayoutFitError 全量落位、列表续页拆分、8200 引擎版本幂等键、发布审阅渲染页/逻辑页、重新导出验证 |
 
 ## VERIFIED（真实链路，非 mock）
 
@@ -52,11 +54,18 @@
 - 截图：`S2-real-{ppt,plan,classroom,materials}.png`、`final-1672b-*`、`final-1280b-*`、`final-800b-*`、`final-attachment-{bubble,analysis}.png`、`S4-*.png`、`S6-publish-review.png`、`S1-*.png`。
 - 证据 JSON：`S2-real-evidence.json`、`S4-evidence.json`、`S6-publish-review-evidence.json`、`final-*-evidence.json`、`S3-checks.json`。
 - 产物：`D:/zxsy教师端PPT+教案生成改造方案/evidence-scripts/exported-deck.pptx`、`exported-lesson.docx`、`trig-question.png`。
-- 真实 PPT 页图：`services/ppt-studio-v2/data/artifacts/pages/3049182d…png`（p11）、`7faf8aac…png`（p4）。
+- P1 修复后真实产物：`export-r5-1.5.1.pptx`（15 页 / 118,404 bytes / sha256 `28d87f12…`）；发布审阅 `P1-publish-review-15-11.json`（15 渲染页 / 11 逻辑页）。
+- P1 修复后真实 PPT 页图：`fixed-p04-five-points.png`、`fixed-p08-derivation-cont.png`、`fixed-p10-derivation.png`、`fixed-p11-example.png`、`fixed-p14-list.png`（取自 8201 引擎 1.5.1 的逐页产物）。
+- 修复前页图（保留对照）：`services/ppt-studio-v2/data/artifacts/pages/3049182d…png`（p11）、`7faf8aac…png`（p4）。
 
 ## FAILURES / 已知缺陷
 
-1. **P1 渲染静默丢条目 + 页数不一致（真实产物）**：deck spec `slide-09` 的 knowledge_card 有 5 条关键点，导出 PPTX/页图只显示前 3 条；page 4 的 5 条只显示 2 条；8100 QA 仍 p0/p1=0。应用内预览/发布摘要按逻辑页显示 10 页，而 PPTX 实际 12 页（slide-06 被拆成续页），教师看到的页数与产物不一致。违反“截断必须阻断/预览与导出一致”。建议：8100 export QA 增加 spec 条目文本覆盖检查，presenton 布局层显式分页/报错，并统一预览/审批的页数口径。证据：PPTX 第 11 页文本、页图 `3049182d…png`/`7faf8aac…png`；独立 Reviewer P1。
+1. **P1 渲染静默丢条目 / 页数不一致 / 列表双重编号——已修复（2026-12-01）**：
+   - 根因一：presenton `prim_definition`/`prim_derivation`/`prim_takeaway`/`prim_prompt` 等版式按固定高度循环落位，放不下时静默丢弃剩余条目，QA 不检查条目覆盖。
+   - 根因二：8100 polish 只按“视觉页”拆续页，没有按列表容量拆页，导致 10 逻辑页 / 12 渲染页并存，发布摘要按逻辑页显示。
+   - 根因三：8200 generate 作业只按 deck_id 去重；渲染器升级后同 deck 的已完成作业被永久复用，引擎版本的页级 checkpoint 失效检查没有机会执行——真实表现为升级后重新导出仍得到升级前的字节（118,453 bytes 完全相同），双重编号 `1. 1.` / `5. 1.` 继续存在。
+   - 修复：presenton 新增 `LayoutFitError` + `_fit_list`（全部条目落位或显式 422，绝不静默丢；已有 `_strip_no` 防重复编号）；8100 `deck_polish._LIST_PAGE_CAP` + `_split_dense_list_pages` 生成 `*-listcont` 续页；8200 页数预算 12→16；8200 generate 幂等键改为 `deck_id + 引擎版本`；发布审阅同时返回 `pages`（渲染页）与 `logical_pages`（逻辑页），前端明示「含版式续页」。
+   - 新证据：`export-r5-1.5.1.pptx`（15 页，118,404 bytes，sha256 `28d87f12…`，全部「五个关键点」5 条齐全，无 `1. 1.`/`5. 1.` 双重编号）；`fixed-p04-five-points.png`、`fixed-p10-derivation.png`、`fixed-p11-example.png`、`fixed-p14-list.png`；发布审阅 API 返回 15 渲染页 / 11 逻辑页（`P1-publish-review-15-11.json`）。
 2. **8000 两阶段课堂审批缺失**：本轮只有 8100 审阅摘要 + revision/hash 复核 + 前端显式确认；8000 `prepare` 后仍自动 confirm+publish（`courseware.py:1001-1002,1065`），无审批令牌。测试账号无 8000 班级成员关系，发布按钮禁用，未做真实学生可见性验证。
 3. **1024 RAG/KG 未接**：教师仍用 `textbook_v2`（已从真实 793 chunk 恢复，ACTIVE）；未伪造 citation；共享 1024 的 ACL/HTTP 契约未满足，D3 未完成。
 4. **对话内页 patch 未闭环**：页上下文/引用/预览已具备；聊天直接改页仍走既有编辑器/单页 regen（提案→应用），未在消息流内完成提案/确认。
@@ -81,8 +90,9 @@
 | `final-800b-drawer-closed.png` | 800×900 | Escape 后内容恢复、焦点可见 | PASS |
 | `final-attachment-bubble.png` | 1440×900 | 紫底白字教师气泡内真实图片/文件名/已识别/查看结果 | PASS |
 | `final-attachment-analysis.png` | 1440×900 | 识别结果五段（题干/公式/图形/意图/不确定），低信任提示 | PASS（LaTeX 原样展示 P2） |
-| `S6-publish-review.png` | 1440×900 | 真实 deck v2/10 页/sha、plan v1、课堂状态、无班级时禁用提交 | PASS |
-| 8200 页图 p11/p4 | 1280×720 | 真实可读、无溢出；**knowledge_card 条目被静默截断（5→3、5→2）** | FAIL（P1，见 FAILURES） |
+| `S6-publish-review.png` | 1440×900 | 真实 deck v2 · 14 渲染页（10 逻辑页，含版式续页）/sha、plan v1、课堂状态、无班级时禁用提交；目标会话 15/11 见 API JSON | PASS |
+| 修复前 8200 页图 p11/p4 | 1280×720 | 真实可读、无溢出；knowledge_card 条目静默截断（5→3、5→2） | FAIL（P1，已修复，保留对照） |
+| 修复后 8201 页图 p04/p10/p11/p14 | 1280×720 | 五个关键点 5 条齐全；推理 8 步、例题 12 步、续页 5 步全部落位；编号 1-12 无 `1. 1.` 双重；无文本溢出 | PASS（内容完整性） |
 
 几何：四档 `navHit=true`、`scrollW==clientW`、composer 左缘 232>侧栏 216；console/network 无业务错误（重复 OTP 429 为测试噪声）。独立图像 Reviewer 的报告见 `VISUAL-REVIEW.md`（若存在；本表为本会话人工复核，不能替代独立盲审）。
 
@@ -101,11 +111,12 @@
 | 教案标题“教学目标 1” | 去掉尾部编号 | `final2-1440-plan.png` |
 
 仍开放（诚实保留）：
-- **P1** 8200/8201 渲染丢条目与 10 vs 12 页（产物引擎，见 FAILURES #1）；本轮不冒充修复。
+- **P1 已修复** 8200/8201 渲染丢条目、页数不一致与列表双重编号（见 FAILURES #1）；新导出与页图已验证。
+- **P2** 复杂表格/行列内容被压成编号列表（如「x 0 π/2 …」占一行），内容完整但教学可读性一般；密度 QA 仍有 13 页 density 提示（非阻断）。
 - **P1 部分** 悬浮 AI FAB 仍可能覆盖视口右下角的最后一张证据卡（已给成果滚动区 96px 底部安全区，滚到底可见，但首屏仍可能压住）。
 - **P1 证据缺口** 失败/恢复态无最终浏览器截图（错误卡与单页重试有单元/既有实现，未在 Studio 实拍）。
 - **P2** 缩略图条右侧裁切、宽屏成果面板无「教学成果」标题/收起、AI 首句蓝色/免责声明、教案长摘要无展开。
-- 视觉结论：骨架/层级/侧栏保护 PASS；**真实产物内容完整性 FAIL**，因此整体视觉验收仍不能判 PASS。
+- 视觉结论：骨架/层级/侧栏保护 PASS；真实产物内容完整性 P1 已修复（新页图与 PPTX 验证 PASS），整体视觉验收仍受 8000 审批、失败态证据缺口与 P2 项约束，不能判 FINAL PASS。
 
 ## 验收矩阵（本轮）
 
@@ -114,7 +125,7 @@
 | Product/UX | 通过（切片） | 左对话+右四页签、真实页/教案/流程/依据、空态诚实 |
 | Functional | 通过（真实链路） | 创建→选择→蓝图→确认→投影→enrich→预览 |
 | Visual | 待独立 Reviewer 结论 | 1440/1672/1280/800 截图；见 `VISUAL-REVIEW.md` |
-| Artifact | 部分通过 | PPTX/DOCX 真实可开、可编辑；**页内条目截断 P1** |
+| Artifact | 通过（P1 修复后） | PPTX/DOCX 真实可开、可编辑；15 页导出全部条目落位、无双重编号；发布审阅 15 渲染页 / 11 逻辑页；表格压成列表为 P2 |
 | Reliability | 部分 | 刷新恢复、上传失败重试、发布 409 复核；SSE/进程内任务未做故障注入 |
 | Performance | 未测 | 无 SLO/压测数据，禁止编造 |
 | Security | 部分 | 附件归属/魔数/Pillow/签名 URL；8200 owner 校验未改；未做 A/B 越权实测 |
@@ -122,7 +133,7 @@
 
 ## NEXT INTERNAL ACTIONS（按优先级）
 
-1. 修复/阻断 P1 渲染丢条目（QA 覆盖检查或布局显式分页），再重导 PPTX/DOCX。
+1. ~~修复/阻断 P1 渲染丢条目，再重导 PPTX/DOCX~~（已完成：`LayoutFitError` + 列表续页拆分 + 引擎版本进入生成幂等键；新导出 15 页验证通过，见 FAILURES #1）。
 2. 8000 课堂准备→审阅→按 hash 批准→发布两阶段 + 审批令牌；真实班级成员测试。
 3. 1024 共享 RAG 只读 EvidenceRef 适配（ACL 验证后灰度），保持 768 历史只读。
 4. 对话内页 patch 提案/确认（proposal 持久化 + 卡片生命周期）。

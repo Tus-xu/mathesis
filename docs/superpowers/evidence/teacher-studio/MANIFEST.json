@@ -198,8 +198,8 @@
   },
   {
    "file": "S6-publish-review.png",
-   "bytes": 154062,
-   "sha256": "cbb55af25f3f07fde81b665ac0bc101bc285fd77bb1608698e807f77bc28c9ab"
+   "bytes": 155639,
+   "sha256": "b0fd1b2559cd18d2baa3b05701ca613cfed15dc125b4a7c02884bc67929e716f"
   },
   {
    "file": "final-1280b-classroom.png",
@@ -392,6 +392,31 @@
    "sha256": "30bce551c933a6d770a3759ae1320524a2bf4f7aece44a9759bd493fb84a1f21"
   },
   {
+   "file": "fixed-p04-five-points.png",
+   "bytes": 37934,
+   "sha256": "f4871672be0b6aa6cc37d7ed545ede33ed786e01a9b01c9136a93054c0912c0b"
+  },
+  {
+   "file": "fixed-p08-derivation-cont.png",
+   "bytes": 36126,
+   "sha256": "f8b52b8eb3863f6c7bfe8a8df6d7b0bc93f27cb70042e0fd30d497562496fa8c"
+  },
+  {
+   "file": "fixed-p10-derivation.png",
+   "bytes": 55404,
+   "sha256": "7c7b9364656e234d28115255c1c0f5c1cae4f1271cfbb712f2639cd16a589db1"
+  },
+  {
+   "file": "fixed-p11-example.png",
+   "bytes": 44351,
+   "sha256": "e6b148caf8ecaf325cf17301f72c6bdfa1db712f19e3c77438083414ea8f8af5"
+  },
+  {
+   "file": "fixed-p14-list.png",
+   "bytes": 36868,
+   "sha256": "4376270a8df37bf2e110252c05dba96846396d03196c909e7c65eae498631d30"
+  },
+  {
    "file": "preS4-final-classroom.png",
    "bytes": 178543,
    "sha256": "62ed161a486c3fc4329b9beea9f6a426c9f8bee92e0f8658edb14ec339b35cb4"
@@ -415,6 +440,18 @@
    "file": "preS4-final-ppt.png",
    "bytes": 181048,
    "sha256": "d6644d9f20722275b8471cedb8faf7131fe93d130e116b21452aaf2cae5eb91b"
+  }
+ ],
+ "artifacts": [
+  {
+   "file": "P1-publish-review-15-11.json",
+   "bytes": 904,
+   "sha256": "172fc0af9b67ad374947cf0b12fadd65643e2e280aa3ce4bc664979a4cacc15f"
+  },
+  {
+   "file": "export-r5-1.5.1.pptx",
+   "bytes": 118404,
+   "sha256": "28d87f1290a31f205acbef6f6a3975ad87db6d996794dde6941c18192e13610e"
   }
  ]
 }

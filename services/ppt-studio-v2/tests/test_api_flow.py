@@ -68,3 +68,35 @@ async def test_submit_unknown_job_type_rejected(engine) -> None:  # noqa: ANN001
         )
         assert r.status_code == 422
         assert r.json()["code"] == 42200
+
+
+async def test_generate_dedupe_key_includes_engine_version(engine, monkeypatch) -> None:  # noqa: ANN001
+    """引擎升级后必须允许同 deck 重新生成，而不是永久复用旧作业/旧产物。"""
+    from app.reliability.presenton_client import PresentonClient
+
+    version = {"value": "engine-v1"}
+
+    async def _fake_engine_version(self, *, timeout_s: float = 5.0) -> str:  # noqa: ANN001
+        return version["value"]
+
+    monkeypatch.setattr(PresentonClient, "engine_version", _fake_engine_version)
+    app = _make_app(engine)
+    transport = httpx.ASGITransport(app=app)
+    payload = {
+        "job_type": "ppt.deck.generate",
+        "payload": {"deck_id": "d-gen"},
+        "max_attempts": 2,
+        "timeout_s": 300,
+    }
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        first = await client.post("/api/ppt-studio-v2/v1/jobs", headers=_headers(), json=payload)
+        assert first.status_code == 201, first.text
+        assert first.json()["data"]["dedupe_key"].endswith(":engine-v1")
+
+        same = await client.post("/api/ppt-studio-v2/v1/jobs", headers=_headers(), json=payload)
+        assert same.status_code == 409, same.text
+
+        version["value"] = "engine-v2"
+        upgraded = await client.post("/api/ppt-studio-v2/v1/jobs", headers=_headers(), json=payload)
+        assert upgraded.status_code == 201, upgraded.text
+        assert upgraded.json()["data"]["dedupe_key"].endswith(":engine-v2")

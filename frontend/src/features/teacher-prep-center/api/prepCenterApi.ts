@@ -373,7 +373,10 @@ export interface PublishReviewDeck {
   deck_id: string
   revision: number
   sha256: string
+  /** 实际发布/渲染页数（polish 后的页数，含续页）。 */
   pages: number
+  /** 源 spec 逻辑页数；与 pages 不同说明有版式续页。 */
+  logical_pages?: number
   title: string
 }
 
