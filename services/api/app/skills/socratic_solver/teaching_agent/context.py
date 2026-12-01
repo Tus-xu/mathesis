@@ -231,7 +231,9 @@ def _context_payload(
         retry_hint = "参考解未就绪：只做题意/方向或一个最小提示，不要连续发深层微步骤卡。"
     else:
         retry_hint = ""
-    knowledge_pack = plan.get("knowledge_pack") if isinstance(plan.get("knowledge_pack"), dict) else {}
+    knowledge_pack = (
+        plan.get("knowledge_pack") if isinstance(plan.get("knowledge_pack"), dict) else {}
+    )
     pack_chunks = [
         {
             "doc_title": _text(item.get("doc_title")) or "教材",
@@ -266,7 +268,9 @@ def _context_payload(
             else []
         ),
         "可用工具": _tool_catalog(),
-        "求解状态": "failed" if plan.get("solve_failed") else ("pending" if solve_pending else "ready"),
+        "求解状态": (
+            "failed" if plan.get("solve_failed") else ("pending" if solve_pending else "ready")
+        ),
         "本步连续失败": failures,
         "本步升级要求": retry_hint,
         "私有参考（不得原样复述或提前告知学生）": private_facts(st, plan),

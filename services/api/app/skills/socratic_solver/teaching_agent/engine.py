@@ -101,6 +101,7 @@ def _retry_directive(failures: int, *, solve_pending: bool = False) -> str:
         )
     return ""
 
+
 ALLOWED_FORMS = frozenset(interactions.ALL_FORMS)
 _TURN_SCENE = "socratic_ta_turn"
 _TURN_TEMPERATURE = 0.35
@@ -1463,7 +1464,11 @@ async def _turn_events(
         )
         # 模型整体不可用（如 provider 402）时设计器也会失败；此时仍要保留一个
         # 可作答入口，否则学生只能看到“再写具体一点吗？”而没有输入组件。
-        if fallback_output.interaction is None and record_student and _retry_failures(st) < RETRY_DEMO_AT:
+        if (
+            fallback_output.interaction is None
+            and record_student
+            and _retry_failures(st) < RETRY_DEMO_AT
+        ):
             fallback_interaction = _fallback_interaction(fallback_output)
             if fallback_interaction is not None:
                 fallback_output.interaction = fallback_interaction
@@ -1828,9 +1833,7 @@ async def enter_guided(
         try:
             from app.config import settings as _settings  # noqa: PLC0415
 
-            wait_s = float(
-                getattr(_settings, "teaching_agent_first_turn_solve_wait_s", 6.0) or 6.0
-            )
+            wait_s = float(getattr(_settings, "teaching_agent_first_turn_solve_wait_s", 6.0) or 6.0)
             ready = await executor._await_solve_ready(session, ctx, timeout_s=max(1.0, wait_s))
         except Exception as exc:  # noqa: BLE001 - 等待失败不阻断首回合
             logger.warning("teaching_agent.first_solve_wait_failed", error=str(exc)[:160])
