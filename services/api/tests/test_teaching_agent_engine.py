@@ -1059,9 +1059,13 @@ async def test_generate_turn_recovers_structured_decision_after_natural_fallback
 
 
 def test_stale_part1_card_guard_when_tutor_enters_part2():
-    st = {"last_interaction": {"form": "expr_input", "prompt": "第(1)问收尾：写出 P", "step_no": 11}}
+    st = {
+        "last_interaction": {"form": "expr_input", "prompt": "第(1)问收尾：写出 P", "step_no": 11}
+    }
     assert ta_engine._stale_part1_card("第(1)问收尾：写出 P", "第(1)问完成，进第(2)问。", st)
-    assert not ta_engine._stale_part1_card("第(2)问：写出 l1 的方程", "第(2)问：写出 l1 的方程。", st)
+    assert not ta_engine._stale_part1_card(
+        "第(2)问：写出 l1 的方程", "第(2)问：写出 l1 的方程。", st
+    )
     assert not ta_engine._stale_part1_card("第(1)问：写出 P", "先写出 P 的坐标。", st)
 
 
@@ -1095,6 +1099,8 @@ async def test_enter_guided_waits_briefly_for_background_solution(monkeypatch):
 
 
 def test_retry_failures_uses_per_focus_failures_not_global_streak():
-    st = {"step_attempts": {"key": "focus-a", "failures": 1, "streak": 3, "last_verdict": "invalid"}}
+    st = {
+        "step_attempts": {"key": "focus-a", "failures": 1, "streak": 3, "last_verdict": "invalid"}
+    }
     assert ta_engine._retry_failures(st) == 1
     assert "升级提示" not in ta_engine._retry_directive(ta_engine._retry_failures(st))

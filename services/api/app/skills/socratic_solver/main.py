@@ -8312,6 +8312,7 @@ class SocraticSolverExecutor(SkillExecutor):
     @staticmethod
     def _pack_chunk(chunk: Any) -> dict | None:
         """把 ScoredChunk / dict 归一成知识候选切片；无真实 chunk_id 丢弃。"""
+
         def field(name: str, default: Any = None) -> Any:
             if isinstance(chunk, dict):
                 return chunk.get(name, default)
@@ -8357,13 +8358,19 @@ class SocraticSolverExecutor(SkillExecutor):
             for raw in raw_chunks:
                 meta = getattr(raw, "meta", None) if not isinstance(raw, dict) else raw.get("meta")
                 meta = meta if isinstance(meta, dict) else {}
-                ids = getattr(raw, "kp_ids", None) if not isinstance(raw, dict) else raw.get("kp_ids")
+                ids = (
+                    getattr(raw, "kp_ids", None) if not isinstance(raw, dict) else raw.get("kp_ids")
+                )
                 if not ids:
                     ids = meta.get("kp_ids") or []
                 for value in ids if isinstance(ids, list) else [ids]:
                     with contextlib.suppress(Exception):
                         kp_uuids.append(uuid.UUID(str(value)))
-                cid = getattr(raw, "chunk_id", None) if not isinstance(raw, dict) else raw.get("chunk_id")
+                cid = (
+                    getattr(raw, "chunk_id", None)
+                    if not isinstance(raw, dict)
+                    else raw.get("chunk_id")
+                )
                 with contextlib.suppress(Exception):
                     chunk_uuids.append(uuid.UUID(str(cid)))
 
@@ -8391,21 +8398,15 @@ class SocraticSolverExecutor(SkillExecutor):
                                 )
                             )
                         ).all()
-                        topic_codes = [
-                            str(row.topic_code) for row in rows if str(row.topic_code)
-                        ]
-                kp_codes = [
-                    code
-                    for code in kp_map.values()
-                    if code
-                ]
+                        topic_codes = [str(row.topic_code) for row in rows if str(row.topic_code)]
+                kp_codes = [code for code in kp_map.values() if code]
                 # 切片上已有的 kp_code 优先保留，避免 UUID 映射丢失旧物料。
                 kp_codes = [c["kp_code"] for c in chunks if c.get("kp_code")] + kp_codes
 
                 # topic link 可能指向无 approved 前置边的概念；按顺序找第一个真有
                 # 可教学路径的候选，而不是拿第一个 topic 就放弃图谱。
                 layers: list[dict] = []
-                for kg_code in (topic_codes[:4] + kp_codes[:2]):
+                for kg_code in topic_codes[:4] + kp_codes[:2]:
                     try:
                         from app.skills.socratic_solver.backtrack import is_curriculum_topic
 
@@ -8421,9 +8422,12 @@ class SocraticSolverExecutor(SkillExecutor):
                         else:
                             from app.services.kp_graph import prereq_layers
 
-                            layers = await asyncio.wait_for(
-                                prereq_layers(ctx.db, kg_code, max_depth=2), timeout=0.8
-                            ) or []
+                            layers = (
+                                await asyncio.wait_for(
+                                    prereq_layers(ctx.db, kg_code, max_depth=2), timeout=0.8
+                                )
+                                or []
+                            )
                         if layers:
                             break
                     except Exception:
