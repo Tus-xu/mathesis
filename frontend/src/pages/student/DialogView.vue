@@ -511,9 +511,18 @@ function onSseActivity(event, data) {
     nextTick(() => {
       const el = listRef.value
       if (!el) return
-      const cards = el.querySelectorAll('.soc-knowledge, .soc-ix, .soc-choices, .soc-complete')
+      const cards = el.querySelectorAll(
+        '.soc-knowledge, .soc-ix, .soc-choices, .soc-complete, .journey-card',
+      )
       const card = cards[cards.length - 1]
       if (!card) return
+      // 旅程状态卡较高且带操作按钮：滚到列表底部，保证“准备课堂/进入/变式”不被输入条挡住。
+      if (card.classList.contains('journey-card')) {
+        stickBottom = true
+        el.scrollTop = el.scrollHeight
+        hasNew.value = false
+        return
+      }
       stickBottom = false
       const top = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
       el.scrollTop = Math.max(0, top - 12)

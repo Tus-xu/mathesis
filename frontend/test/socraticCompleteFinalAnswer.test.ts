@@ -19,4 +19,20 @@ describe('SocraticCompleteCard final answer formatting', () => {
     expect(w.text()).toContain('定义域')
     expect(w.text()).toContain('最小正周期')
   })
+
+  it('strips solver aligned/& wrappers instead of showing raw TeX source', () => {
+    const card = {
+      final_answer:
+        '\\begin{aligned} &\\text{单调递增区间：}(-\\infty,0), (2,+\\infty) &\\text{单调递减区间：}(0,2) &\\text{极大值：}f(0)=2 &\\text{极小值：}f(2)=-2. \\end{aligned}',
+      goals: [{ id: 'm1', label: '完成', status: 'done' }],
+      completed: true,
+      status: 'complete',
+    }
+    const w = mount(SocraticCompleteCard, { props: { card } })
+    expect(w.text()).not.toContain('\\begin{aligned}')
+    expect(w.text()).not.toContain('\\end{aligned}')
+    expect(w.text()).not.toContain('&\\text')
+    expect(w.text()).toContain('单调递增区间')
+    expect(w.text()).toContain('极小值')
+  })
 })

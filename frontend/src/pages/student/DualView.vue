@@ -2129,7 +2129,7 @@ section{page-break-after:always}
 .dcx-stage-wrap { flex: 0 0 340px; min-height: 0; position: relative; }
 .dcx-slide {
   height: 100%; padding: 10px 14px; font-size: 12.5px; line-height: 1.5;
-  overflow: hidden; min-height: 0;
+  overflow-y: auto; overflow-x: hidden; min-height: 0;
 }
 .dcx-ltitle { font-size: 15px !important; margin: 0 0 4px; line-height: 1.3; }
 .dcx-ltitle small { font-size: 12px; color: #6b7280; }
@@ -2579,7 +2579,7 @@ button { font-family: inherit; }
 /* ===== 幻灯片舞台 ===== */
 .dcx-stage-wrap { position: relative; }
 .dcx-slide {
-  background: var(--bg-white); color: #111827; border-radius: 16px; padding: 26px 28px 20px; position: relative; overflow: hidden;
+  background: var(--bg-white); color: #111827; border-radius: 16px; padding: 26px 28px 20px; position: relative; overflow-y: auto; overflow-x: hidden;
   box-shadow: 0 20px 50px rgba(0, 0, 0, .45); flex: 1 0 auto; display: flex; flex-direction: column; min-height: 200px;
 }
 .dcx-slide-no {

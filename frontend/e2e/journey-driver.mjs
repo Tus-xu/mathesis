@@ -50,19 +50,28 @@ async function newContext(browser) {
     ok = me.ok() && ((await me.json()).code === 0)
   } catch { ok = false }
   if (!ok) {
-    let sms = await req.post(`${BASE}/api/auth/sms-code`, { data: { phone: PHONE } })
-    let body = await sms.json().catch(() => ({}))
-    if (body.code === 42901) {
-      console.log('[driver] sms rate limited, wait 62s')
-      await new Promise((r) => setTimeout(r, 62000))
-      sms = await req.post(`${BASE}/api/auth/sms-code`, { data: { phone: PHONE } })
-      body = await sms.json().catch(() => ({}))
-    }
-    if (body.code !== 0) throw new Error(`sms-code failed: ${JSON.stringify(body)}`)
-    const login = await req.post(`${BASE}/api/auth/login`, {
+    // 测试前由外部脚本把 sms:{phone}=123456 写入 API 使用的 Redis，
+    // 因此优先直接 login，避免 /sms-code 的 60s 频控拖慢逐步盲测。
+    let lb = null
+    const direct = await req.post(`${BASE}/api/auth/login`, {
       data: { phone: PHONE, code: '123456' },
     })
-    const lb = await login.json()
+    lb = await direct.json().catch(() => ({}))
+    if (lb.code !== 0) {
+      let sms = await req.post(`${BASE}/api/auth/sms-code`, { data: { phone: PHONE } })
+      let body = await sms.json().catch(() => ({}))
+      if (body.code === 42901) {
+        console.log('[driver] sms rate limited, wait 62s')
+        await new Promise((r) => setTimeout(r, 62000))
+        sms = await req.post(`${BASE}/api/auth/sms-code`, { data: { phone: PHONE } })
+        body = await sms.json().catch(() => ({}))
+      }
+      if (body.code !== 0) throw new Error(`sms-code failed: ${JSON.stringify(body)}`)
+      const login = await req.post(`${BASE}/api/auth/login`, {
+        data: { phone: PHONE, code: '123456' },
+      })
+      lb = await login.json()
+    }
     if (lb.code !== 0) throw new Error(`login failed: ${JSON.stringify(lb)}`)
     console.log('[driver] logged in', PHONE, lb?.data?.user?.id)
   }
@@ -164,6 +173,18 @@ async function main() {
       await openDialog(page)
       await ensureJourneyOn(page)
       result.ok = true
+    } else if (cmd === 'sendPlain') {
+      await openDialog(page)
+      const sw = page.locator('[data-ci-journey-toggle]').first()
+      if ((await sw.getAttribute('aria-checked')) === 'true') {
+        await sw.click()
+        await page.waitForTimeout(200)
+      }
+      await page.locator('.ci-ta').fill(arg1)
+      await page.locator('.ci-send').first().click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1200)
+      result = { ...result, idle, ...(await observe(page)) }
     } else if (cmd === 'send' || cmd === 'answer') {
       await openDialog(page)
       const on = await ensureJourneyOn(page)
@@ -172,6 +193,18 @@ async function main() {
       const idle = await waitIdle(page)
       await page.waitForTimeout(1200)
       result = { ...result, journeyOn: on, idle, ...(await observe(page)) }
+    } else if (cmd === 'journeySubmit') {
+      await openDialog(page)
+      const card = page.locator('[data-journey-card]').last()
+      const opts = card.locator('.jc-option')
+      const idx = Number(arg1 || 0)
+      if (!(await opts.count())) throw new Error('no journey variant options')
+      await opts.nth(idx).click()
+      await page.waitForTimeout(250)
+      await card.locator('[data-journey-action="submit"]').click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1200)
+      result = { ...result, idle, ...(await observe(page)) }
     } else if (cmd === 'journey') {
       await openDialog(page)
       const sel = `[data-journey-action="${arg1}"]`
@@ -181,6 +214,107 @@ async function main() {
       await page.waitForTimeout(arg1 === 'variant' ? 3000 : 1200)
       if (arg1 === 'enter') await waitIdle(page)
       result = { ...result, ...(await observe(page)) }
+    } else if (cmd === 'newdialog') {
+      await page.goto(`${BASE}/dialog`, { waitUntil: 'networkidle' })
+      await page.waitForTimeout(800)
+      const btn = page.getByRole('button', { name: /新对话/ }).first()
+      if (await btn.count()) await btn.click()
+      await page.waitForTimeout(800)
+      state.conversationUrl = page.url()
+      result = { ...result, ...(await observe(page)) }
+    } else if (cmd === 'upload') {
+      await openDialog(page)
+      const on = await ensureJourneyOn(page)
+      const fileInput = page.locator('input[type=file]').first()
+      if (!(await fileInput.count())) throw new Error('no file input')
+      await fileInput.setInputFiles(arg1)
+      await page.waitForTimeout(Number(process.argv[4] || 9000))
+      await page.locator('.ci-send').first().click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1200)
+      result = { ...result, journeyOn: on, idle, ...(await observe(page)) }
+    } else if (cmd === 'classroomClick') {
+      await page.goto(state.classroomUrl || `${BASE}/dual`, { waitUntil: 'networkidle' })
+      await page.waitForTimeout(1500)
+      await page.locator(arg1).last().click()
+      await page.waitForTimeout(1500)
+      if (page.url().includes('/dialog/')) state.conversationUrl = page.url()
+      result = { ...result, ...(await observe(page)) }
+    } else if (cmd === 'classroom') {
+      const url = state.classroomUrl || `${BASE}/dual`
+      await page.goto(url, { waitUntil: 'networkidle' })
+      await page.waitForTimeout(1500)
+      // 课堂会恢复上次 slide_index；先回退到第 1 页，再前进 n 页
+      for (let i = 0; i < 12; i += 1) {
+        await page.keyboard.press('ArrowLeft')
+        await page.waitForTimeout(120)
+      }
+      const times = Number(arg1 || 0)
+      for (let i = 0; i < times; i += 1) {
+        await page.keyboard.press('ArrowRight')
+        await page.waitForTimeout(800)
+      }
+      if (process.argv.includes('bottom')) {
+        await page.locator('.dcx-slide').first().evaluate((el) => {
+          el.scrollTop = el.scrollHeight
+        })
+        await page.waitForTimeout(300)
+      }
+      result.classroom = await page.evaluate(() => {
+        const text = (e) => (e?.textContent || '').replace(/\s+/g, ' ').trim()
+        const pick = (sel) => text(document.querySelector(sel)).slice(0, 3000)
+        return {
+          url: location.href,
+          page: pick('.dcx-pagechip'),
+          slide: pick('.dcx-slide'),
+          narration: pick('.dcx-narr-lines'),
+          board: pick('.dcx-notes'),
+          buttons: [...document.querySelectorAll('.dcx-ctl, .dcx-btn, [data-journey-back], [data-journey-complete]')]
+            .map((b) => ({ text: text(b).slice(0, 30), title: b.getAttribute('title') || '', cls: b.className, disabled: !!b.disabled }))
+            .slice(0, 30),
+        }
+      })
+      if (page.url().includes('/dual/')) state.classroomUrl = page.url()
+    } else if (cmd === 'interact') {
+      await openDialog(page)
+      const form = page.locator('.soc-ix:not(.used)').last()
+      if (!(await form.count())) throw new Error('no live interaction form')
+      const input = form.locator('input[data-soc-expr-input], input.ix-ei-input, textarea').first()
+      if (await input.count()) {
+        await input.fill(arg1)
+        await page.waitForTimeout(200)
+      } else {
+        // 无输入框的形式（binary/numline 等）交由 choice/click 处理
+        throw new Error('interaction form has no text input; use click/choice')
+      }
+      const submit = form.locator('.ix-submit, button[type=submit]').last()
+      await submit.click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1000)
+      result = { ...result, idle, ...(await observe(page)) }
+    } else if (cmd === 'binary') {
+      await openDialog(page)
+      const form = page.locator('.soc-ix:not(.used)').last()
+      const opts = form.locator('[data-sbj-option]')
+      const idx = Number(arg1 || 0)
+      if (!(await opts.count())) throw new Error('no live binary options')
+      await opts.nth(idx).click()
+      await page.waitForTimeout(250)
+      // BinaryJudge 二段式：先选中，再点“就这样判断”
+      const submit = form.locator('.ix-submit').last()
+      if (await submit.count()) await submit.click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1000)
+      result = { ...result, idle, ...(await observe(page)) }
+    } else if (cmd === 'choice') {
+      await openDialog(page)
+      const buttons = page.locator('.soc-choices:not(.used) button')
+      const idx = Number(arg1 || 0)
+      if (!(await buttons.count())) throw new Error('no live choices')
+      await buttons.nth(idx).click()
+      const idle = await waitIdle(page)
+      await page.waitForTimeout(1000)
+      result = { ...result, idle, ...(await observe(page)) }
     } else if (cmd === 'select') {
       await openDialog(page)
       const btns = page.locator('[data-journey-variant] .jc-option')
@@ -208,6 +342,7 @@ async function main() {
       result = { ...result, ...(await observe(page)) }
     }
     if (page.url().includes('/dialog/')) state.conversationUrl = page.url()
+    if (page.url().includes('/dual/')) state.classroomUrl = page.url()
     const shotName = `${String(step).padStart(2, '0')}-${cmd}${arg1 ? '-' + arg1.replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 30) : ''}-${stamp()}.png`
     await page.screenshot({ path: path.join(OUT, shotName), fullPage: false })
     result.screenshot = shotName

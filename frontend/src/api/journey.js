@@ -55,7 +55,7 @@ export const journeyApi = {
     api.post('/classroom/sessions', {
       journey_id: journeyId,
       source_type: 'journey',
-      slide_count: 6,
+      slide_count: 8,
       mode: 'topic',
     }),
   completeClassroom: (sessionId) =>
