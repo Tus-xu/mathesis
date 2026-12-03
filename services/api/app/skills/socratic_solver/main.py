@@ -2501,9 +2501,9 @@ class SocraticSolverExecutor(SkillExecutor):
                 image_file_ids=image_file_ids or [],
             ):
                 yield ev
-            # 完整学习旅程：仅在 TA 真实完成（session.status=completed）且旅程仍
-            # 处于 guiding 时推进；旅程失败只记日志，绝不阻断原回答。
-            if session.status == STATUS_COMPLETED:
+            # 完整学习旅程：TA 真实收口（completed=掌握；revealed=看过答案）且
+            # 旅程仍处于 guiding 时推进；旅程失败只记日志，绝不阻断原回答。
+            if session.status in (STATUS_COMPLETED, STATUS_REVEALED):
                 journey_card: dict[str, Any] | None = None
                 try:
                     journey_card = await self._advance_journey_after_ta(session, ctx)

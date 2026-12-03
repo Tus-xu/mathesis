@@ -144,6 +144,12 @@ def normalize_claim(text: str) -> str:
         lambda match: f"{match.group(1).strip()}/{match.group(2).strip()}",
         value,
     )
+    # 兼容模型常见的紧凑写法 \frac43 / \dfrac43（无花括号）。
+    value = re.sub(
+        r"\\d?frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])",
+        lambda match: f"{match.group(1)}/{match.group(2)}",
+        value,
+    )
     value = value.replace("\\sqrt", "√")
     value = value.translate(_TRANSLATIONS)
     for source, target in _LATEX_REPLACEMENTS:
@@ -151,6 +157,83 @@ def normalize_claim(text: str) -> str:
     value = value.replace("*", "").replace(" ", "").replace("\t", "")
     value = value.strip("\"'`$")
     return value.strip(".,;:")
+
+
+
+
+def _fact_present(fact: str, message_norm: str) -> bool:
+    """事实是否已由学生本条消息写出（归一化子串 / 关键数学 token 全包含）。"""
+    cleaned = (
+        str(fact or "")
+        .replace(r"\left", "")
+        .replace(r"\right", "")
+        .replace(r"\dfrac", r"\frac")
+        .replace(r"\tfrac", r"\frac")
+        .replace("$", "")
+    )
+    normalized = normalize_claim(cleaned)
+    if not normalized:
+        return False
+    if normalized in message_norm:
+        return True
+    tokens = set(re.findall(r"[a-z0-9+*/^=().√|\-]{3,}", normalized))
+    tokens = {
+        token
+        for token in tokens
+        if not token.isdigit()
+        and token not in {"frac", "dfrac", "left", "right", "sqrt", "text", "cdot"}
+    }
+    if tokens and all(token in message_norm for token in tokens):
+        return True
+    # 含分式/坐标的复合事实：normalize_claim 可能丢失分子括号，退化为
+    # 检查 2 个以上有区分度的符号片段（如 a+3c、a+c、√3）。
+    symbols = {
+        symbol
+        for symbol in re.findall(r"[a-z](?:\+[0-9]*[a-z])?", cleaned.casefold())
+        if len(symbol) >= 2
+        and symbol not in {"frac", "dfrac", "sqrt", "left", "right", "text", "cdot"}
+    }
+    return len(symbols) >= 2 and all(symbol in message_norm for symbol in symbols)
+
+
+def record_message_fact_evidence(st: dict, message: str, message_id: str) -> list[str]:
+    """把学生消息中已写出的 required facts 记为真实证据。
+
+    仅当某里程碑的全部 required_facts 都在本条学生消息中出现时才记账；
+    不猜测、不补写，未写出的里程碑保持 open。用于完成闸门能识别学生用
+    自然语言/结构化交互写出的关键结论（否则会出现“已写出全部结论但仍
+    反复追问”的死循环）。
+    """
+    if not isinstance(st, dict):
+        return []
+    message_norm = normalize_claim(str(message or ""))
+    if not message_norm:
+        return []
+    added: list[str] = []
+    for milestone in st.get("milestones") or []:
+        if not isinstance(milestone, dict):
+            continue
+        if _text(milestone.get("status")) == "done":
+            continue
+        facts = [str(f) for f in (milestone.get("required_facts") or []) if str(f).strip()]
+        if not facts or not all(_fact_present(fact, message_norm) for fact in facts):
+            continue
+        for fact in facts:
+            try:
+                add_evidence(
+                    st,
+                    message_id=message_id,
+                    milestone_id=_text(milestone.get("id")) or None,
+                    claim=fact,
+                    kind="fact",
+                    status="valid",
+                    verification="student_text",
+                    assistance="independent",
+                )
+            except (TypeError, ValueError):
+                continue
+        added.append(_text(milestone.get("id")) or "?")
+    return added
 
 
 def _unique_id(base: str, used: set[str]) -> str:
@@ -1062,8 +1145,14 @@ def mark_revealed(st: dict, milestone_ids: list[str], message_id: str) -> None:
     disclosure["revealed_milestones"] = sorted(current_ids | set(marked))
 
 
-def evaluate_finish(st: dict) -> dict:
-    """完成闸门：必需事实 != 空，且全部被学生有效证据/讲授记录覆盖。"""
+def evaluate_finish(st: dict, final_answer: str = "", student_message: str = "") -> dict:
+    """完成闸门：必需事实 != 空，且全部被学生有效证据/讲授记录覆盖。
+
+    模型播种的里程碑偶尔会要求与学生实际解法不同的中间等式（例如
+    ``(3e-1)(e-1)=1`` vs 学生写出的 ``3e^3+2e^2-5e-4=0``）。当学生已独立
+    写出权威最终答案、且只剩一个里程碑未覆盖时，视为该中间步骤已由完整
+    推导替代，允许收口；仍不把 revealed/猜测记为掌握。
+    """
     if not isinstance(st, dict):
         raise TypeError("state must be a dict")
     milestones = [
@@ -1134,6 +1223,26 @@ def evaluate_finish(st: dict) -> dict:
             if normalized and normalized in revealed_claims:
                 revealed = True
             missing.append(f"{milestone_id}:{fact}")
+
+    # 学生已写出权威最终答案，且只剩一个里程碑的中间等式未逐字命中：
+    # 以完整推导替代该中间步骤，允许收口（不改变 revealed 语义）。
+    final_norm = normalize_claim(final_answer)
+    message_norm = normalize_claim(student_message)
+    final_covered = len(final_norm) >= 2 and (
+        final_norm in message_norm
+        or any(final_norm in claim or claim in final_norm for claim in valid_claims)
+    )
+    missing_ids = {item.split(":", 1)[0] for item in missing}
+    # 长消息 = 学生写出的完整推导（不是只丢一个答案）；允许用它替代
+    # 模型播种的所有中间等式差异。短消息仍要求只剩一个里程碑未覆盖。
+    if (
+        missing
+        and not revealed
+        and progress
+        and final_covered
+        and (len(missing_ids) <= 1 or len(message_norm) >= 20)
+    ):
+        missing = []
 
     if revealed:
         return {"allowed": False, "status": "revealed", "missing": missing}

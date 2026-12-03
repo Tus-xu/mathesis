@@ -607,6 +607,9 @@ async def test_revealed_proposal_shows_answer_but_not_mastery():
     assert complete[0]["final_answer"]
     assert session.plan["ta"]["status"] == "revealed"
     assert session.plan["ta"]["milestones"][0]["assistance"] == "revealed"
+    # 看过答案也是真实收口：会话必须落终态，旅程才能继续到课堂。
+    assert session.status == "revealed"
+    assert session.completed_at is not None
 
 
 async def test_completion_allowed_with_real_evidence_emits_complete_card(monkeypatch):

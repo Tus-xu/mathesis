@@ -193,6 +193,32 @@ async def test_advance_after_guided_requires_completed_session(db):
     assert advanced.version == 2
 
 
+async def test_advance_after_guided_accepts_revealed_session(db):
+    """学生看过答案（revealed）也是真实收口：旅程应进入课堂补强，而不是卡在 guiding。"""
+    user = await _make_user(db)
+    conversation = await _make_conversation(db, user)
+    tutor_session = TutorSession(
+        user_id=user.id,
+        conversation_id=conversation.id,
+        question_text="求离心率 e",
+        status="revealed",
+    )
+    db.add(tutor_session)
+    await db.flush()
+    journey = await create_journey(
+        db,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        tutor_session_id=tutor_session.id,
+        problem_text="求离心率 e",
+    )
+
+    advanced = await advance_after_guided(db, user_id=user.id, tutor_session_id=tutor_session.id)
+    assert advanced is not None
+    assert advanced.id == journey.id
+    assert advanced.milestone == "guided_completed"
+
+
 async def test_classroom_binding_ready_and_complete(db):
     user = await _make_user(db)
     conversation = await _make_conversation(db, user)

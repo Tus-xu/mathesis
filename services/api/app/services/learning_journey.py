@@ -59,7 +59,15 @@ _TRANSITION_FIELDS = frozenset(
 )
 
 # public_snapshot 允许下发的变式字段（answer/analysis 永不下发）
-_PUBLIC_VARIANT_FIELDS = ("question_text", "options", "difficulty", "verified", "source")
+_PUBLIC_VARIANT_FIELDS = (
+    "question_text",
+    "options",
+    "difficulty",
+    "verified",
+    "source",
+    "source_label",
+    "image",
+)
 
 # 终态：completed/exited 不允许被 pause/exit 回写（review-findings-2 #4）
 _TERMINAL_STATUSES = frozenset({STATUS_COMPLETED, STATUS_EXITED})
@@ -470,8 +478,9 @@ async def advance_after_guided(
 ) -> LearningJourney | None:
     """引导会话真实结束后推进到 guided_completed。
 
-    仅当 TutorSession 存在且 status=completed 才推进；否则返回 None（不改事实）。
-    已越过 guiding 的旅程原样返回（幂等）。
+    仅当 TutorSession 存在且已真实收口（status=completed / revealed）才推进；
+    revealed 表示学生看过答案，仍属于引导阶段结束，后续由课堂补强，不冒充掌握。
+    未结束（active）返回 None（不改事实）；已越过 guiding 的旅程原样返回（幂等）。
 
     CAS：以读取到的 ``version`` 作为 ``expected_version``；并发推进（例如课堂金标门
     已把旅程推到 classroom_ready）时不覆盖、不降级，返回最新真实旅程（review-findings #7）。
@@ -485,7 +494,7 @@ async def advance_after_guided(
             )
         )
     ).scalar_one_or_none()
-    if session is None or session.status != "completed":
+    if session is None or session.status not in ("completed", "revealed"):
         return None
 
     journey = (
