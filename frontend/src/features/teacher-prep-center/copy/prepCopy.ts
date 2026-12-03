@@ -13,6 +13,15 @@ export const HOME = {
   /** 页标题行 */
   pageTitle: '备课中心',
   pageSubtitle: 'AI 助力，让备课更高效',
+  heroLead: '今天想准备什么',
+  heroAccent: '数学课',
+  heroTail: '？',
+  heroSub: '描述主题、选教材或传资料，AI 帮你把备课、课件、教案串起来',
+  chips: [
+    '用教材 5.4.1 准备一节课',
+    '帮我用五点法讲正弦函数',
+    '把上次的课件改得更适合我的班',
+  ],
   topResources: '教学资源库',
   topRecent: '最近使用',
   /** NL 主输入占位（基线文案） */
@@ -61,7 +70,7 @@ export const HOME = {
   deleteFailed: '删除失败，请稍后重试。',
   /** 空态（结构化卡：图标 + 一句说明 + 唯一主按钮） */
   emptyTitle: '还没有备课记录',
-  emptyHint: '在上方输入框用一句话描述今天要准备的课，AI 会定位教材章节并开始备课。',
+  emptyHint: '在下方输入框用一句话描述今天要准备的课，AI 会定位教材章节并开始备课。',
   emptyCta: '开始第一次备课',
   /** 加载/失败/无权限 */
   listFailed: '最近备课加载失败，请重试。',
