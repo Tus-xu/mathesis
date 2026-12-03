@@ -1,11 +1,12 @@
 ﻿<template>
   <div class="tv3-app" :class="{ 'tv3-app--butler': butlerOpen }">
+    <PrepAmbient />
     <aside class="tv3-nav">
       <div class="tv3-nav__brand">
-        <div class="tv3-nav__brand-badge">∫</div>
+        <PrepBrandMark :size="34" />
         <div>
-          <div class="tv3-nav__brand-title">教师工作台</div>
-          <div class="tv3-nav__brand-sub">智学数研 · AI 备课教学</div>
+          <div class="tv3-nav__brand-title">智学数研</div>
+          <div class="tv3-nav__brand-sub"><span class="tv3-nav__role-pill">教师端</span></div>
         </div>
       </div>
 
@@ -23,9 +24,9 @@
     </aside>
 
     <div class="tv3-main">
-      <header class="tv3-topbar">
+      <header class="tv3-topbar" :class="{ 'tv3-topbar--prep-home': isPrepHome }">
         <div>
-          <div class="tv3-topbar__title">{{ pageTitle }}</div>
+          <div class="tv3-topbar__title" data-testid="tv3-topbar-title">{{ pageTitle }}</div>
           <div class="tv3-topbar__sub">{{ pageSub }}</div>
         </div>
         <span class="tv3-tag tv3-tag--ai" data-testid="tv3-version-tag">AI 助教已就绪</span>
@@ -109,6 +110,8 @@ import ButlerPanel from '@/components/teacherV3/ButlerPanel.vue'
 import TeacherCompanionDock from '@/components/teacherV3/TeacherCompanionDock.vue'
 import ErrorBoundary from '@/components/common/ErrorBoundary.vue'
 import ResourceCompanionPanel from '@/components/teacherV3/ResourceCompanionPanel.vue'
+import PrepAmbient from '@/features/teacher-prep-center/ui/PrepAmbient.vue'
+import PrepBrandMark from '@/features/teacher-prep-center/ui/PrepBrandMark.vue'
 import DrawBoard, { type DrawReopen } from '@/components/mathx/draw/DrawBoard.vue'
 import { useTv3Context } from '@/stores/teacherContext'
 import { useCompanion, openTool, closeTool, stashFigure, setReceipt, type DrawTargetContext } from '@/stores/companion'
@@ -131,6 +134,8 @@ let timer: number | undefined
  * 备课自己的顶栏与左导航保留在内容区内部（G2 单实现冻结：无第二套 Shell）。
  */
 const isPrepCenter = computed(() => /^\/teacher-v3\/prep(\/.*)?$/.test(route.path))
+/** 首页 hero 已承担标题；平台顶栏不再重复“备课中心 + 副标题” */
+const isPrepHome = computed(() => /^\/teacher-v3\/prep\/?$/.test(route.path))
 
 /** 头像下拉菜单：退出登录（此前教师端无任何登出入口） */
 const userMenuOptions = [{ label: '退出登录', key: 'logout' }]
