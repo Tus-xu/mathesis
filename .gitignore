@@ -63,3 +63,8 @@ data/uploads/
 .DS_Store
 Thumbs.db
 *.swp
+
+# 学习旅程盲测驱动本地会话（含 cookie，禁止提交）
+docs/superpowers/evidence/**/driver-storage.json
+docs/superpowers/evidence/**/driver-state.json
+frontend/e2e/journey-driver.state.json
