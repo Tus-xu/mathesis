@@ -79,6 +79,14 @@ from app.skills.socratic_solver.problem_resolver import resolve_problem
 
 logger = structlog.get_logger(__name__)
 
+
+def _learning_journey_enabled() -> bool:
+    """完整学习旅程 kill switch（每次动态读取，测试/回滚可即时生效）。"""
+    from app.config import settings as _settings
+
+    return bool(getattr(_settings, "learning_journey_enabled", False))
+
+
 MAX_HINT_LEVEL = 3  # hint_level 列继续存 0-3 与旧语义兼容（五档在 plan.steps[].scaffold_pos）
 _PARSE_RETRIES = 2  # solver 输出不合契约时的反馈重试次数
 _TIR_MAX_ROUNDS = 2  # 单次求解最多回填执行代码的轮数
@@ -234,7 +242,8 @@ class SocraticSolverExecutor(SkillExecutor):
         tutor_step_no = params.get("tutor_step_no")
         regenerate = bool(params.get("_regenerate"))
         # 完整学习旅程（2026-12-03）：默认关；开启时新题入口创建/绑定 journey。
-        journey_mode = bool(params.get("journey_mode"))
+        # kill switch：LEARNING_JOURNEY_ENABLED=0 时即便前端仍传 journey_mode 也零变化。
+        journey_mode = bool(params.get("journey_mode")) and _learning_journey_enabled()
         # V2（DESIGN §5.1）：client_msg_id 透传（学情事件幂等键 socratic_step:{sid}:{step}:{cmid}），
         # agent_router 三层 RouteDecision 分支都要带，漏任何一层该来源的幂等键缺失
         client_msg_id = str(params.get("client_msg_id") or "") or None
@@ -504,21 +513,42 @@ class SocraticSolverExecutor(SkillExecutor):
         }
 
     async def _create_journey_for_problem(
-        self, session: TutorSession, question: str, ctx: SkillContext
+        self,
+        session: TutorSession,
+        question: str,
+        ctx: SkillContext,
+        *,
+        image_file_ids: list[str] | None = None,
+        image_sha: str | None = None,
     ) -> Any:
-        """TutorSession 落库后创建/复用 journey，并用 JSONB 原子合并写 plan["journey"]。"""
+        """TutorSession 落库后创建/复用 journey，并用 JSONB 原子合并写 plan["journey"]。
+
+        - 原题图引用写入 ``problem_image_ref``（review-findings #9）；
+        - 幂等键按 tutor_session 固定：同一题重复调用不重复建旅程（#3）；
+        - kill switch 关闭时返回 None，不创建任何旅程。
+        """
         from app.services.learning_journey import create_journey
 
+        if not _learning_journey_enabled():
+            return None
         user_id = _as_uuid(ctx.user_id)
         conversation_id = _as_uuid(ctx.conversation_id)
         if user_id is None or conversation_id is None:
             raise ValueError("journey requires valid user/conversation ids")
+        problem_image_ref: dict[str, Any] | None = None
+        if image_file_ids:
+            problem_image_ref = {
+                "file_ids": [str(item) for item in image_file_ids],
+                "sha256": image_sha,
+            }
         journey = await create_journey(
             ctx.db,
             user_id=user_id,
             conversation_id=conversation_id,
             tutor_session_id=session.id,
             problem_text=question,
+            problem_image_ref=problem_image_ref,
+            idempotency_key=f"tutor:{session.id}",
         )
         await self._write_plan_merge(
             ctx.db, session.id, {"journey": {"id": str(journey.id)}}
@@ -537,8 +567,12 @@ class SocraticSolverExecutor(SkillExecutor):
     ) -> dict[str, Any] | None:
         """TA 会话真实结束后推进 journey 到 guided_completed；无旅程/已推进返回 None。"""
         from app.models.learning_journey import MILESTONE_GUIDING, LearningJourney
+        from app.models.learning_journey import STATUS_ACTIVE as JOURNEY_STATUS_ACTIVE
         from app.services.learning_journey import advance_after_guided
 
+        # kill switch：旅程关闭时不再推进、不再发 journey_status 卡（review-findings #8）。
+        if not _learning_journey_enabled():
+            return None
         user_id = _as_uuid(ctx.user_id)
         if user_id is None:
             return None
@@ -552,7 +586,12 @@ class SocraticSolverExecutor(SkillExecutor):
             .limit(1)
         )
         journey = result.scalar_one_or_none()
-        if journey is None or journey.milestone != MILESTONE_GUIDING:
+        if (
+            journey is None
+            or journey.status != JOURNEY_STATUS_ACTIVE
+            or journey.milestone != MILESTONE_GUIDING
+        ):
+            # 已结束（paused/exited/completed）或已推进的旅程不再发卡；暂停不推进。
             return None
         advanced = await advance_after_guided(
             ctx.db, user_id=user_id, tutor_session_id=session.id
@@ -693,9 +732,16 @@ class SocraticSolverExecutor(SkillExecutor):
         # 旅程失败只记日志，绝不阻断原引导回答（卡片可缺，回答必须成功）。
         if journey_mode:
             try:
-                journey = await self._create_journey_for_problem(session, question, ctx)
-                meta["journey_id"] = str(journey.id)
-                yield {"type": "card", "data": self._journey_card_data(journey)}
+                journey = await self._create_journey_for_problem(
+                    session,
+                    question,
+                    ctx,
+                    image_file_ids=image_file_ids or [],
+                    image_sha=image_sha,
+                )
+                if journey is not None:
+                    meta["journey_id"] = str(journey.id)
+                    yield {"type": "card", "data": self._journey_card_data(journey)}
             except Exception as exc:  # noqa: BLE001 - 旅程是增强能力，不得阻断教学
                 logger.warning(
                     "socratic.journey_bind_failed",

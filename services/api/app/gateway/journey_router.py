@@ -4,7 +4,10 @@
 - GET  /api/journeys/{journey_id}                    旅程快照（owner 校验）
 - GET  /api/journeys/by-conversation/{conversation_id} 会话下最新旅程（前端恢复）
 - POST /api/journeys/{journey_id}/pause              学生显式暂停
+- POST /api/journeys/{journey_id}/resume             暂停恢复（仅 paused→active）
 - POST /api/journeys/{journey_id}/exit               学生显式退出
+- POST /api/journeys/{journey_id}/enter              进入课堂（classroom_ready→in_classroom）
+- POST /api/journeys/{journey_id}/classroom/retry    金标门失败后解绑旧课堂并回到 guided_completed
 
 约定：信封 {code:0, message:"ok", data:...}；鉴权 get_current_user；
 不存在/非本人一律 HTTP 404（不暴露他人旅程存在性）。
@@ -125,14 +128,29 @@ async def _set_status(
     user_id: uuid.UUID,
     target_status: str,
 ) -> dict:
+    """显式 pause/exit：expected_version CAS + 锁内终态复核（review-findings-2 #4）。"""
     journey = await _owned_journey(db, journey_id, user_id)
     if journey.status == target_status:
         return await _snapshot(db, journey)
     if journey.status in {STATUS_COMPLETED, STATUS_EXITED}:
         raise _conflict(f"旅程已 {journey.status}，不能变更状态")
     try:
-        updated = await journey_service.transition(db, journey, status=target_status)
+        updated = await journey_service.set_status(
+            db,
+            journey,
+            status=target_status,
+            expected_version=journey.version,
+        )
     except JourneyConflict as exc:
+        # 并发完成/退出后重读真实状态：已到达目标状态则返回最新快照，
+        # 终态一律 409，绝不把 completed/exited 回写成 paused/exited。
+        latest = await journey_service.get_owned(db, journey.id, user_id, fresh=True)
+        if latest is None:
+            raise _not_found() from exc
+        if latest.status == target_status:
+            return await _snapshot(db, latest)
+        if latest.status in {STATUS_COMPLETED, STATUS_EXITED}:
+            raise _conflict(f"旅程已 {latest.status}，不能变更状态") from exc
         raise _conflict(str(exc)) from exc
     return await _snapshot(db, updated)
 
@@ -147,6 +165,21 @@ async def pause_journey(
     return _ok(await _set_status(db, journey_id, user.user_id, "paused"))
 
 
+@router.post("/{journey_id}/resume")
+async def resume_journey(
+    journey_id: str,
+    user: CurrentIdentity = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """暂停恢复：仅 paused → active（review-findings #4）。"""
+    journey = await _owned_journey(db, journey_id, user.user_id)
+    try:
+        updated = await journey_service.resume_journey(db, journey)
+    except JourneyConflict as exc:
+        raise _conflict(str(exc)) from exc
+    return _ok(await _snapshot(db, updated))
+
+
 @router.post("/{journey_id}/exit")
 async def exit_journey(
     journey_id: str,
@@ -155,3 +188,33 @@ async def exit_journey(
 ):
     """学生显式退出（终态可恢复；绝不写 completed/mastered）。"""
     return _ok(await _set_status(db, journey_id, user.user_id, "exited"))
+
+
+@router.post("/{journey_id}/enter")
+async def enter_journey_classroom(
+    journey_id: str,
+    user: CurrentIdentity = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """记录学生进入课堂：active + classroom_ready → in_classroom（review-findings #5）。"""
+    journey = await _owned_journey(db, journey_id, user.user_id)
+    try:
+        updated = await journey_service.enter_classroom(db, journey)
+    except JourneyConflict as exc:
+        raise _conflict(str(exc)) from exc
+    return _ok(await _snapshot(db, updated))
+
+
+@router.post("/{journey_id}/classroom/retry")
+async def retry_journey_classroom(
+    journey_id: str,
+    user: CurrentIdentity = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """课堂金标门失败后重试：解绑失败课堂并回到 guided_completed（review-findings #6）。"""
+    journey = await _owned_journey(db, journey_id, user.user_id)
+    try:
+        updated = await journey_service.retry_classroom(db, journey)
+    except JourneyConflict as exc:
+        raise _conflict(str(exc)) from exc
+    return _ok(await _snapshot(db, updated))

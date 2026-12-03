@@ -2591,6 +2591,24 @@ def evaluate_journey_classroom_gate(
     return True, None
 
 
+def _journey_gate_evidence(
+    session: ClassroomSession | Any,
+) -> tuple[list[dict], str | None]:
+    """金标门需要落进旅程 evidence 的真实课堂证据（citations + verification.overall）。"""
+    verification = getattr(session, "verification", None)
+    if not isinstance(verification, dict):
+        return [], None
+    textbook = verification.get("textbook_evidence")
+    raw_citations = textbook.get("citations") if isinstance(textbook, dict) else None
+    citations = (
+        [item for item in raw_citations if isinstance(item, dict)]
+        if isinstance(raw_citations, list)
+        else []
+    )
+    overall = verification.get("overall")
+    return citations, (str(overall) if overall else None)
+
+
 async def _apply_journey_classroom_gate(
     db: AsyncSession,
     session: ClassroomSession,
@@ -2598,7 +2616,12 @@ async def _apply_journey_classroom_gate(
     ready: bool,
     reason: str | None,
 ) -> None:
-    """把课堂生成结果回执给绑定旅程；失败不拖垮课堂生成主链路。"""
+    """把课堂生成结果回执给绑定旅程；失败不拖垮课堂生成主链路。
+
+    `LEARNING_JOURNEY_ENABLED=0` 时不得再写旅程（kill switch 覆盖生成回执）。
+    """
+    if not settings.learning_journey_enabled:
+        return
     journey_id = journey_id_from_source_ref(session.source_ref)
     if journey_id is None:
         return
@@ -2613,16 +2636,25 @@ async def _apply_journey_classroom_gate(
     )
     if bound is None:
         return
+    # rollback 会过期 ORM 实例：异常日志只能使用提前缓存的标量，否则访问
+    # session.id 会触发异步懒加载抛 MissingGreenlet（review-findings-2 #3）。
+    session_id = session.id
     try:
+        citations, verification_overall = _journey_gate_evidence(session)
         await journey_service.mark_classroom_ready(
-            db, journey_id, ready=ready, reason=reason
+            db,
+            journey_id,
+            ready=ready,
+            reason=reason,
+            citations=citations,
+            verification_overall=verification_overall,
         )
         await db.commit()
     except Exception as exc:  # noqa: BLE001
         await db.rollback()
         logger.warning(
             "journey_classroom_gate_failed",
-            session_id=str(session.id),
+            session_id=str(session_id),
             journey_id=str(journey_id),
             error=str(exc)[:200],
         )
@@ -3160,7 +3192,9 @@ async def create_session(
             return ApiResponse(code=40901, message="课程预处理未完成，请稍后再试", data=None)
 
     journey = None
-    if req.journey_id is not None:
+    # kill switch：旅程关闭时即使客户端仍携带 journey_id 也不得绑定/回写旅程；
+    # source_ref 中的旅程字段随后统一剥离，普通课堂创建行为不变。
+    if req.journey_id is not None and settings.learning_journey_enabled:
         journey = await journey_service.get_owned(db, req.journey_id, user_id)
         if journey is None:
             return ApiResponse(code=40400, message="旅程不存在", data=None)
@@ -3235,8 +3269,11 @@ async def complete_session(
 
     - owner/status 校验：非本人 404；课堂未 ready 409；
     - 完成时间取服务端 UTC，重复调用返回首次时间（幂等）；
-    - LearningEvent 键 `journey:{journey_id}:classroom_completed`，只落一条。
+    - LearningEvent 键 `journey:{journey_id}:classroom_completed`，只落一条；
+    - `LEARNING_JOURNEY_ENABLED=0` 时直接拒绝，绝不写完成事实（review-findings #8）。
     """
+    if not settings.learning_journey_enabled:
+        return ApiResponse(code=50300, message="学习旅程功能未启用", data=None)
     user_id = uuid.UUID(user["sub"])
     session = await db.get(ClassroomSession, session_id)
     if session is None or session.user_id != user_id or session.deleted_at is not None:
@@ -3826,6 +3863,13 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
             verification["slide_regeneration"] = regeneration
             session.verification = verification
             await db.commit()
+            # 失败页恢复后重新评估旅程金标门：全部失败页恢复即可回到
+            # classroom_ready（review-findings #6），未恢复则保持 pending + 真实原因。
+            if journey_id_from_source_ref(session.source_ref) is not None:
+                journey_ready, journey_reason = evaluate_journey_classroom_gate(session)
+                await _apply_journey_classroom_gate(
+                    db, session, ready=journey_ready, reason=journey_reason
+                )
             _emit(
                 session_id,
                 "slide_regeneration",

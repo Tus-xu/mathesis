@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -46,6 +46,8 @@ from app.models.learning_journey import (
     JourneyAttempt,
     LearningJourney,
 )
+from app.models.tutor_session import STATUS_COMPLETED as TUTOR_STATUS_COMPLETED
+from app.models.tutor_session import TutorSession
 from app.providers.router import get_model_router_for_user
 from app.providers.sandbox import check_equivalence
 from app.services import learning_journey as journey_service
@@ -60,6 +62,12 @@ _PUBLIC_VARIANT_FIELDS = ("question_text", "options", "difficulty", "verified", 
 
 # 作答满分（与 student_router._ITEM_SCORE 的 10 分制一致）
 _ITEM_SCORE = 10.0
+
+# 变式生成 claim：写 evidence.variant_generating_at，240s 内视为仍在生成。
+# 前端生成超时为 180s；TTL 必须大于它，否则前端仍在等结果时另一请求会重复生成
+# （review-findings-2 #5）。生成完成/失败仍立即释放 claim。
+_VARIANT_CLAIM_KEY = "variant_generating_at"
+_VARIANT_CLAIM_TTL_SECONDS = 240
 
 
 def _ensure_enabled() -> None:
@@ -118,6 +126,30 @@ async def _owned_journey(db: AsyncSession, journey_id: str, user_id: uuid.UUID) 
     return journey
 
 
+async def _locked_owned_journey(
+    db: AsyncSession, journey_id: str, user_id: uuid.UUID
+) -> LearningJourney:
+    """owner 校验 + `SELECT ... FOR UPDATE` 行锁（复核必须在锁内做）。
+
+    `populate_existing` 强制覆盖 identity map 中的旧快照：等锁期间别的事务
+    可能已提交状态变更，锁后必须读到最新 status/milestone/version。
+    """
+    result = await db.execute(
+        select(LearningJourney)
+        .where(
+            LearningJourney.id == _parse_uuid(journey_id),
+            LearningJourney.user_id == user_id,
+            LearningJourney.deleted_at.is_(None),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    journey = result.scalar_one_or_none()
+    if journey is None:
+        raise _not_found()
+    return journey
+
+
 def _public_variant(variant: dict | None) -> dict[str, Any]:
     if not isinstance(variant, dict):
         return {}
@@ -154,6 +186,73 @@ def _smart_quiz_executor():
     return get_skill_registry().get("smart_quiz")
 
 
+def _variant_claim_is_active(evidence: dict, now: datetime) -> bool:
+    """claim 未过期（240s TTL）即视为另一个请求正在生成。"""
+    raw = (evidence or {}).get(_VARIANT_CLAIM_KEY)
+    if not raw:
+        return False
+    try:
+        claimed_at = datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return False
+    if claimed_at.tzinfo is None:
+        claimed_at = claimed_at.replace(tzinfo=UTC)
+    return now - claimed_at < timedelta(seconds=_VARIANT_CLAIM_TTL_SECONDS)
+
+
+def _without_variant_claim(evidence: dict | None) -> dict:
+    cleaned = dict(evidence or {})
+    cleaned.pop(_VARIANT_CLAIM_KEY, None)
+    return cleaned
+
+
+async def _latest_journey(db: AsyncSession, journey_id: uuid.UUID) -> LearningJourney | None:
+    """无锁读取最新旅程（CAS 冲突后确认并发结果）。"""
+    result = await db.execute(
+        select(LearningJourney)
+        .where(
+            LearningJourney.id == journey_id,
+            LearningJourney.deleted_at.is_(None),
+        )
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _release_variant_claim(db: AsyncSession, journey_id: uuid.UUID, claim_token: str) -> None:
+    """best-effort 释放自己的 claim（生成失败/质量闸拒绝/无赢家冲突）。
+
+    只清 token 完全一致的 claim，绝不覆盖其它请求新写的 claim；失败只记
+    warning（调用方已另有真实错误要返回）。
+    """
+    try:
+        result = await db.execute(
+            select(LearningJourney)
+            .where(
+                LearningJourney.id == journey_id,
+                LearningJourney.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        locked = result.scalar_one_or_none()
+        evidence = dict(locked.evidence or {}) if locked is not None else {}
+        if locked is None or evidence.get(_VARIANT_CLAIM_KEY) != claim_token:
+            await db.rollback()
+            return
+        evidence.pop(_VARIANT_CLAIM_KEY, None)
+        locked.evidence = evidence
+        locked.version += 1
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 - claim 释放失败不改变主错误
+        await db.rollback()
+        logger.warning(
+            "journey.variant_claim_release_failed",
+            journey_id=str(journey_id),
+            error=str(exc)[:200],
+        )
+
+
 # ==================== 变式 ====================
 
 
@@ -163,8 +262,18 @@ async def create_journey_variant(
     user: CurrentIdentity = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """生成（或幂等返回）针对性变式；响应永不含答案/解析。"""
-    journey = await _owned_journey(db, journey_id, user.user_id)
+    """生成（或幂等返回）针对性变式；响应永不含答案/解析。
+
+    并发纪律（review-findings #13 / review-findings-2 #5）：
+    1. 行锁内复核状态并写 `evidence.variant_generating_at` claim（240s TTL，
+       大于前端 180s 生成超时）；
+       持锁期间其它请求排队，拿到锁后看到新鲜 claim → 409「生成中」；
+    2. claim 先提交释放行锁，再调用出题内核（长任务不占锁）；
+    3. 生成完成后用 claim 时的 version 做 CAS；冲突说明并发请求已先落库，
+       返回已落库变式；失败/质量闸拒绝释放自己的 claim。
+    """
+    # 行锁 + 强制刷新：等锁期间别的请求可能已完成生成，必须基于最新事实复核。
+    journey = await _locked_owned_journey(db, journey_id, user.user_id)
 
     # 已生成：直接返回公共投影（刷新/重试不重复烧模型，也不泄露答案）
     if isinstance(journey.variant, dict) and journey.variant.get("question_text"):
@@ -175,37 +284,66 @@ async def create_journey_variant(
     if journey.milestone != MILESTONE_CLASSROOM_COMPLETED:
         raise _conflict("课堂尚未完成，暂不能生成针对性变式")
 
-    classroom = None
-    if journey.classroom_session_id is not None:
-        classroom = await db.get(ClassroomSession, journey.classroom_session_id)
+    now = datetime.now(UTC)
+    evidence = dict(journey.evidence or {})
+    if _variant_claim_is_active(evidence, now):
+        raise _conflict("变式正在生成中，请稍后刷新重试")
 
-    executor = _smart_quiz_executor()
-    if executor is None:
-        raise _upstream("出题能力暂不可用，请稍后重试")
-
-    ctx = SkillContext(
-        user_id=str(user.user_id),
-        user_role=user.active_role,
-        conversation_id=str(journey.conversation_id),
-        request_id=f"journey-variant-{journey.id}",
-        db=db,
-        llm=await get_model_router_for_user(str(user.user_id), db),
-        rag=get_rag_pipeline(),
-    )
+    claim_token = now.isoformat()
+    evidence[_VARIANT_CLAIM_KEY] = claim_token
     try:
-        quiz_data, gate_notes = await executor.generate_journey_variant(
-            journey.problem_text,
-            ctx,
-            context_block=_build_context_block(journey, classroom),
+        claimed = await journey_service.transition(
+            db,
+            journey,
+            evidence=evidence,
+            expected_version=journey.version,
         )
-    except Exception as exc:  # noqa: BLE001 - 上游生成失败转 502，不泄露内部栈
+    except JourneyConflict as exc:
+        raise _conflict(str(exc)) from exc
+    claim_version = claimed.version
+    journey_pk = claimed.id
+    problem_text = claimed.problem_text
+    conversation_id = claimed.conversation_id
+    classroom_session_id = claimed.classroom_session_id
+    # 先提交 claim（释放行锁）：后续并发请求看到 TTL 内 claim 直接 409。
+    await db.commit()
+
+    try:
+        classroom = None
+        if classroom_session_id is not None:
+            classroom = await db.get(ClassroomSession, classroom_session_id)
+
+        executor = _smart_quiz_executor()
+        if executor is None:
+            raise _upstream("出题能力暂不可用，请稍后重试")
+
+        ctx = SkillContext(
+            user_id=str(user.user_id),
+            user_role=user.active_role,
+            conversation_id=str(conversation_id),
+            request_id=f"journey-variant-{journey_pk}",
+            db=db,
+            llm=await get_model_router_for_user(str(user.user_id), db),
+            rag=get_rag_pipeline(),
+        )
+        quiz_data, gate_notes = await executor.generate_journey_variant(
+            problem_text,
+            ctx,
+            context_block=_build_context_block(claimed, classroom),
+        )
+    except Exception as exc:  # noqa: BLE001 - 生成期任何失败都释放自己的 claim
+        await db.rollback()
+        await _release_variant_claim(db, journey_pk, claim_token)
+        if isinstance(exc, HTTPException):
+            raise
         logger.warning(
             "journey.variant_generate_failed",
-            journey_id=str(journey.id),
+            journey_id=str(journey_pk),
             error=str(exc)[:200],
         )
         raise _upstream("变式生成失败，请稍后重试") from exc
     if not isinstance(quiz_data, dict) or not quiz_data.get("question_text"):
+        await _release_variant_claim(db, journey_pk, claim_token)
         raise _upstream("变式未通过质量检查，请稍后重试")
 
     variant = dict(quiz_data)
@@ -213,25 +351,28 @@ async def create_journey_variant(
     variant["source"] = "journey_ai"
     variant["gate_notes"] = list(gate_notes or [])
 
-    # 生成期间可能已有并发请求写入：刷新后以先落库的变式为准
-    try:
-        await db.refresh(journey)
-    except Exception as exc:  # noqa: BLE001 - 并发删除/不可读一律按不存在处理
-        raise _not_found() from exc
-    if isinstance(journey.variant, dict) and journey.variant.get("question_text"):
-        return _ok(_public_variant(journey.variant))
-    if journey.status != STATUS_ACTIVE or journey.milestone != MILESTONE_CLASSROOM_COMPLETED:
-        raise _conflict("旅程状态已变化，请刷新后重试")
-
+    # CAS 落库：期望 version 仍是 claim 时的 version。并发赢家先落库时，
+    # 本次 CAS 冲突，返回其已落库变式（同一道题的幂等结果）。
     try:
         updated = await journey_service.transition(
             db,
-            journey,
+            claimed,
             milestone=MILESTONE_PRACTICING,
             variant=variant,
+            evidence=_without_variant_claim(claimed.evidence),
+            expected_version=claim_version,
         )
-    except JourneyConflict as exc:
-        raise _conflict(str(exc)) from exc
+    except JourneyConflict:
+        await db.rollback()
+        latest = await _latest_journey(db, journey_pk)
+        if (
+            latest is not None
+            and isinstance(latest.variant, dict)
+            and latest.variant.get("question_text")
+        ):
+            return _ok(_public_variant(latest.variant))
+        await _release_variant_claim(db, journey_pk, claim_token)
+        raise _conflict("旅程状态已变化，请刷新后重试") from None
     await db.commit()
     return _ok(_public_variant(updated.variant))
 
@@ -290,8 +431,17 @@ async def submit_journey_attempt(
     user: CurrentIdentity = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """提交作答：client_attempt_id 幂等；真实错误才入错题；事件键带 journey/attempt。"""
-    journey = await _owned_journey(db, journey_id, user.user_id)
+    """提交作答：client_attempt_id 幂等；真实错误才入错题；事件键带 journey/attempt。
+
+    并发纪律（review-findings #11/#12）：
+    - 行锁 + 锁内复核 `status=active` 且 `milestone=practicing`：退出/暂停/已完成
+      的旅程一律 409；并发不同 client_attempt_id 因行锁串行，只有第一次成功，
+      第二次拿到锁时旅程已完成 → 409；
+    - 先 commit 作答/错题/旅程状态，再 best-effort emit 学习事件；emit 失败只记
+      warning，绝不回滚已经完成且已提交的真实作答。
+    """
+    # 行锁 + 强制刷新：并发重复提交/退出后的迟到请求都必须在锁内复核最新事实。
+    journey = await _locked_owned_journey(db, journey_id, user.user_id)
 
     existing = (
         await db.execute(
@@ -304,12 +454,17 @@ async def submit_journey_attempt(
     if existing is not None:
         return _ok(_attempt_response(journey, existing))
 
+    # 只有真实进行中的练习才可作答：退出/暂停/课堂阶段/已完成一律拒绝。
+    if journey.status != STATUS_ACTIVE:
+        raise _conflict(f"旅程已 {journey.status}，不能作答")
+    if journey.milestone != MILESTONE_PRACTICING:
+        raise _conflict("旅程当前阶段不可作答（需先完成课堂并生成变式）")
+
     variant = journey.variant if isinstance(journey.variant, dict) else None
     if not variant or not variant.get("question_text"):
         raise _conflict("尚未生成变式，无法作答")
-    if journey.status == STATUS_COMPLETED:
-        raise _conflict("旅程已完成，本次作答不是首次提交")
 
+    # 判答在锁内（复核之后）：保证“谁拿到锁谁判答”，并发不同 attempt 只有一次成功。
     verdict, score, method, expected = await _grade_variant_answer(variant, req.answer)
 
     attempt = JourneyAttempt(
@@ -326,7 +481,7 @@ async def submit_journey_attempt(
             db.add(attempt)
             await db.flush()
     except IntegrityError:
-        # 并发重复提交：以先落库的作答为准
+        # 并发重复提交（同 client_attempt_id）：以先落库的作答为准
         existing = (
             await db.execute(
                 select(JourneyAttempt).where(
@@ -383,35 +538,47 @@ async def submit_journey_attempt(
     except JourneyConflict as exc:
         raise _conflict(str(exc)) from exc
 
-    # 学习事件（幂等键 journey:{id}:attempt:{attempt_id}）；best-effort 不阻断判答
+    # 事件 emit 前缓存标量：rollback 会过期 ORM 对象，之后再访问 journey.id /
+    # attempt.id 会触发异步懒加载并抛 MissingGreenlet（review-findings-2 #3）。
+    journey_pk = journey.id
+    attempt_pk = attempt.id
+    user_pk = user.user_id
+    event_kp_code = (variant.get("kp_codes") or [None])[0]
+
+    # 先落库真实作答/错题/状态；事件是派生事实，失败不反噬主结果。
+    await db.commit()
+
+    # 学习事件（幂等键 journey:{id}:attempt:{attempt_id}）；best-effort。
     try:
         from app.butler.event_bus import get_event_bus
 
         await get_event_bus().emit(
             db,
-            user_id=user.user_id,
+            user_id=user_pk,
             event_type="quiz_judge",
             source_type="practice",
-            source_id=str(attempt.id),
+            source_id=str(attempt_pk),
             payload={
-                "journey_id": str(journey.id),
-                "attempt_id": str(attempt.id),
+                "journey_id": str(journey_pk),
+                "attempt_id": str(attempt_pk),
                 "correct": verdict == "correct",
                 "verdict": verdict,
                 "score": score,
                 "method": method,
-                "kp_code": (variant.get("kp_codes") or [None])[0],
+                "kp_code": event_kp_code,
             },
-            idempotency_key=f"journey:{journey.id}:attempt:{attempt.id}",
+            idempotency_key=f"journey:{journey_pk}:attempt:{attempt_pk}",
         )
+        await db.commit()
     except Exception as exc:  # noqa: BLE001 - 事件总线故障不得回滚真实判答
+        # 只回滚本次事件写入的事务；作答已在上面 commit，不会被撤销。
+        await db.rollback()
         logger.warning(
             "journey.attempt_event_failed",
-            journey_id=str(journey.id),
+            journey_id=str(journey_pk),
             error=str(exc)[:200],
         )
 
-    await db.commit()
     return _ok(
         {
             "verdict": verdict,
@@ -458,13 +625,28 @@ async def journey_report(
         .all()
     )
 
+    # 引导阶段完成事实只认 TutorSession.status=completed（查库），
+    # 不能把“有 tutor_session_id”当成已完成（review-findings #14）。
+    tutor_session = None
+    if journey.tutor_session_id is not None:
+        tutor_session = (
+            await db.execute(
+                select(TutorSession).where(
+                    TutorSession.id == journey.tutor_session_id,
+                    TutorSession.user_id == journey.user_id,
+                    TutorSession.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+    guided_done = tutor_session is not None and tutor_session.status == TUTOR_STATUS_COMPLETED
+
     attempt = journey.attempt if isinstance(journey.attempt, dict) else None
     stages = [
         {
             "stage": "guided",
             "label": "引导解题",
-            "done": journey.tutor_session_id is not None,
-            "at": _iso(journey.created_at),
+            "done": guided_done,
+            "at": _iso(tutor_session.completed_at) if guided_done else None,
         },
         {
             "stage": "classroom",

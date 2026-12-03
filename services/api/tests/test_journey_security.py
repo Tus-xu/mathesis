@@ -4,8 +4,10 @@
 1. `RAGPipeline.retrieve(..., viewer_id=...)` 非空时三路召回与 fallback 都必须
    追加 `uploader_id IS NULL OR uploader_id = viewer`，防止同 scope 下读到其他
    学生/教师的私有上传文档；viewer_id=None 时 SQL 与旧版完全一致。
-2. `task_runner.create_task` 的幂等查询必须带 user_id；`task_router` 对客户端
-   幂等键加 `u:{user_id}:` 命名空间，A/B 同键不得互相复用任务。
+2. 任务幂等键按用户隔离：数据库唯一约束为 (user_id, idempotency_key)
+   （jrn_003），`task_runner.create_task` 的幂等查询必须带 user_id，并发
+   IntegrityError 后回查同用户同键；`task_router` 原样透传客户端 key
+   （旧任务按原始 key 重试仍命中），A/B 同键不得互相复用任务。
 3. `kb_router` 的客户端 scope 必须与角色允许集取交集，学生不能显式放宽到
    teacher/research。
 
@@ -13,12 +15,15 @@
 直接调用召回函数断言主体隔离；SQL 形状用例用 FakeSession 编译断言。
 """
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 from app.kernel import rag as rag_module
 from app.kernel.rag import RAGPipeline, RAGResult
@@ -346,7 +351,10 @@ async def test_fallback_empty_topic_list_is_still_an_empty_filter():
 
 
 async def test_create_task_idempotency_scoped_by_user():
-    """A/B 使用同一幂等键 → 各自创建独立任务，B 不得复用 A 的行。"""
+    """A/B 使用同一幂等键 → 各自创建独立任务，B 不得复用 A 的行。
+
+    数据库约束必须是 (user_id, idempotency_key)，不是全局 unique（jrn_003）。
+    """
     user_a = uuid.uuid4()
     user_b = uuid.uuid4()
     async with async_session_factory() as db:
@@ -382,8 +390,110 @@ async def _ensure_users(db, *user_ids):
     await db.flush()
 
 
-async def test_task_router_namespaces_client_idempotency_key(monkeypatch):
-    """客户端 key 落库前必须加 u:{user_id}: 命名空间。"""
+async def test_create_task_integrity_error_requeries_same_user_key():
+    """并发同键插入撞唯一索引 → 回查同用户同键返回先到者，而不是抛 500。"""
+    user_id = uuid.uuid4()
+    existing = Task(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        role="student",
+        kind="classroom.session",
+        payload={"winner": True},
+        idempotency_key="race-key",
+    )
+    miss = MagicMock()
+    miss.scalar_one_or_none.return_value = None
+    hit = MagicMock()
+    hit.scalar_one_or_none.return_value = existing
+
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[miss, hit])
+    nested = MagicMock()
+    nested.__aenter__ = AsyncMock(return_value=None)
+    nested.__aexit__ = AsyncMock(return_value=False)
+    db.begin_nested.return_value = nested
+    db.add = MagicMock()
+    flush_calls = {"n": 0}
+
+    async def _flush():
+        flush_calls["n"] += 1
+        # 第一次是 savepoint 前的业务预落库；第二次（savepoint 内）撞唯一索引。
+        if flush_calls["n"] >= 2:
+            raise IntegrityError("INSERT INTO tasks", {}, Exception("uq violation"))
+
+    db.flush = AsyncMock(side_effect=_flush)
+
+    task, created = await task_runner.create_task(
+        db,
+        user_id=user_id,
+        role="student",
+        kind="classroom.session",
+        payload={"loser": True},
+        idempotency_key="race-key",
+    )
+
+    assert created is False
+    assert task is existing
+    # 回查同样带 user_id（不是全局按键查，避免串到他人任务）
+    second_stmt = db.execute.await_args_list[1].args[0]
+    sql, params = _orm_sql(second_stmt)
+    assert "tasks.user_id =" in sql
+    assert user_id in params.values()
+
+
+async def test_create_task_concurrent_same_user_key_returns_winner():
+    """真实并发：同用户同键两个事务 → 只有一个 created，另一个复用同行。"""
+    user_id = uuid.uuid4()
+    key = f"race-real-{uuid.uuid4()}"
+    async with async_session_factory() as db_a:
+        await _ensure_users(db_a, user_id)
+        await db_a.commit()
+    async with async_session_factory() as db_a, async_session_factory() as db_b:
+        first, created = await task_runner.create_task(
+            db_a,
+            user_id=user_id,
+            role="student",
+            kind="classroom.session",
+            payload={"x": 1},
+            idempotency_key=key,
+        )
+        assert created is True
+
+        async def _second():
+            return await task_runner.create_task(
+                db_b,
+                user_id=user_id,
+                role="student",
+                kind="classroom.session",
+                payload={"x": 2},
+                idempotency_key=key,
+            )
+
+        pending = asyncio.create_task(_second())
+        await asyncio.sleep(0.2)  # 让第二个事务进入唯一索引等待
+        await db_a.commit()
+        second, created_second = await asyncio.wait_for(pending, timeout=10)
+        # savepoint 回滚后不得残留待插入对象：提交第二个会话仍是同一行。
+        await db_b.commit()
+
+    assert created_second is False
+    assert second.id == first.id
+    assert second.user_id == user_id
+    async with async_session_factory() as check_db:
+        rows = (
+            (
+                await check_db.execute(
+                    select(Task).where(Task.idempotency_key == key, Task.user_id == user_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(rows) == 1, "并发创建留下了重复任务行"
+
+
+async def test_task_router_passes_raw_client_idempotency_key(monkeypatch):
+    """客户端 key 必须原样落库：旧任务按原始 key 重试仍能命中（不再加 u: 前缀）。"""
     from app.gateway import task_router
 
     captured: dict = {}
@@ -405,7 +515,8 @@ async def test_task_router_namespaces_client_idempotency_key(monkeypatch):
         db=db,
     )
 
-    assert captured["idempotency_key"] == f"u:{user_id}:client-key"
+    assert captured["idempotency_key"] == "client-key"
+    assert captured["user_id"] == user_id
 
 
 # ---------------------------------------------------------------- kb scope 收紧

@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -36,12 +37,15 @@ from app.models.coursework import ErrorRecord
 from app.models.database import async_session_factory, get_db
 from app.models.learning_event import LearningEvent
 from app.models.learning_journey import (
+    MILESTONE_CLASSROOM_COMPLETED,
     MILESTONE_CLASSROOM_READY,
     MILESTONE_COMPLETED,
     MILESTONE_PRACTICING,
+    STATUS_PAUSED,
     JourneyAttempt,
     LearningJourney,
 )
+from app.models.tutor_session import TutorSession
 from app.models.user import User
 from app.services import learning_journey as journey_service
 from app.services.learning_journey import (
@@ -252,6 +256,153 @@ async def test_variant_requires_completed_classroom(client, stub_variant_generat
     assert stored.variant is None
 
 
+async def test_variant_concurrent_generation_claim_returns_409(client, monkeypatch):
+    """生成期间有 TTL claim：并发的第二个请求 409「生成中」，不重复烧模型。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey_id = journey.id
+
+    executor = get_skill_registry().get("smart_quiz")
+    assert executor is not None
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls: list[str] = []
+
+    async def blocking_generate(question, ctx, *, context_block=""):
+        calls.append(context_block)
+        entered.set()
+        await release.wait()
+        return dict(VARIANT), ["stub"]
+
+    async def fake_model_router(user_id_, db_):
+        return None
+
+    monkeypatch.setattr(executor, "generate_journey_variant", blocking_generate)
+    monkeypatch.setattr(journey_practice_router, "get_model_router_for_user", fake_model_router)
+
+    first = asyncio.create_task(
+        client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    )
+    await asyncio.wait_for(entered.wait(), timeout=5)
+
+    second = await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    assert second.json()["code"] == 40900, second.json()
+    assert "生成中" in second.json()["message"]
+
+    release.set()
+    first_body = (await asyncio.wait_for(first, timeout=10)).json()
+    assert first_body["code"] == 0, first_body
+    assert len(calls) == 1, "并发请求重复调用了出题内核"
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.milestone == MILESTONE_PRACTICING
+    assert "variant_generating_at" not in (stored.evidence or {})
+
+
+async def test_variant_claim_within_extended_ttl_still_blocks(client, stub_variant_generator):
+    """TTL=240s：180s 的前端生成超时窗口内，claim 仍有效，不得重复生成（review-findings-2 #5）。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey.evidence = {
+            "variant_generating_at": (datetime.now(UTC) - timedelta(seconds=180)).isoformat()
+        }
+        await setup_db.commit()
+        journey_id = journey.id
+
+    resp = await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    body = resp.json()
+    assert body["code"] == 40900, body
+    assert "生成中" in body["message"]
+    assert stub_variant_generator == [], "TTL 内的 claim 仍重复调用了出题内核"
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.variant is None
+    assert stored.milestone == MILESTONE_CLASSROOM_COMPLETED
+
+
+async def test_variant_stale_claim_is_reclaimed(client, stub_variant_generator):
+    """超过 240s TTL 的 claim 视为过期：允许重新生成并清掉旧 claim。"""
+    ttl = journey_practice_router._VARIANT_CLAIM_TTL_SECONDS
+    assert ttl == 240
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey.evidence = {
+            "variant_generating_at": (datetime.now(UTC) - timedelta(seconds=ttl + 1)).isoformat()
+        }
+        await setup_db.commit()
+        journey_id = journey.id
+
+    resp = await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    body = resp.json()
+    assert body["code"] == 0, body
+    assert body["data"]["question_text"] == VARIANT["question_text"]
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.milestone == MILESTONE_PRACTICING
+    assert "variant_generating_at" not in (stored.evidence or {})
+    assert stored.variant["answer"] == "B"
+
+
+async def test_variant_cas_conflict_returns_persisted_winner(client, monkeypatch):
+    """生成完成后 CAS 冲突（并发请求先落库）→ 返回已落库变式，不再覆盖。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey_id = journey.id
+
+    winner = {
+        "q_type": "choice",
+        "question_text": "并发已落库变式：求 f(x)=x^2 在 [0,2] 上的最大值。",
+        "options": ["A. 1", "B. 2", "C. 3", "D. 4"],
+        "answer": "D",
+        "answer_analysis": "最大值为 4，选 D。",
+        "difficulty": "easy",
+    }
+
+    async def racing_generate(question, ctx, *, context_block=""):
+        # 模拟另一个请求在本请求生成期间先完成 CAS 落库（version+1）。
+        async with async_session_factory() as other_db:
+            other = await other_db.get(LearningJourney, journey_id)
+            assert other is not None
+            evidence = dict(other.evidence or {})
+            evidence.pop("variant_generating_at", None)
+            other.variant = dict(winner)
+            other.milestone = MILESTONE_PRACTICING
+            other.evidence = evidence
+            other.version += 1
+            await other_db.commit()
+        return dict(VARIANT), ["stub"]
+
+    async def fake_model_router(user_id_, db_):
+        return None
+
+    executor = get_skill_registry().get("smart_quiz")
+    assert executor is not None
+    monkeypatch.setattr(executor, "generate_journey_variant", racing_generate)
+    monkeypatch.setattr(journey_practice_router, "get_model_router_for_user", fake_model_router)
+
+    resp = await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    body = resp.json()
+    assert body["code"] == 0, body
+    assert body["data"]["question_text"] == winner["question_text"]
+    assert "answer" not in body["data"]
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.variant["question_text"] == winner["question_text"]
+    assert stored.variant["answer"] == "D"
+
+
 # ==================== 服务端判答：幂等 + 错题 + 学习事件 ====================
 
 
@@ -399,6 +550,203 @@ async def test_attempt_blank_uses_check_equivalence(client):
     assert body["data"]["method"] == "exact_match"
 
 
+async def test_attempt_requires_active_and_practicing(client, stub_variant_generator):
+    """退出/暂停或尚未进入 practicing 的旅程一律不能作答（review-findings #11）。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        # 有变式但仍在 classroom_completed：不是 practicing，不能作答。
+        journey.variant = dict(VARIANT)
+        await setup_db.commit()
+        journey_id = journey.id
+
+    resp = await client.post(
+        f"/api/journeys/{journey_id}/attempts",
+        json={"answer": "B", "client_attempt_id": "not-practicing"},
+        headers=_headers(token),
+    )
+    assert resp.json()["code"] == 40900, resp.json()
+
+    # 进入 practicing 后暂停（退出后仍可作答的回归）。
+    async with async_session_factory() as setup_db:
+        journey = await setup_db.get(LearningJourney, journey_id)
+        assert journey is not None
+        practicing = await journey_service.transition(
+            setup_db, journey, milestone=MILESTONE_PRACTICING
+        )
+        await journey_service.transition(setup_db, practicing, status=STATUS_PAUSED)
+        await setup_db.commit()
+
+    resp = await client.post(
+        f"/api/journeys/{journey_id}/attempts",
+        json={"answer": "B", "client_attempt_id": "after-pause"},
+        headers=_headers(token),
+    )
+    assert resp.json()["code"] == 40900, resp.json()
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.status == STATUS_PAUSED
+    assert stored.milestone == MILESTONE_PRACTICING
+    assert stored.attempt is None
+    async with async_session_factory() as check_db:
+        attempts = (
+            (
+                await check_db.execute(
+                    select(JourneyAttempt).where(JourneyAttempt.journey_id == journey_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert attempts == []
+
+
+async def test_concurrent_attempts_with_different_ids_only_one_succeeds(
+    client, stub_variant_generator, monkeypatch
+):
+    """并发不同 client_attempt_id：行锁串行，只有一次成功，第二次 409。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey_id = journey.id
+
+    variant_resp = await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+    assert variant_resp.json()["code"] == 0, variant_resp.json()
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    graded: list[str] = []
+
+    async def slow_grade(variant, answer_text):
+        graded.append(answer_text)
+        entered.set()
+        await release.wait()
+        return "correct", 10.0, "choice_match", "B"
+
+    monkeypatch.setattr(journey_practice_router, "_grade_variant_answer", slow_grade)
+
+    async def submit(client_attempt_id: str):
+        return await client.post(
+            f"/api/journeys/{journey_id}/attempts",
+            json={"answer": "B", "client_attempt_id": client_attempt_id},
+            headers=_headers(token),
+        )
+
+    first = asyncio.create_task(submit("concurrent-1"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    second = asyncio.create_task(submit("concurrent-2"))
+    await asyncio.sleep(0.2)  # 第二个请求阻塞在旅程行锁上
+    release.set()
+    r1 = await asyncio.wait_for(first, timeout=10)
+    r2 = await asyncio.wait_for(second, timeout=10)
+
+    codes = sorted([r1.json()["code"], r2.json()["code"]])
+    assert codes == [0, 40900], (r1.json(), r2.json())
+    assert len(graded) == 1, "并发请求都执行了判答"
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.status == "completed"
+    assert stored.milestone == MILESTONE_COMPLETED
+    async with async_session_factory() as check_db:
+        attempts = (
+            (
+                await check_db.execute(
+                    select(JourneyAttempt).where(JourneyAttempt.journey_id == journey_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(attempts) == 1
+
+
+async def test_attempt_commit_survives_event_bus_failure(
+    client, stub_variant_generator, monkeypatch
+):
+    """事件总线故障只记 warning：作答/错题/旅程状态已先 commit，不得回滚。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        journey_id = journey.id
+
+    await client.post(f"/api/journeys/{journey_id}/variant", headers=_headers(token))
+
+    observed: dict = {}
+
+    class BrokenBus:
+        async def emit(self, db, *args, **kwargs):
+            # 先开启一次真实 DB 事务：emit 失败后的 rollback 会过期所有 ORM 对象，
+            # 复现 review-findings-2 #3 的 MissingGreenlet 场景（不得再返回 500）。
+            await db.execute(select(LearningEvent.id).limit(1))
+            # 独立会话能看到 attempt + completed，证明 emit 前已经真实 commit。
+            async with async_session_factory() as observer_db:
+                attempt_rows = (
+                    (
+                        await observer_db.execute(
+                            select(JourneyAttempt).where(JourneyAttempt.journey_id == journey_id)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                observed["attempts"] = len(attempt_rows)
+                observer_journey = await observer_db.get(LearningJourney, journey_id)
+                observed["status"] = observer_journey.status
+                observed["milestone"] = observer_journey.milestone
+            raise RuntimeError("event bus down")
+
+    monkeypatch.setattr("app.butler.event_bus.get_event_bus", lambda: BrokenBus())
+
+    resp = await client.post(
+        f"/api/journeys/{journey_id}/attempts",
+        json={"answer": "B", "client_attempt_id": "event-failure"},
+        headers=_headers(token),
+    )
+    body = resp.json()
+    assert body["code"] == 0, body
+    assert body["data"]["verdict"] == "correct"
+
+    assert observed == {
+        "attempts": 1,
+        "status": "completed",
+        "milestone": MILESTONE_COMPLETED,
+    }, "emit 之前作答/状态尚未 commit"
+
+    stored = await _fresh_journey(journey_id)
+    assert stored.status == "completed"
+    assert stored.milestone == MILESTONE_COMPLETED
+    assert stored.attempt["verdict"] == "correct"
+    async with async_session_factory() as check_db:
+        attempts = (
+            (
+                await check_db.execute(
+                    select(JourneyAttempt).where(JourneyAttempt.journey_id == journey_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(attempts) == 1, "作答被事件故障回滚"
+        events = (
+            (
+                await check_db.execute(
+                    select(LearningEvent).where(
+                        LearningEvent.idempotency_key.like(f"journey:{journey_id}:attempt:%")
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert events == []
+
+
 # ==================== 越权 ====================
 
 
@@ -460,6 +808,45 @@ async def test_report_aggregates_real_events(client, stub_variant_generator):
     assert {"guided", "classroom", "variant", "attempt"} <= stage_keys
     attempted = next(stage for stage in report["stages"] if stage["stage"] == "attempt")
     assert attempted["done"] is True
+
+
+async def test_report_guided_stage_uses_tutor_session_completion(client):
+    """guided done 只认真实 TutorSession.status=completed；时间取 completed_at。"""
+    token, user_id = await _register_and_login(client)
+    async with async_session_factory() as setup_db:
+        user = await setup_db.get(User, user_id)
+        assert user is not None
+        journey = await _make_journey(setup_db, user)
+        tutor = TutorSession(
+            user_id=user.id,
+            conversation_id=journey.conversation_id,
+            question_text=PROBLEM,
+            status="active",
+        )
+        setup_db.add(tutor)
+        await setup_db.flush()
+        journey.tutor_session_id = tutor.id
+        await setup_db.commit()
+        journey_id = journey.id
+        tutor_id = tutor.id
+
+    resp = await client.get(f"/api/journeys/{journey_id}/report", headers=_headers(token))
+    guided = next(stage for stage in resp.json()["data"]["stages"] if stage["stage"] == "guided")
+    assert guided["done"] is False, "有 tutor_session_id 不等于引导已完成"
+    assert guided["at"] is None
+
+    completed_at = datetime(2026, 12, 3, 10, 30, tzinfo=UTC)
+    async with async_session_factory() as setup_db:
+        tutor = await setup_db.get(TutorSession, tutor_id)
+        assert tutor is not None
+        tutor.status = "completed"
+        tutor.completed_at = completed_at
+        await setup_db.commit()
+
+    resp = await client.get(f"/api/journeys/{journey_id}/report", headers=_headers(token))
+    guided = next(stage for stage in resp.json()["data"]["stages"] if stage["stage"] == "guided")
+    assert guided["done"] is True
+    assert guided["at"] == completed_at.isoformat()
 
 
 # ==================== SmartQuizExecutor.generate_journey_variant ====================
