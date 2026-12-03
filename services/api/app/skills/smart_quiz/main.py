@@ -133,7 +133,7 @@ VARIANT_CHAIN_ITEM_PROMPT = """\
 
 【原题】
 {question}
-
+{context_block}
 【审题纪律（先读懂再出题，否则必产废题）】
 - 原题文本可能来自拍照识别（OCR），含识别噪声（⊥ 看成 I、字母看错、符号粘连）。
   先按最合理的数学解读一次性订正原题，再基于订正后的题意出变式；
@@ -1602,6 +1602,8 @@ class SmartQuizExecutor(SkillExecutor):
                 conversation_id=ctx.conversation_id,
                 request_id=ctx.request_id,
                 scope="student",  # 端隔离：出题原型不得引用教师用书/超纲资料
+                # 主体 ACL：不得把其他学生私有上传的题目当作全部学生的出题原型
+                viewer_id=ctx.user_id,
             )
             if not getattr(result, "answerable", False) or not result.chunks:
                 return None
@@ -2093,6 +2095,31 @@ class SmartQuizExecutor(SkillExecutor):
             },
         }
 
+    async def generate_journey_variant(
+        self,
+        question: str,
+        ctx: SkillContext,
+        *,
+        context_block: str = "",
+    ) -> tuple[dict | None, list[str]]:
+        """完整学习旅程：基于原题生成 1 道针对性变式（复用变式链生成与质量闸）。
+
+        与对话内变式链共用 `_gen_one_variant`（同一出题内核、同一三闸 + 答案复核），
+        差异只在：单题、进阶档、注入 journey context_block。
+        返回 (quiz_data, gate_notes)；quiz_data 含服务端答案/解析，调用方必须
+        先剥离 answer/answer_analysis 再下发前端。
+        """
+        return await self._gen_one_variant(
+            question,
+            0,
+            1,
+            "medium",
+            [],
+            ctx,
+            context_block=context_block,
+            scene="journey_variant",
+        )
+
     async def _gen_one_variant(
         self,
         question: str,
@@ -2103,8 +2130,13 @@ class SmartQuizExecutor(SkillExecutor):
         ctx: SkillContext,
         figure_desc_block: str = "",
         scene: str = "smart_quiz_variant",
+        context_block: str = "",
     ) -> tuple[dict | None, list[str]]:
-        """生成 1 道变式并过三闸 + 答案字母归一；失败带原因反馈重出 1 次，仍失败返回 (None, [])。"""
+        """生成 1 道变式并过三闸 + 答案字母归一；失败带原因反馈重出 1 次，仍失败返回 (None, [])。
+
+        context_block：调用方补充的上下文（如完整学习旅程的原题/课堂教材证据/学生缺口），
+        原样注入 prompt 的【原题】之后；为空时行为与旧版完全一致。
+        """
         retry_block = ""
         for attempt in range(
             3
@@ -2116,6 +2148,7 @@ class SmartQuizExecutor(SkillExecutor):
                 prev_block = ""
             prompt = VARIANT_CHAIN_ITEM_PROMPT.format(
                 question=question + (figure_desc_block or ""),
+                context_block=context_block or "",
                 idx=idx + 1,
                 total=total,
                 difficulty=target,

@@ -293,6 +293,21 @@
             :card="c"
             @act="$emit('action', $event)"
           />
+          <!-- 完整学习旅程状态卡（Task 7）：阶段/进度/真实原因 + 按 can_* 的操作入口。
+               卡内自行轮询快照、生成变式/提交判答/报告；事件供视图做提示与滚动。 -->
+          <JourneyStatusCard
+            v-else-if="cardType(c) === 'journey_status'"
+            :card="c"
+            :conversation-id="conversationId"
+            @prepare="(...a) => $emit('journeyAction', 'prepare', ...a)"
+            @enter="(...a) => $emit('journeyAction', 'enter', ...a)"
+            @complete="(...a) => $emit('journeyAction', 'complete', ...a)"
+            @variant="(...a) => $emit('journeyAction', 'variant', ...a)"
+            @submit="(...a) => $emit('journeyAction', 'submit', ...a)"
+            @report="(...a) => $emit('journeyAction', 'report', ...a)"
+            @pause="(...a) => $emit('journeyAction', 'pause', ...a)"
+            @exit="(...a) => $emit('journeyAction', 'exit', ...a)"
+          />
           <!-- socratic_confirm_answer：由下方确认条承接，不重复渲染（sgv2：progress 已上移为进度条）；
                socratic_progress 无字段旧卡在此兜底隐藏（§6.5.3 防御性判空，不进 GenericCard） -->
           <!-- 兜底：历史数据把 action 装进 card 块（seed/旧消息）→ 仍渲染为可点按钮 -->
@@ -455,6 +470,7 @@ import SourceCard from './SourceCard.vue'
 import VideoCardsCard from './VideoCardsCard.vue'
 import RetentionCurveCard from './RetentionCurveCard.vue'
 import MasteryBktCard from './MasteryBktCard.vue'
+import JourneyStatusCard from './JourneyStatusCard.vue'
 import AiGeneratedMark from './AiGeneratedMark.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
 import {
@@ -466,6 +482,8 @@ import { copyText } from '@/utils/markdown'
 
 const props = defineProps({
   msg: { type: Object, required: true },
+  // 旅程卡“进入课堂”的 return 路径需要原会话 id（由视图透传）
+  conversationId: { type: String, default: '' },
 })
 // P1-5：选项统一在 AI 消息卡片下方渲染（主题色、KaTeX）
 const clarifyOpts = computed(() => (props.msg?.clarify?.options || []))
@@ -476,7 +494,7 @@ const lastStatusText = computed(() => {
 const emit = defineEmits([
   'clarify', 'socraticChoice', 'regenerate', 'feedback', 'quizEnter', 'quizExplain', 'quizWrong', 'quizAnswered', 'quizMore', 'quizChainAction', 'tutorAction',
   'answerConfirm', 'thinkMore', 'edit', 'versionSwitch', 'action', 'completeAction',
-  'interactionSubmit', 'needProblem', 'knowledgeDismiss',
+  'interactionSubmit', 'needProblem', 'knowledgeDismiss', 'journeyAction',
 ])
 
 const expandedCite = ref(0)

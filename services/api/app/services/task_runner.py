@@ -96,9 +96,15 @@ async def create_task(
 ) -> tuple[Task, bool]:
     """业务事务内创建任务行（随业务一起 commit）。幂等：同 key 返回已有行。
 
-    返回 (task, created)。
+    返回 (task, created)。幂等查询必须带 user_id：同键不同用户不得复用他人任务
+    （客户端 key 由 task_router 做 u:{user_id}: 命名空间；此处是服务端兜底）。
     """
-    existing = await db.execute(select(Task).where(Task.idempotency_key == idempotency_key))
+    existing = await db.execute(
+        select(Task).where(
+            Task.idempotency_key == idempotency_key,
+            Task.user_id == user_id,
+        )
+    )
     task = existing.scalar_one_or_none()
     if task is not None:
         return task, False

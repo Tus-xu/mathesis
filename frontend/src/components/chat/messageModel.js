@@ -441,6 +441,8 @@ export const CARD_ZH = {
   socratic_backtrack: '知识回溯',
   socratic_knowledge: '知识卡',
   socratic_complete: '引导完成',
+  // 完整学习旅程状态卡（Task 7）：阶段/进度/真实原因 + 可操作入口
+  journey_status: '学习旅程',
 }
 
 /** sgv3（CHAIN-DESIGN §5 形式总表）：九种免打字交互形式中文名（信封壳徽标/摘要前缀）

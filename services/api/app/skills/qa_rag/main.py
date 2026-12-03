@@ -201,6 +201,9 @@ class QaRagSkill(SkillExecutor):
                     # 切片级语料过滤（显式声明学生 QA 只吃教材正文与课标，
                     # 与 scope 过滤双保险；新语料入库时不再依赖 doc 级 scope 兜底）
                     source_kinds="TEXTBOOK,CURRICULUM_STANDARD",
+                    # 检索主体 ACL：只允许平台共享语料或本人上传文档，
+                    # 防止同 student scope 下读到其他学生的私有上传。
+                    viewer_id=ctx.user_id,
                 )
 
             # 获取用户档案（降级路径上下文装配需要；正常路径不使用）

@@ -52,6 +52,7 @@ from app.models.identity import (
 from app.models.knowledge_doc import KnowledgeDoc
 from app.models.knowledge_point import KnowledgePoint
 from app.models.learning_event import LearningEvent
+from app.models.learning_journey import JourneyAttempt, LearningJourney
 from app.models.m2_logs import (
     KbEvalRun,
     RouterEvalLog,
@@ -151,6 +152,9 @@ __all__ = [
     "ErrorRecord",
     # M2 引导式解题
     "TutorSession",
+    # 完整学习旅程（单题学习闭环）
+    "LearningJourney",
+    "JourneyAttempt",
     # 体验测试留痕（作品验收：试用反馈 + 身份标注）
     "TrialFeedback",
     # M2 双师课堂（迭代05 阶段4）

@@ -19,6 +19,23 @@
 
       <div class="dcx-top-right">
         <button class="dcx-tbtn" title="返回学生端" @click="goBack">🏠 学生端</button>
+        <!-- 完整学习旅程（Task 8）：仅从旅程进入课堂时显示；完成后服务端回执再返回原对话 -->
+        <button
+          v-if="journeyId"
+          class="dcx-tbtn"
+          data-journey-back
+          title="返回发起旅程的原对话"
+          @click="returnToDialog"
+        >↩ 返回原对话</button>
+        <button
+          v-if="journeyId && view === 'player' && session?.status === 'ready'"
+          class="dcx-tbtn solid"
+          data-journey-complete
+          :disabled="completing"
+          title="完成本课后回到原对话继续变式与报告"
+          @click="completeClassroom"
+        >{{ completing ? '完成中…' : '✓ 完成本课' }}</button>
+        <span v-if="completedAt" class="dcx-tbtn" data-journey-completed-at>✓ 已完成 · {{ fmtTime(completedAt) }}</span>
         <button v-if="isTeacherDeck" class="dcx-tbtn" title="查看老师布置的课堂任务" @click="goClassTasks">📋 课堂任务</button>
         <template v-if="view === 'player'">
           <span class="dcx-timer" title="本次进入课堂后的计时，不含历史累计">⏱ 本次 {{ clockLabel }}</span>
@@ -715,6 +732,7 @@ import GraphBlock from '@/components/chat/GraphBlock.vue'
 import DynamicFigureViewer from '@/components/DynamicFigureViewer.vue'
 import DeckSlideStage from '@/components/dual/DeckSlideStage.vue'
 import { classroomApi, filesApi } from '@/api'
+import { journeyApi } from '@/api/journey'
 import { streamClassroomEvents } from '@/api/sse'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { SKILL_ID_BY_KEY } from '@/config/skills'
@@ -1278,6 +1296,46 @@ async function deleteSession(s) {
     historyItems.value = historyItems.value.filter((x) => x.session_id !== s.session_id)
     toast.success('已删除')
   } catch (e) { toast.error(e?.message || '删除失败') }
+}
+
+/* ==================== 完整学习旅程（Task 8） ====================
+ * 仅当 URL 带 journey_id（从旅程卡“进入课堂”）时启用：
+ * - “返回原对话”回到发起旅程的对话（return 参数缺省回 /dialog）；
+ * - “完成本课”调用服务端完成端点，成功后提示服务端时间并返回原对话；
+ * - 原有 goHome/goBack 完全保留，无 journey 参数时零变化。 */
+const journeyId = ref(String(route.query.journey_id || ''))
+const journeyReturn = ref(safeReturnPath(route.query.return))
+const completing = ref(false)
+const completedAt = ref('')
+/** return 只接受站内绝对路径（防外部链接/javascript: 注入）；缺省回 /dialog。 */
+function safeReturnPath(raw) {
+  const s = String(raw || '')
+  if (s.startsWith('/') && !s.startsWith('//')) return s
+  return '/dialog'
+}
+function readJourneyQuery() {
+  journeyId.value = String(route.query.journey_id || '')
+  journeyReturn.value = safeReturnPath(route.query.return)
+}
+function returnToDialog() {
+  router.push(safeReturnPath(journeyReturn.value))
+}
+async function completeClassroom() {
+  const sid = session.value?.session_id
+  if (!sid || completing.value) return
+  completing.value = true
+  try {
+    const res = await journeyApi.completeClassroom(sid)
+    const d = res?.data || res || {}
+    completedAt.value = String(d.classroom_completed_at || d.completed_at || '')
+    toast.success(completedAt.value ? `课堂已完成 · ${fmtTime(completedAt.value)}` : '课堂已完成')
+    returnToDialog()
+  } catch (e) {
+    // 未就绪/非本人/断网：留在课堂如实报错，不伪造完成
+    toast.error(e?.message || '完成课堂失败，请稍后重试')
+  } finally {
+    completing.value = false
+  }
 }
 
 function goHome() {
@@ -2144,6 +2202,7 @@ watch(
 )
 
 onMounted(() => {
+  readJourneyQuery()
   loadHistory()
   loadVoices()
   window.addEventListener('keydown', onKey)

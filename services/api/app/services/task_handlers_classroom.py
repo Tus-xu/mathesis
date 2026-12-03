@@ -65,6 +65,9 @@ async def classroom_session(task: Task, db: AsyncSession, progress) -> dict:
     course = await db.get(Course, course_id)
     if course is None or course.deleted_at:
         raise TaskPermanentError("课程不存在，请先在课程页上传/选择课程")
+    # 归属校验：任务只能操作本人的课程（客户端 ID 一律服务端复核）
+    if course.user_id != task.user_id:
+        raise TaskPermanentError("无权访问该课程，任务终止")
 
     # ===== 链式预处理（S-B3 关键）：课程未 ready → 直接 await 预处理内核 =====
     if course.status != "ready":
@@ -86,6 +89,9 @@ async def classroom_session(task: Task, db: AsyncSession, progress) -> dict:
         except ValueError:
             prev = None
         if prev is not None and not prev.deleted_at and prev.status in ("generating", "ready"):
+            # 复用的会话必须属于任务发起者，禁止借 _session_id 读写他人课堂
+            if prev.user_id != task.user_id:
+                raise TaskPermanentError("无权访问该课堂会话，任务终止")
             session = prev
 
     if session is None:

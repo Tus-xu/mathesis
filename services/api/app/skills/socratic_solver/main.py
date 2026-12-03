@@ -190,6 +190,16 @@ def _pop_complete_sentences(buffer: str) -> tuple[list[str], str]:
     return sentences, buffer[pos:]
 
 
+def _as_uuid(value: Any) -> uuid.UUID | None:
+    """尽力把上下文里的 str/UUID 转成 uuid.UUID；非法值返回 None（旅程增强静默跳过）。"""
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 class SocraticSolverExecutor(SkillExecutor):
     """引导式解题 skill executor"""
 
@@ -223,6 +233,8 @@ class SocraticSolverExecutor(SkillExecutor):
         tutor_action = params.get("tutor_action")
         tutor_step_no = params.get("tutor_step_no")
         regenerate = bool(params.get("_regenerate"))
+        # 完整学习旅程（2026-12-03）：默认关；开启时新题入口创建/绑定 journey。
+        journey_mode = bool(params.get("journey_mode"))
         # V2（DESIGN §5.1）：client_msg_id 透传（学情事件幂等键 socratic_step:{sid}:{step}:{cmid}），
         # agent_router 三层 RouteDecision 分支都要带，漏任何一层该来源的幂等键缺失
         client_msg_id = str(params.get("client_msg_id") or "") or None
@@ -375,6 +387,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 image_file_ids=_image_file_ids,
                 image_sha=_image_sha,
                 reading_plan=reading_plan,
+                journey_mode=journey_mode,
             ):
                 yield event
 
@@ -475,6 +488,80 @@ class SocraticSolverExecutor(SkillExecutor):
             with contextlib.suppress(Exception):
                 await t
 
+    # ========== 完整学习旅程（2026-12-03，默认关闭） ==========
+    # 只做状态交接：创建/绑定 journey、写 plan["journey"]、发 journey_status 卡。
+    # 不复制教学策略、不读写答案；任何失败只记日志，不阻断原回答。
+
+    @staticmethod
+    def _journey_card_data(journey: Any) -> dict[str, Any]:
+        """journey_status SSE 卡：公开快照 + 卡片标识（永不含答案/解析）。"""
+        from app.services.learning_journey import public_snapshot
+
+        return {
+            "type": "journey_status",
+            "card_type": "journey_status",
+            **public_snapshot(journey),
+        }
+
+    async def _create_journey_for_problem(
+        self, session: TutorSession, question: str, ctx: SkillContext
+    ) -> Any:
+        """TutorSession 落库后创建/复用 journey，并用 JSONB 原子合并写 plan["journey"]。"""
+        from app.services.learning_journey import create_journey
+
+        user_id = _as_uuid(ctx.user_id)
+        conversation_id = _as_uuid(ctx.conversation_id)
+        if user_id is None or conversation_id is None:
+            raise ValueError("journey requires valid user/conversation ids")
+        journey = await create_journey(
+            ctx.db,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            tutor_session_id=session.id,
+            problem_text=question,
+        )
+        await self._write_plan_merge(
+            ctx.db, session.id, {"journey": {"id": str(journey.id)}}
+        )
+        await ctx.db.commit()
+        # 同步内存 plan：后续 `_touch_plan`/整列提交不得用旧 plan 覆盖刚写入的
+        # journey 键（SQL 合并后内存 plan 仍是旧副本）。
+        plan = dict(session.plan or {})
+        plan["journey"] = {"id": str(journey.id)}
+        session.plan = plan
+        self._set_plan_committed(session, plan)
+        return journey
+
+    async def _advance_journey_after_ta(
+        self, session: TutorSession, ctx: SkillContext
+    ) -> dict[str, Any] | None:
+        """TA 会话真实结束后推进 journey 到 guided_completed；无旅程/已推进返回 None。"""
+        from app.models.learning_journey import MILESTONE_GUIDING, LearningJourney
+        from app.services.learning_journey import advance_after_guided
+
+        user_id = _as_uuid(ctx.user_id)
+        if user_id is None:
+            return None
+        result = await ctx.db.execute(
+            select(LearningJourney)
+            .where(
+                LearningJourney.tutor_session_id == session.id,
+                LearningJourney.deleted_at.is_(None),
+            )
+            .order_by(LearningJourney.created_at.desc())
+            .limit(1)
+        )
+        journey = result.scalar_one_or_none()
+        if journey is None or journey.milestone != MILESTONE_GUIDING:
+            return None
+        advanced = await advance_after_guided(
+            ctx.db, user_id=user_id, tutor_session_id=session.id
+        )
+        if advanced is None:
+            return None
+        await ctx.db.commit()
+        return self._journey_card_data(advanced)
+
     async def _new_problem(
         self,
         question: str,
@@ -485,6 +572,7 @@ class SocraticSolverExecutor(SkillExecutor):
         image_file_ids: list[str] | None = None,
         image_sha: str | None = None,
         reading_plan: dict | None = None,
+        journey_mode: bool = False,
     ) -> AsyncGenerator[dict, None]:
         """V3（CHAIN-DESIGN §3.1）编排改造：`_gate_and_open` 两段化——
 
@@ -599,6 +687,23 @@ class SocraticSolverExecutor(SkillExecutor):
                 "stage": stage,
             }
         )
+
+        # ③.5 完整学习旅程：TutorSession 已落库后创建/绑定 journey，写 plan["journey"]，
+        # 并在 socratic_start 之后下发 journey_status 卡。默认关 → 零变化。
+        # 旅程失败只记日志，绝不阻断原引导回答（卡片可缺，回答必须成功）。
+        if journey_mode:
+            try:
+                journey = await self._create_journey_for_problem(session, question, ctx)
+                meta["journey_id"] = str(journey.id)
+                yield {"type": "card", "data": self._journey_card_data(journey)}
+            except Exception as exc:  # noqa: BLE001 - 旅程是增强能力，不得阻断教学
+                logger.warning(
+                    "socratic.journey_bind_failed",
+                    session_id=str(session.id),
+                    error=str(exc)[:200],
+                )
+                with contextlib.suppress(Exception):
+                    await ctx.db.rollback()
 
         # ④ TA 会话：跳过旧读题第一/二幕；有 golden 参考解时不启动后台求解。
         if ta_mode:
@@ -2350,6 +2455,22 @@ class SocraticSolverExecutor(SkillExecutor):
                 image_file_ids=image_file_ids or [],
             ):
                 yield ev
+            # 完整学习旅程：仅在 TA 真实完成（session.status=completed）且旅程仍
+            # 处于 guiding 时推进；旅程失败只记日志，绝不阻断原回答。
+            if session.status == STATUS_COMPLETED:
+                journey_card: dict[str, Any] | None = None
+                try:
+                    journey_card = await self._advance_journey_after_ta(session, ctx)
+                except Exception as exc:  # noqa: BLE001 - 旅程是增强能力
+                    logger.warning(
+                        "socratic.journey_advance_failed",
+                        session_id=str(session.id),
+                        error=str(exc)[:200],
+                    )
+                    with contextlib.suppress(Exception):
+                        await ctx.db.rollback()
+                if journey_card:
+                    yield {"type": "card", "data": journey_card}
             return
         # v4：reading 阶段仍由旧读题链路处理；读完进入 v4 后所有后续回合由新引擎接管
         from app.skills.socratic_solver.guided_v4.engine import handle_followup, is_v4_session
@@ -5644,6 +5765,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     db=ctx.db,
                     content_type="textbook",
                     scope="student",
+                    # 检索主体 ACL（Task 3）：排除同 scope 其他学生的私有上传
+                    viewer_id=ctx.user_id,
                 ),
                 timeout=2.5,
             )
@@ -8475,6 +8598,8 @@ class SocraticSolverExecutor(SkillExecutor):
                     request_id=ctx.request_id,
                     scope="student",  # 端隔离：引导底稿不得引用教师用书/超纲资料
                     content_type="textbook",  # 底稿只要教材正文解析，课标/参考无解题价值
+                    # 检索主体 ACL（Task 3）：排除同 scope 其他学生的私有上传
+                    viewer_id=ctx.user_id,
                 ),
                 timeout=2.5,
             )

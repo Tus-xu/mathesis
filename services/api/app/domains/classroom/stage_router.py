@@ -61,7 +61,11 @@ from app.models.course import COURSE_STATUS_READY, Course
 from app.models.database import background_session_factory, get_db
 from app.models.file import FileAsset
 from app.models.knowledge_point import KnowledgePoint
+from app.models.learning_journey import STATUS_ACTIVE as JOURNEY_STATUS_ACTIVE
+from app.models.learning_journey import LearningJourney
+from app.services import learning_journey as journey_service
 from app.services.geogebra_figure import build_ggb_payload, generate_ggb
+from app.services.learning_journey import JourneyConflict
 
 if TYPE_CHECKING:
     pass
@@ -1121,16 +1125,24 @@ class SessionCreateRequest(BaseModel):
     slide_count: int = Field(default=10, ge=MIN_SLIDES, le=MAX_SLIDES)
     mode: str = Field(default="sync", pattern="^(sync|review|topic)$")
     source_type: str = Field(
-        default="topic", pattern="^(topic|photo|file)$"
+        default="topic", pattern="^(topic|photo|file|journey)$"
     )  # 来源类型（历史筛选）
     source_ref: dict | None = (
         None  # 原件留存 {filename, page, region, raw_meta, status, retry_reason}
     )
+    # 完整学习旅程：绑定 journey 时以 journey.problem_text 作为生成主题
+    journey_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _need_source(self) -> SessionCreateRequest:
-        if self.course_id is None and not (self.topic or "").strip():
-            raise ValueError("course_id 与 topic 至少提供一个（OpenMAIC 语义：输入主题即可生成）")
+        if (
+            self.course_id is None
+            and self.journey_id is None
+            and not (self.topic or "").strip()
+        ):
+            raise ValueError(
+                "course_id、journey_id 与 topic 至少提供一个（OpenMAIC 语义：输入主题即可生成）"
+            )
         return self
 
 
@@ -2530,6 +2542,92 @@ def _emit(session_id: str, event_type: str, data: dict | None = None) -> None:
         logger.warning("classroom_event_publish_failed", session_id=session_id, type=event_type)
 
 
+def journey_id_from_source_ref(source_ref: dict | None) -> uuid.UUID | None:
+    """从课堂 source_ref 解析绑定旅程（无/非法一律 None，不抛错）。"""
+    raw = (source_ref or {}).get("journey_id")
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def evaluate_journey_classroom_gate(
+    session: ClassroomSession | Any,
+) -> tuple[bool, str | None]:
+    """学习旅程金标就绪门（独立于旧 ``ready``）。
+
+    只有同时满足以下条件，课堂才可作为旅程的可交付课堂：
+    - 会话状态为 ready；
+    - 页数齐全（与 outlines/请求页数一致，且无空页）；
+    - 没有 failed 页；
+    - verification.overall != failed（needs_review 可接受，但需如实展示）。
+    """
+    status = str(getattr(session, "status", "") or "")
+    slides = list(getattr(session, "slides", None) or [])
+    outlines = list(getattr(session, "outlines", None) or [])
+    expected = len(outlines) or int(getattr(session, "slide_count", 0) or 0)
+    verification = getattr(session, "verification", None) or {}
+
+    if status != "ready":
+        return False, f"classroom_status={status or 'unknown'}"
+    if not slides:
+        return False, "no_slides"
+    if any(slide is None for slide in slides):
+        return False, "missing_slide"
+    if expected and len(slides) != expected:
+        return False, f"slide_count_mismatch:{len(slides)}/{expected}"
+    # 先报告具体失败页（可行动），再回退到整体 failed
+    failed_pages = [
+        item
+        for item in (verification.get("per_slide") or [])
+        if isinstance(item, dict) and item.get("status") == "failed"
+    ]
+    if failed_pages:
+        return False, f"failed_pages:{len(failed_pages)}"
+    if str(verification.get("overall") or "") == "failed":
+        return False, "verification_failed"
+    return True, None
+
+
+async def _apply_journey_classroom_gate(
+    db: AsyncSession,
+    session: ClassroomSession,
+    *,
+    ready: bool,
+    reason: str | None,
+) -> None:
+    """把课堂生成结果回执给绑定旅程；失败不拖垮课堂生成主链路。"""
+    journey_id = journey_id_from_source_ref(session.source_ref)
+    if journey_id is None:
+        return
+    # 服务端复核绑定关系：source_ref 可由客户端提交，绝不据此更新他人旅程
+    bound = await db.scalar(
+        select(LearningJourney.id).where(
+            LearningJourney.id == journey_id,
+            LearningJourney.user_id == session.user_id,
+            LearningJourney.classroom_session_id == session.id,
+            LearningJourney.deleted_at.is_(None),
+        )
+    )
+    if bound is None:
+        return
+    try:
+        await journey_service.mark_classroom_ready(
+            db, journey_id, ready=ready, reason=reason
+        )
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.warning(
+            "journey_classroom_gate_failed",
+            session_id=str(session.id),
+            journey_id=str(journey_id),
+            error=str(exc)[:200],
+        )
+
+
 async def _run_generation(session_id: str) -> None:
     """后台生成任务（两段式；OpenMAIC 语义：topic 即可生成，course 为可选上下文）
 
@@ -2562,18 +2660,29 @@ async def _run_generation_inner(session_id: str) -> None:
                     session.status = "failed"
                     session.error = "课程不存在"
                     await db.commit()
+                    await _apply_journey_classroom_gate(
+                        db, session, ready=False, reason="classroom_failed:course_not_found"
+                    )
                     _emit(session_id, "status", {"status": "failed", "error": session.error})
                     return
                 if course.status != COURSE_STATUS_READY:
                     session.status = "failed"
                     session.error = "课程预处理未完成，请稍后再试"
                     await db.commit()
+                    await _apply_journey_classroom_gate(
+                        db, session, ready=False, reason="classroom_failed:course_not_ready"
+                    )
                     _emit(session_id, "status", {"status": "failed", "error": session.error})
                     return
 
             source_ref = dict(session.source_ref or {})
             parsed_source_text = await _load_parsed_source_text(source_ref, db)
-            generation_topic = resolve_generation_topic(session.title, parsed_source_text)
+            # 旅程课堂：用完整原题（不截断）作为生成主题；description 为补充要求
+            generation_topic = (
+                str(source_ref.get("journey_problem_text") or "").strip()
+                or resolve_generation_topic(session.title, parsed_source_text)
+            )
+            generation_description = str(source_ref.get("description") or "").strip()
             parse_quality = source_ref.get("parse_quality")
             parse_quality = parse_quality if isinstance(parse_quality, dict) else None
             condition_ledger = [
@@ -2609,7 +2718,9 @@ async def _run_generation_inner(session_id: str) -> None:
                 if verify_geometry_claims(coordinate_witness)["status"] != "verified":
                     coordinate_witness = None
             retrieval_plan = build_classroom_retrieval_plan(generation_topic, parse_quality)
-            evidence = await retrieve_classroom_evidence(retrieval_plan, db=db)
+            evidence = await retrieve_classroom_evidence(
+                retrieval_plan, db=db, viewer_id=session.user_id
+            )
             session.source_ref = attach_classroom_grounding(source_ref, evidence)
             if evidence["status"] == "blocked":
                 session.status = "failed"
@@ -2624,6 +2735,9 @@ async def _run_generation_inner(session_id: str) -> None:
                     },
                 }
                 await db.commit()
+                await _apply_journey_classroom_gate(
+                    db, session, ready=False, reason="classroom_failed:conditions_need_confirmation"
+                )
                 _emit(
                     session_id,
                     "status",
@@ -2696,6 +2810,7 @@ async def _run_generation_inner(session_id: str) -> None:
                     kp_table,
                     knowledge_cards,
                     topic=generation_topic or (session.title if course is None else ""),
+                    description=generation_description,
                     condition_ledger=condition_ledger,
                 )
                 session.status = "generating"
@@ -2876,6 +2991,9 @@ async def _run_generation_inner(session_id: str) -> None:
                         "（多为网络波动），请稍后重新生成"
                     )
                     await db.commit()
+                    await _apply_journey_classroom_gate(
+                        db, session, ready=False, reason="classroom_failed:provider_outage"
+                    )
                     _emit(session_id, "status", {"status": "failed", "error": session.error})
                     logger.warning(
                         "classroom_session_failed_provider_outage",
@@ -2982,6 +3100,12 @@ async def _run_generation_inner(session_id: str) -> None:
                 },
             }
             await db.commit()
+            # 旅程金标门：旧 ready 不再直接代表可交付，必须页数齐、无 failed 页、
+            # overall != failed；不过门则保持 classroom_pending 并写真实原因。
+            journey_ready, journey_reason = evaluate_journey_classroom_gate(session)
+            await _apply_journey_classroom_gate(
+                db, session, ready=journey_ready, reason=journey_reason
+            )
             _emit(
                 session_id,
                 "status",
@@ -3004,6 +3128,9 @@ async def _run_generation_inner(session_id: str) -> None:
                     s.status = "failed"
                     s.error = str(e)[:300]
                     await db.commit()
+                    await _apply_journey_classroom_gate(
+                        db, s, ready=False, reason=f"classroom_failed:{type(e).__name__}"
+                    )
         except Exception:
             pass
 
@@ -3017,8 +3144,13 @@ async def create_session(
     user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """创建 AI 数学课堂会话（OpenMAIC 语义：topic 即可；course_id 可选增强）"""
+    """创建 AI 数学课堂会话（OpenMAIC 语义：topic 即可；course_id 可选增强）
 
+    完整学习旅程扩展：携带 journey_id 时校验归属，以 journey.problem_text 作为
+    生成主题（完整原题，不截断），description 写入 source_ref 供生成使用；
+    会话 commit 后绑定旅程，旅程进入 classroom_pending（等金标就绪门）。
+    """
+    user_id = uuid.UUID(user["sub"])
     course = None
     if req.course_id is not None:
         course = await db.get(Course, req.course_id)
@@ -3027,19 +3159,53 @@ async def create_session(
         if course.status != COURSE_STATUS_READY:
             return ApiResponse(code=40901, message="课程预处理未完成，请稍后再试", data=None)
 
+    journey = None
+    if req.journey_id is not None:
+        journey = await journey_service.get_owned(db, req.journey_id, user_id)
+        if journey is None:
+            return ApiResponse(code=40400, message="旅程不存在", data=None)
+        if journey.status != JOURNEY_STATUS_ACTIVE:
+            return ApiResponse(code=40901, message="旅程已结束，不能创建课堂", data=None)
+        if journey.classroom_session_id is not None:
+            return ApiResponse(code=40901, message="该旅程已绑定课堂", data=None)
+
+    # 旅程课堂以完整原题为生成主题；普通课堂仍以输入主题为标题
+    topic = (req.topic or "").strip() or (journey.problem_text if journey else "")
+    source_ref = dict(req.source_ref or {})
+    if (req.description or "").strip():
+        source_ref["description"] = (req.description or "").strip()
+    if journey is not None:
+        source_ref["journey_id"] = str(journey.id)
+        source_ref["journey_problem_text"] = journey.problem_text
+    else:
+        # source_ref 是客户端自由字段：未通过 journey_id 校验前不得携带旅程绑定
+        source_ref.pop("journey_id", None)
+        source_ref.pop("journey_problem_text", None)
+
     # 无课程时以 topic 为标题（自由生成，对齐 OpenMAIC 首页输入即生成）
     session = ClassroomSession(
         course_id=req.course_id,
-        user_id=uuid.UUID(user["sub"]),
-        title=(course.title if course else (req.topic or "").strip())[:180] or "数学课堂",
+        user_id=user_id,
+        title=(course.title if course else topic)[:180] or "数学课堂",
         mode=req.mode,
         slide_count=req.slide_count,
         status="generating",
         source_type=req.source_type,
-        source_ref=req.source_ref,
+        source_ref=source_ref or None,
     )
     db.add(session)
     await db.commit()
+
+    if journey is not None:
+        # commit 后绑定：生成任务在绑定成功后才会被调度，避免就绪回执早于绑定
+        try:
+            await journey_service.bind_classroom(db, journey, session_id=session.id)
+            await db.commit()
+        except JourneyConflict as exc:
+            session.status = "failed"
+            session.error = str(exc)[:300]
+            await db.commit()
+            return ApiResponse(code=40901, message=str(exc), data=None)
     # 注意：不用 BackgroundTasks——本环境已证实其不触发（见 course_router 同款注释），
     # 任务型生成统一 create_task，请求返回即开跑（修"点击生成后干等 ~90s"）。
     import asyncio as _aio
@@ -3057,6 +3223,96 @@ async def create_session(
             "status": "generating",
         },
     )
+
+
+@router.post("/sessions/{session_id}/complete")
+async def complete_session(
+    session_id: uuid.UUID,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """旅程课堂完成回执（服务端时间是唯一完成事实）。
+
+    - owner/status 校验：非本人 404；课堂未 ready 409；
+    - 完成时间取服务端 UTC，重复调用返回首次时间（幂等）；
+    - LearningEvent 键 `journey:{journey_id}:classroom_completed`，只落一条。
+    """
+    user_id = uuid.UUID(user["sub"])
+    session = await db.get(ClassroomSession, session_id)
+    if session is None or session.user_id != user_id or session.deleted_at is not None:
+        return ApiResponse(code=40400, message="会话不存在", data=None)
+    if session.status != "ready":
+        return ApiResponse(code=40901, message="课堂尚未就绪，不能完成", data=None)
+
+    journey = (
+        await db.execute(
+            select(LearningJourney)
+            .where(
+                LearningJourney.classroom_session_id == session.id,
+                LearningJourney.user_id == user_id,
+                LearningJourney.deleted_at.is_(None),
+            )
+            .order_by(LearningJourney.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if journey is None:
+        return ApiResponse(code=40400, message="课堂未绑定学习旅程", data=None)
+
+    try:
+        updated = await journey_service.complete_classroom(
+            db, journey, at=datetime.now(UTC)
+        )
+    except JourneyConflict as exc:
+        await db.rollback()
+        return ApiResponse(code=40901, message=str(exc), data=None)
+
+    await db.commit()
+    journey_id = updated.id
+    completed_at = updated.classroom_completed_at
+    completed_iso = completed_at.isoformat() if completed_at else None
+
+    # 幂等学习事件（best-effort：事件失败不影响已落库的完成事实）
+    try:
+        from app.butler.event_bus import get_event_bus
+
+        await get_event_bus().emit(
+            db,
+            user_id=user_id,
+            event_type="classroom_completed",
+            source_type="classroom",
+            source_id=str(session.id),
+            payload={
+                "journey_id": str(journey_id),
+                "classroom_session_id": str(session.id),
+                "completed_at": completed_iso,
+            },
+            idempotency_key=f"journey:{journey_id}:classroom_completed",
+        )
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.info(
+            "journey_classroom_event_failed",
+            journey_id=str(journey_id),
+            error=str(exc)[:200],
+        )
+
+    fresh = await journey_service.get_owned(db, journey_id, user_id)
+    data = (
+        journey_service.public_snapshot(fresh, classroom_status=session.status)
+        if fresh is not None
+        else {"journey_id": str(journey_id)}
+    )
+    data.update(
+        {
+            "journey_id": str(journey_id),
+            "session_id": str(session.id),
+            "classroom_completed_at": completed_iso,
+            "completed_at": completed_iso,
+        }
+    )
+    return ApiResponse(code=0, message="ok", data=data)
 
 
 @router.get("/sessions")

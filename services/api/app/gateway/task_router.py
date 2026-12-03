@@ -101,8 +101,11 @@ async def create_task(
     user_id = uuid.UUID(user["sub"])
     if req.kind not in _CREATABLE_KINDS:
         return _err(40001, f"不支持的任务类型: {req.kind}")
-    idem = req.idempotency_key or f"auto:{uuid.uuid4()}"
-    idem = idem[:160]
+    # 客户端幂等键按用户命名空间隔离：A/B 同键不得复用/覆盖对方任务。
+    # tasks.idempotency_key 在数据库层全局唯一（om7_task_center），仅靠
+    # create_task 的 user_id 查询无法阻止跨用户同键插入，故必须在此收口。
+    raw_key = req.idempotency_key or f"auto:{uuid.uuid4()}"
+    idem = f"u:{user_id}:{raw_key}"[:160]
     task, created = await task_runner.create_task(
         db,
         user_id=user_id,

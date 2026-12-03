@@ -32,6 +32,8 @@
             v-for="m in chat.messages.value"
             :key="m.key"
             :msg="m"
+            :conversation-id="chat.activeConvId.value"
+            @journey-action="onJourneyAction"
             @clarify="sendText"
             @socratic-choice="onSocraticChoice"
             @regenerate="chat.regenerate"
@@ -107,6 +109,7 @@
         :rate-limited-until="upload.state.rateLimitedUntil"
         :kb-docs="selectedKbDocs"
         v-model:guided="guidedMode"
+        v-model:journey="journeyMode"
         v-model:thinking="chat.thinkingOn.value"
         v-model:webSearch="chat.webSearchOn.value"
         :web-search-enabled="chat.webSearchOptInEnabled.value"
@@ -136,7 +139,7 @@ import SuggestionsGrid from '@/components/chat/SuggestionsGrid.vue'
 import HomeLearningPanel from '@/components/student/HomeLearningPanel.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
 import { useFileUpload } from '@/components/chat/useFileUpload'
-import { useChat } from '@/composables/useChat'
+import { resolveSkillKeysForSend, useChat } from '@/composables/useChat'
 import { useLearningSnapshot } from '@/composables/useLearningSnapshot'
 import { studentApi } from '@/api'
 import { useConfirm } from '@/composables/useConfirm'
@@ -155,6 +158,12 @@ const guidedMode = ref(false)
 try { guidedMode.value = localStorage.getItem('ma_guided_solving') === '1' } catch { /* 隐私模式 */ }
 watch(guidedMode, (v) => {
   try { localStorage.setItem('ma_guided_solving', v ? '1' : '0') } catch { /* 隐私模式 */ }
+})
+// 完整学习旅程开关（Task 7）：默认关，localStorage 记忆；开启时引导式解题呈受控选中。
+const journeyMode = ref(false)
+try { journeyMode.value = localStorage.getItem('ma_learning_journey') === '1' } catch { /* 隐私模式 */ }
+watch(journeyMode, (v) => {
+  try { localStorage.setItem('ma_learning_journey', v ? '1' : '0') } catch { /* 隐私模式 */ }
 })
 const conv = useConvStore()
 const { confirm } = useConfirm()
@@ -210,8 +219,44 @@ const hasSocraticMessage = computed(() =>
   ),
 )
 watch(hasSocraticMessage, (guided) => {
-  if (guided) guidedMode.value = true
+  // 旅程模式开启时，历史 socratic 卡不得把 guided 开关“误点亮”并持久化到 ma_guided_solving
+  if (guided && !journeyMode.value) guidedMode.value = true
 }, { immediate: true })
+
+/** 当前会话里最新 journey_status 卡的 journey_id（用于后续消息的恢复与归属复核）。 */
+const activeJourneyId = computed(() => {
+  const msgs = chat.messages.value
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const cards = msgs[i]?.cards || []
+    for (let j = cards.length - 1; j >= 0; j--) {
+      const c = cards[j]
+      if ((c?.card_type || c?.type) === 'journey_status' && c.journey_id) {
+        return String(c.journey_id)
+      }
+    }
+  }
+  return ''
+})
+
+/** 旅程开启时随消息透传的上下文（关闭时返回空对象，现有行为零变化）。 */
+function journeySendOpts() {
+  if (!journeyMode.value) return {}
+  return {
+    journeyMode: true,
+    ...(activeJourneyId.value ? { journeyId: activeJourneyId.value } : {}),
+  }
+}
+
+/** 旅程卡事件：只做视图反馈与滚动，不复算业务状态（状态以服务端公开快照为准）。 */
+function onJourneyAction(type, payload) {
+  if (type === 'prepare') {
+    toast.success('个性化课堂已开始准备，完成后卡片会自动更新')
+  } else if (type === 'variant') {
+    scrollBottom(true)
+  } else if (type === 'submit' && payload?.errorRecorded) {
+    toast.info('这道错题已收录到错题本')
+  }
+}
 
 // ===== S1 首页 hero（V2 文档：首页即对话学习） =====
 import { useAuthStore } from '@/stores/auth'
@@ -465,8 +510,19 @@ function onSend(text) {
   })
   const kbIds = selectedKbDocs.value.map((d) => d.id)
   pendingDraftText = text
-  const skillKeys = guidedMode.value ? ['socratic'] : [...skillStore.activeKeys]
-  chat.doSend(text, { attachments: atts, displayText: text, skillKeys, kbDocIds: kbIds })
+  // 发送优先级：完整学习旅程 > 引导式解题 > 已点亮技能（journey/guided 都走 socratic）
+  const skillKeys = resolveSkillKeysForSend({
+    journeyMode: journeyMode.value,
+    guidedMode: guidedMode.value,
+    activeKeys: skillStore.activeKeys,
+  })
+  chat.doSend(text, {
+    attachments: atts,
+    displayText: text,
+    skillKeys,
+    kbDocIds: kbIds,
+    ...journeySendOpts(),
+  })
   // 不在这里清理：等后端 meta 到达再清。请求失败/断流时附件仍可重试，
   // 而不是“气泡里有图、重试却没图”。
   // 引用的知识库资料保持选中（ima 式）：后续追问继续携带，直到学生手动移除
@@ -515,6 +571,7 @@ function onSocraticChoice(payload) {
     tutorSessionId: payload?.sessionId || '',
     tutorStepNo: payload?.stepNo || null,
     skillKeys: ['socratic'],
+    ...journeySendOpts(),
   })
 }
 
@@ -554,6 +611,7 @@ function onInteractionSubmit(payload) {
       editCount: payload.editCount || 0, // sgv4 §3.5/R5：改选/编辑次数（脆弱掌握判据）
     },
     skillKeys: ['socratic'],
+    ...journeySendOpts(),
   })
 }
 

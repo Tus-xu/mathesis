@@ -1,0 +1,890 @@
+<template>
+  <!-- 完整学习旅程状态卡：阶段/进度/真实原因 + 按 can_* 可操作入口。
+       数据只来自服务端公开快照；变式答案/解析永不进入前端状态。 -->
+  <section
+    class="journey-card"
+    :class="{ 'is-done': isCompleted, 'is-paused': snapshot.status === 'paused' }"
+    :data-journey-card="journeyId"
+    :data-milestone="snapshot.milestone"
+  >
+    <header class="jc-head">
+      <span class="jc-badge">🧭 完整学习旅程</span>
+      <span class="jc-stage" data-journey-stage>{{ stageText }}</span>
+    </header>
+
+    <div v-if="snapshot.title" class="jc-title" :title="snapshot.title">{{ snapshot.title }}</div>
+
+    <div v-if="!isEnded" class="jc-track" aria-hidden="true">
+      <span
+        v-for="(step, i) in steps"
+        :key="step.key"
+        class="jc-step"
+        :class="{ done: stepDone(i), current: stepCurrent(i) }"
+      >
+        <i class="jc-dot"></i>
+        <span class="jc-step-label">{{ step.label }}</span>
+      </span>
+    </div>
+
+    <div v-if="reasonText" class="jc-reason" data-journey-reason>{{ reasonText }}</div>
+    <div v-if="error" class="jc-error" data-journey-error>{{ error }}</div>
+
+    <div class="jc-actions">
+      <button
+        v-if="snapshot.can_prepare"
+        type="button"
+        class="jc-btn primary"
+        data-journey-action="prepare"
+        :disabled="!!busy"
+        @click="onPrepare"
+      >{{ busy === 'prepare' ? '正在准备…' : '准备课堂' }}</button>
+      <button
+        v-if="canEnter"
+        type="button"
+        class="jc-btn primary"
+        data-journey-action="enter"
+        @click="onEnter"
+      >进入课堂</button>
+      <button
+        v-if="snapshot.can_complete"
+        type="button"
+        class="jc-btn"
+        data-journey-action="complete"
+        :disabled="!!busy"
+        @click="onComplete"
+      >{{ busy === 'complete' ? '完成中…' : '完成本课' }}</button>
+      <button
+        v-if="snapshot.can_variant && !variant"
+        type="button"
+        class="jc-btn"
+        data-journey-action="variant"
+        :disabled="!!busy"
+        @click="onVariant"
+      >{{ busy === 'variant' ? '生成中…' : '生成变式' }}</button>
+      <button
+        v-if="snapshot.can_report"
+        type="button"
+        class="jc-btn"
+        data-journey-action="report"
+        :disabled="!!busy"
+        @click="onReport"
+      >{{ reportOpen ? '收起报告' : '查看报告' }}</button>
+      <button
+        v-if="canPause"
+        type="button"
+        class="jc-btn ghost"
+        data-journey-action="pause"
+        :disabled="!!busy"
+        @click="onPause"
+      >暂停</button>
+      <button
+        v-if="canExit"
+        type="button"
+        class="jc-btn ghost"
+        data-journey-action="exit"
+        :disabled="!!busy"
+        @click="onExit"
+      >退出旅程</button>
+    </div>
+
+    <div v-if="variant" class="jc-practice" data-journey-variant>
+      <div class="jc-practice-label">针对性变式 · 作答后看真实判答</div>
+      <div class="jc-stem">
+        <MarkdownView :text="variant.question_text" :zoomable="false" />
+      </div>
+      <div v-if="variant.options.length" class="jc-options">
+        <button
+          v-for="(opt, oi) in variant.options"
+          :key="oi"
+          type="button"
+          class="jc-option"
+          :class="{ picked: selectedOption === oi, disabled: !!attemptResult }"
+          :disabled="!!attemptResult || busy === 'submit'"
+          @click="selectOption(oi)"
+        >
+          <span class="jc-option-key">{{ optionKey(oi) }}</span>
+          <span class="jc-option-body"><MarkdownView :text="String(opt)" :zoomable="false" /></span>
+        </button>
+      </div>
+      <textarea
+        v-else
+        v-model="freeAnswer"
+        class="jc-free"
+        rows="2"
+        maxlength="500"
+        placeholder="写下你的答案"
+        :disabled="!!attemptResult"
+      ></textarea>
+      <div v-if="!attemptResult" class="jc-submit-row">
+        <span v-if="isCompleted" class="jc-practice-note">本次作答已完成，打开报告查看真实判答与解析</span>
+        <button
+          v-else
+          type="button"
+          class="jc-btn primary"
+          data-journey-action="submit"
+          :disabled="!canSubmit"
+          @click="onSubmit"
+        >{{ busy === 'submit' ? '判答中…' : '提交作答' }}</button>
+      </div>
+      <div v-else class="jc-result" :class="attemptResult.verdict" data-journey-result>
+        <div class="jc-result-head">{{ verdictText }}</div>
+        <div v-if="attemptResult.explanation" class="jc-result-exp">
+          <MarkdownView :text="attemptResult.explanation" :zoomable="false" />
+        </div>
+        <div v-if="attemptResult.errorRecorded" class="jc-result-note">已收录到错题本</div>
+      </div>
+    </div>
+
+    <div v-if="reportOpen && report" class="jc-report" data-journey-report>
+      <div class="jc-report-title">学习报告</div>
+      <div v-for="s in report.stages || []" :key="s.stage" class="jc-report-row">
+        <span class="jc-report-dot" :class="{ done: s.done }"></span>
+        <span class="jc-report-label">{{ s.label }}</span>
+        <span class="jc-report-state">{{ s.done ? '已完成' : '未发生' }}</span>
+      </div>
+      <div v-if="report.attempt" class="jc-report-attempt">
+        作答：{{ verdictZh(report.attempt.verdict) }}
+      </div>
+      <div v-for="(c, i) in report.caveats || []" :key="i" class="jc-caveat">{{ c }}</div>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import MarkdownView from '@/components/MarkdownView.vue'
+import { journeyApi, publicVariant } from '@/api/journey'
+import { uuid } from '@/utils/uuid'
+
+const POLL_MS = 4000
+const TERMINAL_STATUSES = new Set(['completed', 'paused', 'exited'])
+const TERMINAL_MILESTONES = new Set(['completed'])
+
+const props = defineProps({
+  card: { type: Object, required: true },
+  conversationId: { type: String, default: '' },
+})
+const emit = defineEmits([
+  'prepare', 'enter', 'complete', 'variant', 'submit', 'report', 'pause', 'exit',
+])
+
+const router = useRouter()
+
+const STEPS = [
+  { key: 'guided', label: '引导' },
+  { key: 'classroom', label: '课堂' },
+  { key: 'variant', label: '变式' },
+  { key: 'report', label: '报告' },
+]
+const STAGE_INDEX = {
+  guiding: 0,
+  guided_completed: 1,
+  classroom_pending: 1,
+  classroom_ready: 1,
+  in_classroom: 1,
+  classroom_completed: 2,
+  practicing: 2,
+  completed: 3,
+}
+const MILESTONE_ZH = {
+  guiding: 'AI 正在一步步引导你解这道题',
+  guided_completed: '引导完成 · 可以准备你的个性化课堂',
+  classroom_pending: '正在为你准备个性化课堂',
+  classroom_ready: '课堂已就绪，可以进入学习',
+  in_classroom: '课堂进行中',
+  classroom_completed: '课堂完成 · 来做一道针对性变式',
+  practicing: '变式已就绪，作答后看真实判答',
+  completed: '旅程已完成 · 查看真实学习报告',
+}
+
+function normalizeSnapshot(raw) {
+  const d = raw && typeof raw === 'object' ? raw : {}
+  return {
+    journey_id: String(d.journey_id || ''),
+    status: String(d.status || 'active'),
+    milestone: String(d.milestone || 'guiding'),
+    title: String(d.title || ''),
+    classroom_session_id: d.classroom_session_id ? String(d.classroom_session_id) : '',
+    classroom_status: d.classroom_status ? String(d.classroom_status) : '',
+    can_prepare: !!d.can_prepare,
+    can_enter: !!d.can_enter,
+    can_complete: !!d.can_complete,
+    can_variant: !!d.can_variant,
+    can_report: !!d.can_report,
+    reason: d.reason ? String(d.reason) : '',
+    version: Number(d.version) || 0,
+    variant: publicVariant(d.variant),
+  }
+}
+
+const snapshot = ref(normalizeSnapshot(props.card))
+const variant = ref(publicVariant(props.card?.variant))
+const attemptResult = ref(null)
+const report = ref(null)
+const reportOpen = ref(false)
+const busy = ref('')
+const error = ref('')
+const selectedOption = ref(-1)
+const freeAnswer = ref('')
+
+let pollTimer = null
+let pollBusy = false
+let disposed = false
+let clientAttemptId = ''
+
+const journeyId = computed(() => snapshot.value.journey_id)
+const steps = STEPS
+const isCompleted = computed(
+  () => snapshot.value.milestone === 'completed' || snapshot.value.status === 'completed',
+)
+const isEnded = computed(
+  () => ['exited', 'completed'].includes(snapshot.value.status) || isCompleted.value,
+)
+const canEnter = computed(
+  () => snapshot.value.can_enter && !!snapshot.value.classroom_session_id,
+)
+const canPause = computed(
+  () => snapshot.value.status === 'active' && snapshot.value.milestone !== 'completed',
+)
+// 已暂停/待复核仍允许显式退出（后端允许 paused→exited；completed/exited 为终态）
+const canExit = computed(
+  () => ['active', 'paused', 'needs_review'].includes(snapshot.value.status),
+)
+const stageText = computed(() => {
+  if (snapshot.value.status === 'paused') return '旅程已暂停（进度已保存）'
+  if (snapshot.value.status === 'exited') return '旅程已退出'
+  if (snapshot.value.status === 'needs_review') return '课堂质量未达交付标准，暂不能进入'
+  return MILESTONE_ZH[snapshot.value.milestone] || '学习旅程进行中'
+})
+const stageIndex = computed(() => STAGE_INDEX[snapshot.value.milestone] ?? 0)
+
+function stepDone(i) {
+  return isCompleted.value || i < stageIndex.value
+}
+function stepCurrent(i) {
+  return !isCompleted.value && i === stageIndex.value
+}
+
+const REASON_RULES = [
+  [/classroom_status=generating/, () => '课堂正在后台生成，完成后会自动更新'],
+  [/classroom_status=failed/, () => '课堂生成失败，可回到对话重试'],
+  [/classroom_status=/, () => '课堂还在准备中，请稍候'],
+  [/no_slides|missing_slide|slide_count_mismatch/, () => '课堂内容还不完整，暂不能交付'],
+  [/failed_pages:(\d+)/, (m) => `有 ${m[1]} 页未通过数学校验，暂不能交付`],
+  [/verification_failed/, () => '课堂未通过质量校验，暂不能交付'],
+  [/classroom_failed/, () => '课堂生成中断，可稍后重试'],
+]
+const reasonText = computed(() => {
+  const reason = snapshot.value.reason
+  if (!reason) return ''
+  for (const [re, zh] of REASON_RULES) {
+    const m = reason.match(re)
+    if (m) return zh(m)
+  }
+  return '状态更新中，请稍后刷新'
+})
+
+const verdictText = computed(() => {
+  const v = attemptResult.value?.verdict
+  return {
+    correct: '回答正确',
+    wrong: '回答有误',
+    partial: '部分正确',
+    pending_review: '已提交，等待复核',
+  }[v] || '已提交'
+})
+function verdictZh(v) {
+  return {
+    correct: '正确',
+    wrong: '错误',
+    partial: '部分正确',
+    pending_review: '待复核',
+  }[v] || '未判定'
+}
+const canSubmit = computed(() => {
+  if (!variant.value || attemptResult.value || busy.value) return false
+  // 已完成的旅程不再接受新作答（服务端会 409）；结果看报告，不伪造可作答状态
+  if (isCompleted.value) return false
+  if (variant.value.options.length) return selectedOption.value >= 0
+  return freeAnswer.value.trim().length > 0
+})
+
+function optionKey(oi) {
+  return 'ABCDEF'[oi] || String(oi + 1)
+}
+function selectOption(oi) {
+  if (attemptResult.value || busy.value === 'submit') return
+  selectedOption.value = oi
+}
+
+function applySnapshot(raw) {
+  const next = normalizeSnapshot(raw)
+  if (!next.journey_id) next.journey_id = journeyId.value
+  snapshot.value = next
+  if (!variant.value && next.variant) variant.value = next.variant
+  syncPolling()
+}
+
+async function refreshSnapshot() {
+  if (disposed || !journeyId.value || pollBusy) return
+  pollBusy = true
+  try {
+    const data = await journeyApi.get(journeyId.value)
+    if (!disposed && data) applySnapshot(data)
+  } catch {
+    // 轮询失败保留旧快照：不猜测状态、不伪造完成
+  } finally {
+    pollBusy = false
+  }
+}
+
+function shouldPoll() {
+  return !!journeyId.value
+    && !TERMINAL_STATUSES.has(snapshot.value.status)
+    && !TERMINAL_MILESTONES.has(snapshot.value.milestone)
+}
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+function syncPolling() {
+  if (shouldPoll() && !pollTimer) pollTimer = setInterval(refreshSnapshot, POLL_MS)
+  else if (!shouldPoll()) stopPolling()
+}
+
+async function runAction(kind, fn) {
+  if (busy.value) return
+  busy.value = kind
+  error.value = ''
+  try {
+    await fn()
+  } catch (e) {
+    error.value = e?.message || '操作失败，请稍后重试'
+  } finally {
+    busy.value = ''
+  }
+}
+
+function onPrepare() {
+  runAction('prepare', async () => {
+    const data = await journeyApi.prepareClassroom(journeyId.value)
+    const sessionId = String(data?.session_id || data?.sessionId || '')
+    if (sessionId) {
+      snapshot.value = {
+        ...snapshot.value,
+        classroom_session_id: sessionId,
+        classroom_status: 'generating',
+        can_prepare: false,
+        reason: '课堂正在后台生成，完成后会自动更新',
+      }
+    }
+    emit('prepare', { journeyId: journeyId.value, sessionId })
+    await refreshSnapshot()
+    syncPolling()
+  })
+}
+
+function onEnter() {
+  const sessionId = snapshot.value.classroom_session_id
+  if (!sessionId) {
+    error.value = '课堂还未准备好'
+    return
+  }
+  const returnPath = props.conversationId ? `/dialog/${props.conversationId}` : '/dialog'
+  const url = `/dual/${encodeURIComponent(sessionId)}`
+    + `?journey_id=${encodeURIComponent(journeyId.value)}`
+    + `&return=${encodeURIComponent(returnPath)}`
+  emit('enter', { journeyId: journeyId.value, sessionId, url })
+  router.push(url)
+}
+
+function onComplete() {
+  const sessionId = snapshot.value.classroom_session_id
+  if (!sessionId) return
+  runAction('complete', async () => {
+    const data = await journeyApi.completeClassroom(sessionId)
+    const completedAt = data?.classroom_completed_at || data?.completed_at || ''
+    emit('complete', { sessionId, completedAt })
+    await refreshSnapshot()
+  })
+}
+
+function onVariant() {
+  runAction('variant', async () => {
+    const data = await journeyApi.variant(journeyId.value)
+    const next = publicVariant(data)
+    if (!next) throw new Error('变式生成失败，请稍后重试')
+    variant.value = next
+    selectedOption.value = -1
+    freeAnswer.value = ''
+    attemptResult.value = null
+    clientAttemptId = ''
+    emit('variant', { journeyId: journeyId.value, variant: next })
+    await refreshSnapshot()
+  })
+}
+
+function currentAnswer() {
+  if (variant.value?.options?.length) return optionKey(selectedOption.value)
+  return freeAnswer.value.trim()
+}
+
+function onSubmit() {
+  if (!canSubmit.value) return
+  if (!clientAttemptId) clientAttemptId = uuid()
+  const answer = currentAnswer()
+  runAction('submit', async () => {
+    const data = await journeyApi.attempt(journeyId.value, {
+      answer,
+      client_attempt_id: clientAttemptId,
+    })
+    attemptResult.value = {
+      verdict: String(data?.verdict || ''),
+      score: data?.score ?? null,
+      method: String(data?.method || ''),
+      explanation: String(data?.explanation || ''),
+      errorRecorded: !!data?.error_recorded,
+    }
+    emit('submit', { journeyId: journeyId.value, ...attemptResult.value, answer })
+    await refreshSnapshot()
+  })
+}
+
+function onReport() {
+  if (reportOpen.value && report.value) {
+    reportOpen.value = false
+    return
+  }
+  if (report.value) {
+    reportOpen.value = true
+    return
+  }
+  runAction('report', async () => {
+    const data = await journeyApi.report(journeyId.value)
+    report.value = data && typeof data === 'object' ? data : null
+    reportOpen.value = !!report.value
+    emit('report', { journeyId: journeyId.value, report: report.value })
+  })
+}
+
+function onPause() {
+  runAction('pause', async () => {
+    const data = await journeyApi.pause(journeyId.value)
+    if (data) applySnapshot(data)
+    emit('pause', { journeyId: journeyId.value })
+  })
+}
+
+function onExit() {
+  runAction('exit', async () => {
+    const data = await journeyApi.exit(journeyId.value)
+    if (data) applySnapshot(data)
+    emit('exit', { journeyId: journeyId.value })
+  })
+}
+
+onMounted(() => {
+  refreshSnapshot()
+  syncPolling()
+})
+onBeforeUnmount(() => {
+  disposed = true
+  stopPolling()
+})
+</script>
+
+<style scoped>
+.journey-card {
+  margin-top: 12px;
+  padding: 16px 18px 15px;
+  border: 1px solid #e3e8f8;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(6, 182, 212, 0.08) 0%, transparent 58%),
+    linear-gradient(180deg, #ffffff 0%, #fafbff 100%);
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.07);
+}
+.journey-card.is-done {
+  border-color: rgba(5, 150, 105, 0.28);
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(16, 185, 129, 0.09) 0%, transparent 58%),
+    linear-gradient(180deg, #ffffff 0%, #f8fdf9 100%);
+}
+.journey-card.is-paused {
+  border-color: #e5e7eb;
+  background: #fbfbfc;
+}
+.jc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.jc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.24);
+}
+.jc-stage {
+  font-size: 13px;
+  font-weight: 700;
+  color: #312e81;
+}
+.journey-card.is-paused .jc-stage,
+.journey-card.is-done .jc-stage {
+  color: #475467;
+}
+.jc-title {
+  margin-top: 9px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #1f2937;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jc-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.jc-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: #f1f3fa;
+  color: #98a2b3;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.jc-step:not(:last-child)::after {
+  content: '›';
+  margin-left: 2px;
+  color: #c4c9d6;
+  font-weight: 800;
+}
+.jc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #cbd2e1;
+  flex: 0 0 auto;
+}
+.jc-step.current {
+  background: #eef2ff;
+  color: #4f46e5;
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.18);
+}
+.jc-step.current .jc-dot {
+  background: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+.jc-step.done {
+  background: #ecfdf5;
+  color: #047857;
+}
+.jc-step.done .jc-dot {
+  background: #10b981;
+}
+.jc-reason {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: #92400e;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.jc-error {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  color: #b91c1c;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.jc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.jc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 15px;
+  border-radius: 12px;
+  border: 1px solid #d6dcf1;
+  background: #fff;
+  color: #4338ca;
+  font-family: var(--font, inherit);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.jc-btn:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #f5f7ff;
+  transform: translateY(-1px);
+}
+.jc-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+.jc-btn.primary {
+  border: none;
+  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.26);
+}
+.jc-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4338ca 0%, #0891b2 100%);
+}
+.jc-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #667085;
+}
+.jc-btn.ghost:hover:not(:disabled) {
+  background: #f2f4f7;
+  border-color: #e4e7ec;
+}
+.jc-practice {
+  margin-top: 14px;
+  padding: 13px 14px 12px;
+  border-radius: 14px;
+  border: 1px solid #e5e9f8;
+  background: #fff;
+}
+.jc-practice-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0891b2;
+  letter-spacing: 0.02em;
+  margin-bottom: 8px;
+}
+.jc-stem {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #1f2937;
+}
+.jc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+}
+.jc-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #e4e7f2;
+  border-radius: 12px;
+  background: #fff;
+  color: #1f2937;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.jc-option:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #f8f9ff;
+}
+.jc-option.picked {
+  border-color: #4f46e5;
+  background: #eef2ff;
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.16);
+}
+.jc-option.disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+.jc-option:disabled {
+  cursor: default;
+}
+.jc-option-key {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+.jc-option.picked .jc-option-key {
+  background: #4f46e5;
+  color: #fff;
+}
+.jc-option-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.jc-free {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e4e7f2;
+  border-radius: 12px;
+  outline: none;
+  resize: vertical;
+  font-family: var(--font, inherit);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #1f2937;
+  background: #fff;
+}
+.jc-free:focus {
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.08);
+}
+.jc-submit-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 10px;
+}
+.jc-practice-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: #047857;
+}
+.jc-result {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #e4e7f2;
+  background: #fbfcff;
+}
+.jc-result.correct {
+  border-color: rgba(5, 150, 105, 0.3);
+  background: #ecfdf5;
+}
+.jc-result.wrong {
+  border-color: rgba(217, 119, 6, 0.32);
+  background: #fffbeb;
+}
+.jc-result-head {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #1f2937;
+}
+.jc-result.correct .jc-result-head {
+  color: #047857;
+}
+.jc-result.wrong .jc-result-head {
+  color: #b45309;
+}
+.jc-result-exp {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #344054;
+}
+.jc-result-note {
+  margin-top: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #b45309;
+}
+.jc-report {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e5e9f8;
+  background: #fff;
+}
+.jc-report-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #312e81;
+  margin-bottom: 8px;
+}
+.jc-report-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
+  color: #475467;
+}
+.jc-report-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd2e1;
+}
+.jc-report-dot.done {
+  background: #10b981;
+}
+.jc-report-label {
+  font-weight: 600;
+}
+.jc-report-state {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: #98a2b3;
+}
+.jc-report-attempt {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2937;
+}
+.jc-caveat {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #eaecf0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: #667085;
+}
+@media (max-width: 640px) {
+  .journey-card {
+    padding: 14px 13px 13px;
+    border-radius: 14px;
+  }
+  .jc-track {
+    flex-wrap: wrap;
+  }
+  .jc-actions .jc-btn {
+    flex: 1 1 auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jc-btn,
+  .jc-option {
+    transition: none;
+  }
+}
+</style>

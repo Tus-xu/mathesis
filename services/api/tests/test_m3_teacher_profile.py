@@ -82,7 +82,7 @@ def test_alembic_single_head():
     code = (
         "from alembic.config import Config; from alembic.script import ScriptDirectory; "
         "sd=ScriptDirectory.from_config(Config('alembic.ini')); "
-        "heads=sd.get_heads(); assert heads==['curriculum_001_topic_layer'], heads; print(heads)"
+        "heads=sd.get_heads(); assert heads==['jrn_001_learning_journey'], heads; print(heads)"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
@@ -92,7 +92,7 @@ def test_alembic_single_head():
         env=dict(os.environ),
     )
     assert result.returncode == 0, result.stderr
-    assert "curriculum_001_topic_layer" in result.stdout, result.stderr
+    assert "jrn_001_learning_journey" in result.stdout, result.stderr
 
 
 def test_model_has_m3_tables():
