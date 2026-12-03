@@ -1459,6 +1459,9 @@ onMounted(() => {
   .pc-home__row-desc { display: none; }
   .pc-home__row-side { width: auto; }
 }
+@media (max-width: 900px) {
+  .pc-home__composer-wrap { padding-right: 64px; }
+}
 @media (max-width: 760px) {
   .pc-home__inner { padding: 8px 14px 24px; }
   .pc-home__hero { flex-direction: column; gap: 10px; }

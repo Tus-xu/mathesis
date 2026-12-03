@@ -10,6 +10,7 @@
  * - 保存状态来自服务端持久化时间（deck.updated_at）。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   useDeckEditorStore,
   isCoverSlide,
@@ -34,6 +35,7 @@ import { addFiles, useConversation } from './conversation/useConversation'
 import { useToastStore } from '@/stores/toast'
 import type { DeckSlide, SlideElement } from '@/features/teacher-prep-center/api/deckApi'
 
+const router = useRouter()
 const store = useDeckEditorStore()
 const prep = usePrepSessionStore()
 const toast = useToastStore()
@@ -44,13 +46,15 @@ const drawOpen = ref(false)
 const { insert: insertDrawing, busy: drawingBusy, lastDrawingFile } = useDrawingInsert()
 const chat = useConversation()
 function onDrawingInsert(payload: V3DrawInsert) { void insertDrawing(payload) }
-function sendDrawingToAi() {
+async function sendDrawingToAi() {
   if (!lastDrawingFile.value) {
     toast.info('请先在绘图工作台画一张图并插入当前页')
     return
   }
-  void addFiles([lastDrawingFile.value])
+  await addFiles([lastDrawingFile.value])
   chat.state.draft = `请把我刚插入第 ${store.currentIndex + 1} 页的手绘图象作为例题配图，补充一个简短的例题讲解片段。`
+  const sid = prep.currentSessionId
+  if (sid) void router.push(`/teacher-v3/prep/w/${sid}/classroom`)
   toast.success('已把绘图加入对话附件，可继续补充要求')
 }
 const publishSessionId = computed(() => prep.currentSessionId || '')
