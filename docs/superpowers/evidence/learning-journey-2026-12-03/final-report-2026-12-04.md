@@ -27,6 +27,7 @@
 | 项 | 结果 |
 |---|---|
 | 后端 journey/classroom/TA 12 文件 | 164 passed |
+| 后端全量 `pytest tests` | 未完成：进程在非本轮用例处长时间无进展，已停止；以 targeted 164 为准 |
 | 前端全量 | 126 files / 1288 tests passed |
 | 前端 typecheck / build | passed（build 21.03s） |
 | 课堂 TTS 运行态 | `voice=xiaoxiao`，200 `audio/mpeg`，21,024 bytes，`consoleErrors=[]` |
