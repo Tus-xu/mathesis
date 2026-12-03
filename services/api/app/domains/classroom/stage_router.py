@@ -162,6 +162,14 @@ ${knowledge_cards}
 _MATH_CONTENT_PROMPT = """\
 你是高中数学主讲老师。为下面这一页幻灯片写出可渲染的课堂内容。
 
+【本课唯一题目（若不为空：必须逐字沿用，禁止替换、改写或另起例题）】
+${problem_context}
+
+【题目一致性硬纪律】
+- 所有例题、求导、表格、图像、结论必须围绕上述唯一题目；禁止把其他函数/其他题目作为本课主例。
+- 只有标题含“易错/辨析”的页面可以引用其他函数作为反例，且必须明确标注“反例”，不得替换本课主例。
+- 若“本课唯一题目”为空，则按本页大纲主题独立讲解。
+
 【本页大纲】
 （大纲中已明确本页必须包含的 blocks 种类与图形种类，你必须严格遵守 required_blocks 字段，缺一类即视为课堂不完整，直接失败）
 ${outline_json}
@@ -1432,7 +1440,10 @@ def _fallback_outline(course: Course | None, slide_count: int, topic: str = "") 
 
 
 async def _gen_slide_content(
-    outline: dict, knowledge_cards: str, verification_feedback: str = ""
+    outline: dict,
+    knowledge_cards: str,
+    verification_feedback: str = "",
+    problem_text: str = "",
 ) -> dict:
     """单页内容生成（V4 执行门版）。
 
@@ -1471,6 +1482,10 @@ async def _gen_slide_content(
         prompt_args: dict[str, Any] = {
             "outline_json": outline,
             "knowledge_cards": knowledge_cards[:1500],
+            "problem_context": (
+                problem_text.strip()[:2000]
+                or "（无固定题目：按本页大纲主题独立讲解）"
+            ),
         }
         if extra_instruction:
             prompt_args["extra_instruction"] = extra_instruction
@@ -2394,6 +2409,7 @@ async def _gen_single_slide(
     coordinate_witness: dict | None,
     user_id: str,
     db: AsyncSession,
+    problem_text: str = "",
 ) -> tuple[dict, str, str]:
     """生成单页内容 + 数学验证闭环 + 图形附加（页间无依赖，可并发执行）。
 
@@ -2402,7 +2418,9 @@ async def _gen_single_slide(
     """
     from app.domains.classroom.math_verifier import verify_slide
 
-    content = await _gen_slide_content(outline, knowledge_cards)
+    content = await _gen_slide_content(
+        outline, knowledge_cards, problem_text=problem_text
+    )
     slide_dict = {
         "order": outline["order"],
         "title": outline["title"],
@@ -2441,6 +2459,7 @@ async def _gen_single_slide(
                 outline,
                 knowledge_cards,
                 verification_feedback=verification_feedback,
+                problem_text=problem_text,
             )
             slide_dict["blocks"] = content["blocks"]
             slide_dict["narration"] = content["narration"]
@@ -2450,6 +2469,17 @@ async def _gen_single_slide(
                 slide_dict["geometry_claims"], coordinate_witness
             )
         vr = verify_slide(slide_dict)
+        drift = journey_problem_drift(slide_dict, problem_text)
+        if drift:
+            slide_dict["problem_drift"] = drift
+            verification_feedback = (
+                "【题目一致性错误】本页使用了与本课唯一题目不一致的函数 "
+                + drift
+                + "。必须围绕“本课唯一题目”重新生成本页全部例题/推导/表格/图像，"
+                "禁止替换主例；只有易错辨析页可引用反例并标注“反例”。"
+            )
+            continue
+        slide_dict.pop("problem_drift", None)
         if vr["status"] != "failed":
             break
         verification_feedback = str(vr.get("detail") or "数学验证失败，请逐条复核题设。")
@@ -2553,6 +2583,78 @@ def journey_id_from_source_ref(source_ref: dict | None) -> uuid.UUID | None:
         return None
 
 
+_PROBLEM_DRIFT_EXEMPT_TITLE = ("易错", "辨析", "小结", "导入")
+
+
+def _normalize_math_expr(text: str) -> str:
+    """把 LaTeX / Unicode / 纯文本数学式归一成可比较的紧凑串（只用于一致性检测）。"""
+    s = str(text or "")
+    s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    s = _re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"((\1)/(\2))", s)
+    s = s.replace("\\left", "").replace("\\right", "")
+    s = s.replace("\\cdot", "*").replace("\\times", "*")
+    s = s.replace("−", "-").replace("–", "-").replace("—", "-")
+    s = s.replace("⅓", "1/3").replace("⅔", "2/3").replace("⅕", "1/5")
+    sup = {"⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9"}
+    s = "".join(sup.get(ch, ch) for ch in s)
+    s = s.replace("^", "")
+    s = _re.sub(r"[${}\s]", "", s)
+    s = s.replace("\\", "")
+    return s.lower()
+
+
+def _extract_fx_bodies(text: str) -> list[str]:
+    """抽取文本中的 f(x)=... 函数体；只用于检测是否换了主例。"""
+    bodies: list[str] = []
+    for match in _re.finditer(r"f\s*\(\s*x\s*\)\s*=\s*([^，。；;,\n]+)", str(text or "")):
+        body = _re.split(r"[\u4e00-\u9fff]", match.group(1))[0].strip()
+        if body:
+            bodies.append(body)
+    return bodies
+
+
+def journey_problem_drift(slide: dict | Any, problem_text: str) -> str | None:
+    """旅程课堂题目一致性检测：非易错/小结页不得把主例换成另一个 f(x)。
+
+    返回 None 表示一致或无法判定；返回字符串为漂移的证据（f(x)=...）。
+    只在旅程绑定课堂启用，不影响非旅程课堂。
+    """
+    source = str(problem_text or "").strip()
+    if not source:
+        return None
+    title = str((slide or {}).get("title") or "") if isinstance(slide, dict) else ""
+    if any(key in title for key in _PROBLEM_DRIFT_EXEMPT_TITLE):
+        return None
+    source_bodies = [_normalize_math_expr(b) for b in _extract_fx_bodies(source)]
+    source_bodies = [b for b in source_bodies if b]
+    if not source_bodies:
+        return None
+
+    parts: list[str] = []
+    for block in (slide.get("blocks") or []) if isinstance(slide, dict) else []:
+        if not isinstance(block, dict):
+            continue
+        for key in ("text", "latex", "question", "analysis", "answer", "body", "caption"):
+            value = block.get(key)
+            if value:
+                parts.append(str(value))
+    if isinstance(slide, dict) and slide.get("narration"):
+        parts.append(str(slide.get("narration")))
+    text = "\n".join(parts)
+    bodies = _extract_fx_bodies(text)
+    if not bodies:
+        normalized = _normalize_math_expr(text)
+        return None if any(s in normalized for s in source_bodies) else None
+    for body in bodies:
+        normalized = _normalize_math_expr(body)
+        if not normalized:
+            continue
+        if any(s in normalized or normalized in s for s in source_bodies):
+            continue
+        return f"f(x)={body.strip()[:80]}"
+    return None
+
+
 def evaluate_journey_classroom_gate(
     session: ClassroomSession | Any,
 ) -> tuple[bool, str | None]:
@@ -2586,6 +2688,11 @@ def evaluate_journey_classroom_gate(
     ]
     if failed_pages:
         return False, f"failed_pages:{len(failed_pages)}"
+    drifted_pages = [
+        item for item in slides if isinstance(item, dict) and item.get("problem_drift")
+    ]
+    if drifted_pages:
+        return False, f"problem_drift:{len(drifted_pages)}"
     if str(verification.get("overall") or "") == "failed":
         return False, "verification_failed"
     return True, None
@@ -2713,6 +2820,12 @@ async def _run_generation_inner(session_id: str) -> None:
             generation_topic = (
                 str(source_ref.get("journey_problem_text") or "").strip()
                 or resolve_generation_topic(session.title, parsed_source_text)
+            )
+            # 旅程课堂：把完整原题下发给每一页内容生成，禁止页间换题/换函数
+            page_problem_text = (
+                str(source_ref.get("journey_problem_text") or "").strip()
+                if journey_id_from_source_ref(source_ref) is not None
+                else ""
             )
             generation_description = str(source_ref.get("description") or "").strip()
             parse_quality = source_ref.get("parse_quality")
@@ -2888,6 +3001,7 @@ async def _run_generation_inner(session_id: str) -> None:
                                     coordinate_witness=coordinate_witness,
                                     user_id=str(session.user_id),
                                     db=pdb,
+                                    problem_text=page_problem_text,
                                 ),
                                 timeout=480.0,
                             )
@@ -3821,6 +3935,11 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
                 "prompt_context": "",
             }
             # 重生成上下文：该页大纲携带的已确认题目条件（无整课知识卡，避免超预算）
+            page_problem_text = (
+                str((session.source_ref or {}).get("journey_problem_text") or "").strip()
+                if journey_id_from_source_ref(session.source_ref) is not None
+                else ""
+            )
             conditions = [
                 str(c).strip() for c in (outline.get("source_conditions") or []) if str(c).strip()
             ]
@@ -3838,6 +3957,7 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
                     coordinate_witness=None,
                     user_id=user_id,
                     db=db,
+                    problem_text=page_problem_text,
                 ),
                 timeout=480.0,
             )

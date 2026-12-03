@@ -1075,6 +1075,25 @@ async def _build_chat_stream(
                     ),
                 },
             )
+        elif bool(getattr(body.context, "journey_mode", False)) and any(
+            m.get("kind") in ("image", "parsed_text") for m in (attachments_meta or [])
+        ):
+            # 完整学习旅程 · 图片/文件首题：新会话没有 active tutor，意图路由会把
+            # “请分析我上传的文件 + 数学图片”判成 chat（实测），从而不创建 journey。
+            # 旅程模式下的首份题目附件必须直走 socratic，由识题/引导侧创建 journey。
+            log.info("chat.journey_attachment_bootstrap", attachments=len(attachments_meta or []))
+            _journey_image_ids = [
+                m["file_id"] for m in (attachments_meta or []) if m.get("kind") == "image"
+            ]
+            decision = RouteDecision(
+                skill_id="socratic_solver",
+                confidence=0.98,
+                params={
+                    "question": user_message,
+                    "journey_mode": True,
+                    **({"image_file_ids": _journey_image_ids} if _journey_image_ids else {}),
+                },
+            )
         else:
             # L1-1 状态机 · 预检管线（迭代15 B7）：情绪 > 考试 > 变式 确定性有序检测，
             # 统一收口到 app.kernel.precheck.run_precheck——原为两段散落代码
