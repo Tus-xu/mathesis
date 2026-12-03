@@ -77,7 +77,7 @@ function onKeydown(event: KeyboardEvent, index: number): void {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   overflow-x: auto;
   border-bottom: 1px solid var(--pc-studio-line, #e1e8f1);
   background: var(--pc-studio-surface, #fff);
@@ -89,13 +89,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 .pc-studio-tab {
   flex: none;
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
   border: none;
   border-radius: var(--pc-studio-radius-pill, 999px);
   background: transparent;
   color: var(--pc-studio-muted, #8796ad);
-  font-size: 13px;
+  font-size: 14px;
   font-family: inherit;
   line-height: var(--pc-studio-line-height, 1.6);
   white-space: nowrap;
@@ -103,7 +103,7 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 .pc-studio-tab:hover {
   color: var(--pc-studio-text, #14213a);
-  background: var(--pc-studio-bg, #f4f7fa);
+  background: var(--pc-primary-softer, #f7f8ff);
 }
 .pc-studio-tab.is-active {
   color: var(--pc-studio-accent, #5041e8);

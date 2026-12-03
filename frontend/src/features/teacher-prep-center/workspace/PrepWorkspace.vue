@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
   min-height: var(--pc-viewport-h, 100vh);
   display: flex;
   flex-direction: column;
-  background: var(--pc-bg);
+  background: transparent;
 }
 .pc-workspace__body {
   flex: 1;

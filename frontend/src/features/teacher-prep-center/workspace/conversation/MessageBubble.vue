@@ -15,6 +15,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
+import PrepAiAvatar from '@/features/teacher-prep-center/ui/PrepAiAvatar.vue'
 import { cleanInlineSlice, forMarkdown, hasMarkdownStructure } from '@/features/teacher-prep-center/math/sliceMarkdown'
 import { renderMarkdown } from '@/utils/markdown'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
@@ -445,10 +446,7 @@ const isPlain = computed(() => {
 
 <template>
   <div ref="rootRef" class="pc-msg" :class="[isUser ? 'pc-msg--user' : 'pc-msg--ai', { 'pc-msg--card': isCard }]">
-    <span v-if="!isUser" class="pc-msg__avatar" aria-hidden="true">
-      <span class="pc-msg__avatar-glow"></span>
-      <svg viewBox="0 0 24 24"><path d="M12 2.5c.5 0 1 .3 1.3.8l2.8 6.4 7 .7c.6.1 1.1.6 1.1 1.2s-.3 1.1-.9 1.3l-6 2.6 1.8 6.8c.2.6-.1 1.2-.7 1.4-.2.1-.4.1-.5.1-.4 0-.8-.2-1-.6L12 16.5l-4 6.7c-.3.4-.8.6-1.2.6-.2 0-.4 0-.6-.1-.5-.2-.8-.8-.7-1.4l1.8-6.8L1.4 13c-.6-.2-1-1.1-.9-1.3.1-.6.5-1.1 1.1-1.2l7-.7 2.8-6.4c.3-.5.8-.8 1.3-.8z" fill="currentColor" /></svg>
-    </span>
+    <PrepAiAvatar v-if="!isUser" :size="34" class="pc-msg__avatar-mark" />
 
     <div class="pc-msg__col">
       <!-- 纯文本消息（AI 首句蓝色加粗分级：golden1 开场句样式；assistant 侧已清洗） -->

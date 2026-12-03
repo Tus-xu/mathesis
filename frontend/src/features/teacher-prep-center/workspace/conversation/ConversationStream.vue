@@ -474,7 +474,8 @@ function onOverflow(on: boolean): void {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 2px 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--pc-line, #e2e8f0);
   font-family: var(--pc-font);
 }
 .pc-conv__studio-headings { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
@@ -488,9 +489,9 @@ function onOverflow(on: boolean): void {
   max-width: min(520px, 52vw);
 }
 .pc-conv__studio-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
-  color: var(--pc-text, #111827);
+  color: var(--pc-text, #0f172a);
 }
 .pc-conv__studio-status {
   display: inline-flex;
