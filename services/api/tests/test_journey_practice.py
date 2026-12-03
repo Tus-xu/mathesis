@@ -888,3 +888,61 @@ async def test_generate_journey_variant_injects_context_block():
     assert notes == []
     assert "【旅程上下文】" in captured["prompt"]
     assert "课堂引用" in captured["prompt"]
+
+
+# ==================== 题库优先变式（真实高考真题） ====================
+
+
+@pytest.mark.asyncio
+async def test_journey_variant_prefers_real_exam_question_from_bank(db):
+    from app.models.question_bank import QuestionBank, stem_hash
+
+    stem = (
+        "已知双曲线 x^2/a^2 - y^2/b^2 = 1 (a>0,b>0) 的左焦点为 F，A 是右顶点，"
+        "P 是双曲线上一点，满足 |FA|=|FP|，∠FAP=30°，则双曲线离心率为 ()"
+    )
+    row = QuestionBank(
+        stem=stem,
+        q_type="choice",
+        options={"A": "4", "B": "3", "C": "2", "D": r"$\sqrt{2}$"},
+        answer="C",
+        analysis="由双曲线定义与余弦定理可求得离心率。",
+        difficulty="medium",
+        source="2024全国甲卷（理科）",
+        year=2024,
+        is_real_exam=True,
+        scope="student",
+        hash=stem_hash(stem),
+        image=[],
+    )
+    db.add(row)
+    await db.commit()
+
+    found = await journey_practice_router._find_real_exam_variant(
+        db, "已知双曲线 x^2/a^2-y^2/b^2=1，离心率为？"
+    )
+    assert found is not None
+    assert found["source"] == "question_bank"
+    assert found["answer"] == "C"
+    public = journey_practice_router._public_variant(found)
+    assert "answer" not in public
+    assert "answer_analysis" not in public
+    assert public["source_label"].startswith("高考真题")
+
+
+def test_public_variant_keeps_image_but_never_answer():
+    public = journey_practice_router._public_variant(
+        {
+            "question_text": "如图，求函数图象。",
+            "options": ["A", "B", "C", "D"],
+            "answer": "A",
+            "answer_analysis": "由图可知选 A。",
+            "image": ["data:image/png;base64,AAAA"],
+            "source": "question_bank",
+            "source_label": "高考真题 · 2017新课标Ⅰ",
+            "verified": True,
+        }
+    )
+    assert public["image"] == ["data:image/png;base64,AAAA"]
+    assert public["source_label"] == "高考真题 · 2017新课标Ⅰ"
+    assert "answer" not in public

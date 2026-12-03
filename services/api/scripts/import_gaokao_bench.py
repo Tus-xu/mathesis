@@ -28,7 +28,7 @@ from app.config import settings  # noqa: E402
 from app.models.database import async_session_factory  # noqa: E402
 from app.models.question_bank import QuestionBank, stem_hash  # noqa: E402
 
-BENCH = Path(r"D:/知识库/GAOKAO-Bench-main/data")
+BENCH = Path(r"D:/知识库/GAOKAO-Bench-main/Data")
 UPDATES = Path(r"D:/知识库/GAOKAO-Bench-Updates-main/Data")
 BATCH = "gaokao_bench_v1"
 

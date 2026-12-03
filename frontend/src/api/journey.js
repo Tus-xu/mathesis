@@ -19,7 +19,15 @@
 import { api } from './client'
 
 /** 与后端 journey_practice_router._PUBLIC_VARIANT_FIELDS 保持一致的公共投影。 */
-export const PUBLIC_VARIANT_FIELDS = ['question_text', 'options', 'difficulty', 'verified', 'source']
+export const PUBLIC_VARIANT_FIELDS = [
+  'question_text',
+  'options',
+  'difficulty',
+  'verified',
+  'source',
+  'source_label',
+  'image',
+]
 
 /** 剥掉答案/解析，只保留可展示字段；无题干返回 null（不渲染半成品卡）。 */
 export function publicVariant(raw) {
@@ -30,6 +38,11 @@ export function publicVariant(raw) {
   }
   if (!out.question_text) return null
   if (!Array.isArray(out.options)) out.options = []
+  if (Array.isArray(out.image)) {
+    out.image = out.image.filter((item) => typeof item === 'string' && item.length > 0)
+  } else {
+    delete out.image
+  }
   return out
 }
 

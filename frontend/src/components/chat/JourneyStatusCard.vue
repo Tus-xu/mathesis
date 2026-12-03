@@ -134,7 +134,19 @@
     </div>
 
     <div v-if="!readOnly && variant" class="jc-practice" data-journey-variant>
-      <div class="jc-practice-label">针对性变式 · 作答后看真实判答</div>
+      <div class="jc-practice-label">
+        针对性变式 · 作答后看真实判答
+        <span v-if="variant.source_label" class="jc-variant-source">{{ variant.source_label }}</span>
+      </div>
+      <div v-if="variant.image && variant.image.length" class="jc-variant-figures">
+        <img
+          v-for="(img, ii) in variant.image.slice(0, 4)"
+          :key="ii"
+          :src="img"
+          alt="真题配图"
+          loading="lazy"
+        />
+      </div>
       <div class="jc-stem">
         <MarkdownView :text="variant.question_text" :zoomable="false" />
       </div>
@@ -879,6 +891,25 @@ onBeforeUnmount(() => {
   font-size: 14px;
   line-height: 1.75;
   color: #1f2937;
+}
+.jc-variant-source {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+.jc-variant-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.jc-variant-figures img {
+  max-width: 100%;
+  max-height: 220px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
 }
 .jc-options {
   display: flex;

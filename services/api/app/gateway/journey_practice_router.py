@@ -26,7 +26,7 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,7 @@ from app.models.learning_journey import (
     JourneyAttempt,
     LearningJourney,
 )
+from app.models.question_bank import QuestionBank
 from app.models.tutor_session import STATUS_COMPLETED as TUTOR_STATUS_COMPLETED
 from app.models.tutor_session import TutorSession
 from app.providers.router import get_model_router_for_user
@@ -58,7 +59,15 @@ from app.skills.registry import get_skill_registry
 logger = structlog.get_logger(__name__)
 
 # 公共变式字段白名单（answer / answer_analysis 永不下发）
-_PUBLIC_VARIANT_FIELDS = ("question_text", "options", "difficulty", "verified", "source")
+_PUBLIC_VARIANT_FIELDS = (
+    "question_text",
+    "options",
+    "difficulty",
+    "verified",
+    "source",
+    "source_label",
+    "image",
+)
 
 # 作答满分（与 student_router._ITEM_SCORE 的 10 分制一致）
 _ITEM_SCORE = 10.0
@@ -180,6 +189,104 @@ def _build_context_block(journey: LearningJourney, classroom: ClassroomSession |
     if isinstance(gaps, list) and gaps:
         parts.append("【学生缺口摘要】\n" + "\n".join(f"- {str(g)[:200]}" for g in gaps[:5]))
     return "\n\n".join(parts) + "\n"
+
+
+
+_BANK_KEYWORD_FALLBACK = (
+    "双曲线",
+    "椭圆",
+    "抛物线",
+    "离心率",
+    "焦点",
+    "数列",
+    "概率",
+    "导数",
+    "函数",
+    "向量",
+    "立体几何",
+    "三角函数",
+)
+
+
+async def _journey_bank_keywords(db: AsyncSession, problem_text: str) -> list[str]:
+    """从原题中提取可用于题库检索的考点词（优先知识点名，其次常见数学词）。"""
+    source = str(problem_text or "")[:1000]
+    keywords: list[str] = []
+    if source:
+        try:
+            rows = (
+                await db.execute(
+                    text(
+                        "SELECT name FROM knowledge_points "
+                        "WHERE length(name) >= 2 AND :t ILIKE '%' || name || '%' "
+                        "ORDER BY length(name) DESC LIMIT 6"
+                    ),
+                    {"t": source},
+                )
+            ).all()
+            keywords.extend(str(row[0]) for row in rows if row and row[0])
+        except Exception:  # noqa: BLE001 - 题库检索是增强，不阻断变式
+            pass
+    for term in _BANK_KEYWORD_FALLBACK:
+        if term in source and term not in keywords:
+            keywords.append(term)
+    return list(dict.fromkeys(keywords))[:8]
+
+
+async def _find_real_exam_variant(db: AsyncSession, problem_text: str) -> dict[str, Any] | None:
+    """题库优先：按原题考点检索一道真实高考选择题（官方答案解析）。
+
+    返回的 dict 含服务端 answer/answer_analysis；调用方必须只下发公共字段。
+    题库未命中/坏行（答案不在选项）返回 None，回落到 AI 变式生成。
+    """
+    keywords = await _journey_bank_keywords(db, problem_text)
+    if not keywords:
+        return None
+    conditions = [QuestionBank.stem.ilike(f"%{kw}%") for kw in keywords]
+    stmt = (
+        select(QuestionBank)
+        .where(
+            QuestionBank.scope == "student",
+            QuestionBank.deleted_at.is_(None),
+            QuestionBank.q_type == "choice",
+            QuestionBank.answer != "",
+            QuestionBank.options.isnot(None),
+            or_(*conditions),
+        )
+        .order_by(
+            func.jsonb_array_length(QuestionBank.image).desc().nullslast(),
+            QuestionBank.year.desc().nullslast(),
+            func.random(),
+        )
+        .limit(12)
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    for row in rows:
+        options = row.options if isinstance(row.options, dict) else None
+        if not options:
+            continue
+        answer = str(row.answer or "").strip().upper()
+        if answer not in options:
+            continue
+        ordered = [str(options[key]).strip() for key in sorted(options) if str(options[key]).strip()]
+        if len(ordered) < 2:
+            continue
+        images = row.image if isinstance(row.image, list) else []
+        return {
+            "question_text": row.stem,
+            "options": ordered,
+            "answer": answer,
+            "answer_analysis": row.analysis or "",
+            "q_type": "choice",
+            "difficulty": row.difficulty or "medium",
+            "source": "question_bank",
+            "source_label": f"高考真题 · {row.source or row.year or '题库'}",
+            "image": images,
+            "year": row.year,
+            "verified": True,
+            "gate_notes": ["official_answer"],
+        }
+    return None
 
 
 def _smart_quiz_executor():
@@ -313,24 +420,32 @@ async def create_journey_variant(
         if classroom_session_id is not None:
             classroom = await db.get(ClassroomSession, classroom_session_id)
 
-        executor = _smart_quiz_executor()
-        if executor is None:
-            raise _upstream("出题能力暂不可用，请稍后重试")
+        # 题库优先：命中真实高考真题时直接作为针对性变式，使用官方答案解析；
+        # 未命中才回落 AI 生成（真题/真题改编优先于凭空出题）。
+        bank_variant = await _find_real_exam_variant(db, problem_text)
+        if bank_variant is not None:
+            quiz_data, gate_notes = bank_variant, ["official_answer"]
+            variant_source = "question_bank"
+        else:
+            executor = _smart_quiz_executor()
+            if executor is None:
+                raise _upstream("出题能力暂不可用，请稍后重试")
 
-        ctx = SkillContext(
-            user_id=str(user.user_id),
-            user_role=user.active_role,
-            conversation_id=str(conversation_id),
-            request_id=f"journey-variant-{journey_pk}",
-            db=db,
-            llm=await get_model_router_for_user(str(user.user_id), db),
-            rag=get_rag_pipeline(),
-        )
-        quiz_data, gate_notes = await executor.generate_journey_variant(
-            problem_text,
-            ctx,
-            context_block=_build_context_block(claimed, classroom),
-        )
+            ctx = SkillContext(
+                user_id=str(user.user_id),
+                user_role=user.active_role,
+                conversation_id=str(conversation_id),
+                request_id=f"journey-variant-{journey_pk}",
+                db=db,
+                llm=await get_model_router_for_user(str(user.user_id), db),
+                rag=get_rag_pipeline(),
+            )
+            quiz_data, gate_notes = await executor.generate_journey_variant(
+                problem_text,
+                ctx,
+                context_block=_build_context_block(claimed, classroom),
+            )
+            variant_source = "journey_ai"
     except Exception as exc:  # noqa: BLE001 - 生成期任何失败都释放自己的 claim
         await db.rollback()
         await _release_variant_claim(db, journey_pk, claim_token)
@@ -348,7 +463,7 @@ async def create_journey_variant(
 
     variant = dict(quiz_data)
     variant["verified"] = True
-    variant["source"] = "journey_ai"
+    variant["source"] = variant_source
     variant["gate_notes"] = list(gate_notes or [])
 
     # CAS 落库：期望 version 仍是 claim 时的 version。并发赢家先落库时，

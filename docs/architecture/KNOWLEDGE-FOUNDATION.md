@@ -23,6 +23,9 @@ PostgreSQL: math_arena（学生端 / 通用 API，1024 维）
 │   ├── curriculum_topics     外部 cn-math-taxonomy 概念（883）
 │   └── curriculum_prerequisites  外部先修 DAG（1484）
 │
+├── 真题题库层（学生练习 / 举一反三；只读，不写知识图谱）
+│   └── question_bank         真实高考题 + 官方答案 + 解析 + 图片（980）
+│
 └── 桥接层（把文本和概念连起来）
     ├── chunks.kp_ids             切片 → 内部知识点（UUID 数组）
     ├── curriculum_topic_links    内部知识点 ↔ 外部课标概念（408；49 approved + 359 candidate）
@@ -40,6 +43,7 @@ PostgreSQL: math_arena（学生端 / 通用 API，1024 维）
 | 外部课标先修 | [`curriculum_prereq_paths()`](../../services/api/app/services/curriculum_topics.py) | 只消费 `curriculum_prerequisites.status='approved'`；只有 `chunk_topic_links approved` 的节点才算可教学 |
 | 题目 → 课标概念 | [`tag_problem()`](../../services/api/app/services/curriculum_topic_linker.py) | embedding + alias 候选 + LLM 选择，写 `problem_topic_tags` |
 | 知识链 / 知识卡 | [`build_backtrack()`](../../services/api/app/skills/socratic_solver/guided_v4/knowledge.py) / [`build_backtrack_plan()`](../../services/api/app/skills/socratic_solver/backtrack.py) | 组合图谱路径与真实教材 citation；无命中必须诚实降级，不伪造引用 |
+| 真题变式 / 练习 | `journey_practice_router._find_real_exam_variant()` | 先检索 `question_bank`（`scope=student`，官方答案），未命中才生成式变式；判分只认官方答案 |
 
 ## 4. 当前已验收事实（2026-11-30）
 
@@ -57,13 +61,16 @@ PostgreSQL: math_arena（学生端 / 通用 API，1024 维）
 | RAG 实测 | `RAGPipeline.retrieve("sin x=0 的解为什么是 kπ")` → `answerable=True`，4 条真实教材 chunk |
 | 图谱实测 | `curriculum_prereq_paths("cnm_h067")` → 3 层，全部 `has_material=True` |
 | 知识卡实测 | `source=textbook`、3 层知识链、3 条真实 citation、动态图、课标 chips、`consoleErrors=0` |
+| `question_bank` | 980（901 student + 79 pending_qa；选择 589 / 填空 164 / 解答 227；带图 79） |
+| 真题变式实测 | 2024 全国甲卷真实选择题 + 官方答案 C；错答判分并写入错题本 |
 
-证据：`docs/superpowers/evidence/teaching-agent-v1/KB-FOUNDATION-COMPARISON.md`、`taxonomy-card-check/results.json`、`ACCEPTANCE.md`。
+证据：`docs/superpowers/evidence/teaching-agent-v1/KB-FOUNDATION-COMPARISON.md`、`taxonomy-card-check/results.json`、`ACCEPTANCE.md`、`foundation/question_bank/README.md`。
 
 ## 5. 来源与许可证
 
 - **外部课标图谱**：`https://github.com/xiaoyang111222/cn-math-taxonomy`，commit `5789080b0ddacddb28dd3f9ff43683ffec9ab075`，license **CC-BY-NC-4.0**。必须保留来源、许可证与 attribution；不得删除 NOTICE。
 - **教材切片**：人教 A 版 2019 五册，792 条**授权**教材切片；只允许使用授权切片。禁止用原 PDF / `TextbookPage` 冒充 V2 教材事实源；禁止提交未授权的教师用书（数据集 `mirror/quarantine` 已隔离）。
+- **高考真题题库**：GAOKAO-Bench / GAOKAO-Bench-Updates / GAOKAO-MM，均 Apache-2.0（Updates 随上游）。仅非商业教学研究使用；原始数据集不进入 Git，来源、commit 与导入命令见 [`foundation/question_bank/README.md`](../../foundation/question_bank/README.md)。
 - 远程可复现快照见 [`foundation/knowledge/`](../../foundation/knowledge/)；原始镜像、图片、PDF 不进入 Git。
 
 ## 6. 恢复方式
@@ -74,6 +81,11 @@ cd services/api
 .venv/Scripts/python.exe scripts/restore_knowledge_foundation.py --verify-only
 # 写入当前 math_arena（幂等；新环境先执行 alembic upgrade head）
 .venv/Scripts/python.exe scripts/restore_knowledge_foundation.py --apply
+# 题库单独从上游拉取并导入（幂等；不进快照）
+.venv/Scripts/python.exe scripts/fetch_gaokao_datasets.py
+.venv/Scripts/python.exe scripts/import_gaokao_bench.py
+.venv/Scripts/python.exe scripts/import_gaokao_multichoice.py
+.venv/Scripts/python.exe scripts/import_gaokao_mm.py
 ```
 
 ## 7. 所有 Agent 必须遵守的硬规则
