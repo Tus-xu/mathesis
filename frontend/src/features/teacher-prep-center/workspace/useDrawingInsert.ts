@@ -1,0 +1,101 @@
+import { ref } from 'vue'
+import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
+import { useToastStore } from '@/stores/toast'
+import {
+  insertDeckDrawing,
+  uploadDeckDrawing,
+  type DeckDrawingAsset,
+} from '@/features/teacher-prep-center/api/deckApi'
+import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
+
+/** 绘图工作台 → 新版 deck 的真实插入桥。
+ *
+ * - 自由画布 image / 公式可落；函数图/几何预设暂不做“结构化元素”，诚实提示改用自由画布，
+ *   避免把 SVG 当 PNG 或静默丢弃。
+ * - 有 math_object 的页面必须显式确认替换；返回上一版 assets/math_object 供调用方撤销。
+ */
+export function useDrawingInsert() {
+  const store = useDeckEditorStore()
+  const toast = useToastStore()
+  const busy = ref(false)
+
+  async function rasterize(src: string, aspect?: number): Promise<Blob> {
+    if (src.startsWith('data:image/png') || src.startsWith('data:image/jpeg')) {
+      const res = await fetch(src)
+      return await res.blob()
+    }
+    const width = 1280
+    const height = Math.max(480, Math.min(960, Math.round(width / (aspect && aspect > 0 ? aspect : 16 / 9))))
+    const img = new Image()
+    img.decoding = 'async'
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('绘图渲染失败'))
+      img.src = src
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('当前浏览器无法导出绘图')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(img, 0, 0, width, height)
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('绘图导出失败'))), 'image/png')
+    })
+  }
+
+  async function insertImage(payload: Extract<V3DrawInsert, { type: 'image' }>): Promise<boolean> {
+    if (!store.deckId || !store.currentSlide) {
+      toast.error('当前没有可插入的课件页，请先打开 PPT 课件')
+      return false
+    }
+    const slide = store.currentSlide
+    const replaceMathObject = !!slide.math_object
+    if (replaceMathObject && !window.confirm('本页已有数学图形，插入绘图将替换本页图形（可撤销）。继续？')) {
+      return false
+    }
+    busy.value = true
+    try {
+      const blob = await rasterize(payload.src, payload.aspect)
+      const asset = await uploadDeckDrawing(store.deckId, blob, {
+        targetSlideId: slide.id,
+        sourceRef: 'drawboard:free',
+      })
+      await insertDeckDrawing(store.deckId, {
+        expectedRevision: store.revision,
+        slideId: slide.id,
+        asset,
+        replaceMathObject,
+        summary: `插入绘图到「${slide.title || slide.id}」`,
+      })
+      await store.refreshFromServer()
+      toast.success('绘图已插入当前页')
+      return true
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '绘图插入失败')
+      return false
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function insert(payload: V3DrawInsert): Promise<boolean> {
+    if (payload.type === 'image') return insertImage(payload)
+    if (payload.type === 'formula') {
+      if (!store.currentSlide) {
+        toast.error('当前没有可插入的课件页')
+        return false
+      }
+      const ok = await store.appendElement(store.currentSlide.id, { role: 'formula', latex: payload.latex })
+      if (ok) toast.success('公式已插入当前页')
+      else toast.error('公式插入失败')
+      return ok
+    }
+    toast.info('当前图形类型请切换到自由画布/几何模式后作为图片插入')
+    return false
+  }
+
+  return { busy, insert }
+}

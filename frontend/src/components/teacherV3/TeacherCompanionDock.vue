@@ -7,7 +7,7 @@
     ref="dockRef"
   >
     <!-- 收起态（窄屏）：单主球，点击展开三个入口 -->
-    <template v-if="collapsed && !expanded">
+    <template v-if="collapsed && !expanded && !isPrep">
       <button
         class="ck-item ck-item--ai"
         type="button"
@@ -24,7 +24,7 @@
 
     <!-- 展开态：绘图 / 资源 次入口 + AI 主入口（纵向，视觉权重递增） -->
     <transition-group name="ck-expand" tag="div" class="ck-stack">
-      <template v-if="!collapsed || expanded">
+      <template v-if="!collapsed || expanded || isPrep">
         <transition name="ck-fade">
           <button
             v-if="showDraw"
@@ -35,7 +35,9 @@
             data-testid="tv3-dock-draw"
             @click="onToolClick('draw')"
           >
-            <span class="ck-item__ic">📐</span>
+            <span class="ck-item__ic" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 19 12 4l8 15H4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M8.2 14.8h7.6M10.2 10.8h3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+            </span>
             <span class="ck-item__name">数学绘图</span>
             <span class="ck-tip ck-tip--left">
               <span class="ck-tip__title">数学绘图</span>
@@ -54,16 +56,19 @@
             data-testid="tv3-dock-resource"
             @click="onToolClick('resource')"
           >
-            <span class="ck-item__ic">📚</span>
-            <span class="ck-item__name">伴随资源</span>
+            <span class="ck-item__ic" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4.5 5.2c2.8 0 4.7.9 7.5 2.6v11.4c-2.8-1.7-4.7-2.6-7.5-2.6V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /><path d="M19.5 5.2c-2.8 0-4.7.9-7.5 2.6v11.4c2.8-1.7 4.7-2.6 7.5-2.6V5.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+            </span>
+            <span class="ck-item__name">教材库</span>
             <span class="ck-tip ck-tip--left">
-              <span class="ck-tip__title">伴随资源</span>
-              <span class="ck-tip__desc">按教学意图推荐 · 随取随用</span>
+              <span class="ck-tip__title">教材库</span>
+              <span class="ck-tip__desc">教材切片 · 知识点 · 先修路径</span>
             </span>
           </button>
         </transition>
 
         <button
+          v-if="!isPrep"
           key="ai"
           class="ck-item ck-item--ai"
           type="button"
@@ -201,7 +206,11 @@ const MATRIX: Record<string, { resource: boolean; draw: boolean }> = {
   insights: { resource: true, draw: false },
   resources: { resource: false, draw: true },
 }
-const pageKey = computed(() => route.path.replace('/teacher-v3/', '') || 'today')
+const isPrep = computed(() => route.path.startsWith('/teacher-v3/prep'))
+const pageKey = computed(() => {
+  const p = route.path.replace('/teacher-v3/', '')
+  return p.startsWith('prep') ? 'prep' : (p.split('/')[0] || 'today')
+})
 const showResource = computed(() => MATRIX[pageKey.value]?.resource ?? true)
 const showDraw = computed(() => MATRIX[pageKey.value]?.draw ?? false)
 const collapsed = computed(() => narrow.value)
@@ -393,14 +402,15 @@ onBeforeUnmount(() => {
    hover 时展开为胶囊形态，显示文字标签
    ========================================================================== */
 .ck-item--sm {
-  width: 48px;
-  height: 48px;
-  background: #fff;
-  border: 1.5px solid var(--tv3-line2, #e2e7ef);
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--pc-line, #e2e8f0);
+  color: var(--pc-primary, #4f46e5);
   box-shadow:
     0 4px 16px rgba(10, 30, 58, 0.12),
     0 1px 3px rgba(10, 30, 58, 0.06);
-  font-size: 20px;
+  font-size: 18px;
   overflow: hidden;
 }
 .ck-item--sm:hover {
@@ -416,9 +426,13 @@ onBeforeUnmount(() => {
   transform: translateY(0);
 }
 .ck-item__ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
   transition: transform .2s ease;
 }
+.ck-item__ic svg { width: 21px; height: 21px; }
 .ck-item--sm:hover .ck-item__ic {
   transform: scale(1.1);
 }

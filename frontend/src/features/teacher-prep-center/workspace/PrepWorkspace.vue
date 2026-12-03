@@ -13,7 +13,7 @@
  * - 等待 AI 回复（最后一条 timeline 是 user / session.status=processing）→ 每 3s 兜底轮询，
  *   AI 回复出现或 90s 上限即停（受理型异步链路无 job 行，job 轮询覆盖不到）。
  */
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 // --pc-* 视觉 token 必须随路由根组件注入（index.ts 的出口不参与路由加载）
 import '@/features/teacher-prep-center/tokens/prep.css'
@@ -27,6 +27,8 @@ import ArtifactPane from '@/features/teacher-prep-center/workspace/artifact/Arti
 import { isStudioTabKey, type StudioTabKey } from '@/features/teacher-prep-center/workspace/artifact/types'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
 import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
+import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
+import { useDrawingInsert } from './useDrawingInsert'
 import { openPrepEventStream, type PrepEventStream } from '@/features/teacher-prep-center/api/eventsClient'
 import ChatComposer from '@/features/teacher-prep-center/workspace/conversation/ChatComposer.vue'
 import ConversationStream from '@/features/teacher-prep-center/workspace/conversation/ConversationStream.vue'
@@ -42,6 +44,7 @@ import {
 const route = useRoute()
 const store = usePrepSessionStore()
 const deckStore = useDeckEditorStore()
+const { insert: insertDrawing } = useDrawingInsert()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
 
@@ -299,7 +302,17 @@ watch(sessionId, () => {
   stopWaitPoll()
 })
 
+function onCompanionInsert(ev: Event) {
+  const d = (ev as CustomEvent).detail as { reqId?: string; kind?: string; draw?: V3DrawInsert } | undefined
+  if (!d?.draw || d.kind !== 'figure') return
+  if (!(activeTab.value === 'ppt' || activeTab.value === 'pptedit')) return
+  void insertDrawing(d.draw).then((ok) => {
+    window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: ok } }))
+  })
+}
+onMounted(() => window.addEventListener('tv3-companion-insert', onCompanionInsert as EventListener))
 onBeforeUnmount(() => {
+  window.removeEventListener('tv3-companion-insert', onCompanionInsert as EventListener)
   stopPoll()
   stopWaitPoll()
   closeStream()

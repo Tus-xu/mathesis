@@ -332,3 +332,92 @@ export interface DeckQaView {
 export function getDeckQa(deckId: string, signal?: AbortSignal) {
   return deckRequest<DeckQaView>(deckId, '/qa', { method: 'GET', signal })
 }
+/* ── 教师绘图 → deck 资产（S6）────────────────────────────────────────────
+ * 只做 PNG 上传与“挂到当前页”的 patch；不新增 image element 类型，
+ * 复用既有 slide.assets / add_asset / set_slide 契约。 */
+export interface DeckDrawingAsset {
+  asset_id: string
+  kind: 'TEACHER_UPLOAD'
+  object_key: string
+  sha256: string
+  mime_type: string
+  size_bytes: number
+  width: number | null
+  height: number | null
+  rights_status: 'ACTIVE'
+  preserve_original: true
+  source_ref?: string | null
+  target_slide_id?: string | null
+}
+
+export async function uploadDeckDrawing(
+  deckId: string,
+  file: Blob,
+  opts: { targetSlideId?: string; sourceRef?: string; signal?: AbortSignal } = {},
+): Promise<DeckDrawingAsset> {
+  const form = new FormData()
+  form.append('file', file, 'drawing.png')
+  if (opts.targetSlideId) form.append('target_slide_id', opts.targetSlideId)
+  if (opts.sourceRef) form.append('source_ref', opts.sourceRef)
+  const res = await fetch(`${DECK_API_BASE}/${encodeURIComponent(deckId)}/assets`, {
+    method: 'POST',
+    body: form,
+    headers: { Accept: 'application/json', ...authHeader() },
+    signal: opts.signal,
+  })
+  const body = (await res.json().catch(() => null)) as
+    | { code?: number; message?: string; data?: DeckDrawingAsset; detail?: string }
+    | null
+  if (!res.ok || !body || body.code !== 0 || !body.data) {
+    throw new PrepCenterApiError({
+      kind: res.status === 403 ? 'forbidden' : res.status === 401 ? 'unauthenticated' : 'error',
+      status: res.status,
+      code: typeof body?.code === 'number' ? body.code : null,
+      detail: body?.message || body?.detail || '绘图资产上传失败',
+    })
+  }
+  return body.data
+}
+
+/** 把已上传绘图挂到当前页；`replaceMathObject` 为 true 时同 patch 清空参数图。 */
+export async function insertDeckDrawing(
+  deckId: string,
+  payload: {
+    expectedRevision: number
+    slideId: string
+    asset: DeckDrawingAsset
+    replaceMathObject?: boolean
+    summary?: string
+  },
+): Promise<DeckApplyResult> {
+  const a = payload.asset
+  const operations: PatchOp[] = [
+    {
+      op: 'add_asset',
+      target: a.asset_id,
+      value: {
+        id: a.asset_id,
+        kind: 'TEACHER_UPLOAD',
+        object_key: a.object_key,
+        sha256: a.sha256,
+        mime_type: a.mime_type,
+        size_bytes: a.size_bytes,
+        width: a.width,
+        height: a.height,
+        rights_status: 'ACTIVE',
+        preserve_original: true,
+        source_ref: a.source_ref ?? null,
+      },
+    },
+    { op: 'set_slide', target: payload.slideId, field: 'assets', value: [a.asset_id] },
+  ]
+  if (payload.replaceMathObject) {
+    operations.push({ op: 'set_slide', target: payload.slideId, field: 'math_object', value: null })
+  }
+  const proposal = await createDeckPatch(deckId, {
+    expected_revision: payload.expectedRevision,
+    summary: payload.summary || '插入绘图到当前页',
+    operations,
+  })
+  return applyDeckPatch(deckId, proposal.patch_id, payload.expectedRevision)
+}

@@ -27,6 +27,9 @@ import PreviewOverlay from '@/features/teacher-prep-center/ppt/PreviewOverlay.vu
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import GeneratePanel from '@/features/teacher-prep-center/workspace/GeneratePanel.vue'
 import PublishCoursewareDialog from '@/features/teacher-prep-center/publish/PublishCoursewareDialog.vue'
+import DrawBoard from '@/components/mathx/draw/DrawBoard.vue'
+import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
+import { useDrawingInsert } from './useDrawingInsert'
 import { useToastStore } from '@/stores/toast'
 import type { DeckSlide, SlideElement } from '@/features/teacher-prep-center/api/deckApi'
 
@@ -36,6 +39,9 @@ const toast = useToastStore()
 
 /* 发布到班级课堂（不改动导出/保存：发布读当前 deck 快照，编辑状态由 store 自行管理）。 */
 const publishOpen = ref(false)
+const drawOpen = ref(false)
+const { insert: insertDrawing, busy: drawingBusy } = useDrawingInsert()
+function onDrawingInsert(payload: V3DrawInsert) { void insertDrawing(payload) }
 const publishSessionId = computed(() => prep.currentSessionId || '')
 
 /* 工作区快照 → deck 编辑 store（单次翻页/选中态不被覆盖） */
@@ -523,6 +529,12 @@ onBeforeUnmount(() => {
           </span>
           数学图形
         </button>
+        <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || drawingBusy" title="打开绘图工作台，画完插入当前页" data-testid="deck-draw-button" @click="drawOpen = true">
+          <span class="pc-deck__tool-glyph">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13 5.2 6l4.8 4.8L13 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /><circle cx="5.2" cy="6" r="1.1" fill="currentColor" /></svg>
+          </span>
+          绘图
+        </button>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || store.figuresBusy" title="为本课补充真实数学配图（最多 3 张，确定性渲染，不是 AI 生图）" @click="addFigures">
           <span class="pc-deck__tool-glyph">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3" /><circle cx="6" cy="6.6" r="1.2" fill="currentColor" /><path d="M2.8 12l3.4-3.6 2.4 2.4 2.2-2.6 2.4 3.8" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>
@@ -694,6 +706,11 @@ onBeforeUnmount(() => {
     <PropertiesPanel />
 
     <!-- 全屏预览演示 -->
+    <DrawBoard
+      v-model:open="drawOpen"
+      :context-label="`当前页：${store.currentSlide?.title || '未命名页'}`"
+      @insert="onDrawingInsert"
+    />
     <PreviewOverlay v-if="store.previewOpen" />
 
     <!-- 发布到班级课堂（真实链路：8100 打包 → 8000 preparing → published 才显示成功） -->

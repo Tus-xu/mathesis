@@ -148,6 +148,7 @@ function onUserMenuSelect(key: string) {
 }
 
 const butlerOpen = ref(false)
+watch(isPrepCenter, (v) => { if (v) butlerOpen.value = false })
 const butlerRef = ref<InstanceType<typeof ButlerPanel> | null>(null)
 /** 工作页（如今日工作台大输入框）→ 直接把话递给管家（真 AI 调用，非装饰） */
 function onButlerAsk(ev: Event) {
@@ -189,7 +190,7 @@ const drawTargetCtx = computed<DrawTargetContext>(() => {
     const page = tv3ctx.slide_index != null ? `第 ${tv3ctx.slide_index + 1} 页` : '当前课件'
     return { targetLabel: sel ? `${page} · ${sel}` : page, insertLabel: tv3ctx.slide_index != null ? `插入${page}` : '插入当前页' }
   }
-  if (r === '/teacher-v3/prep') {
+  if (r.startsWith('/teacher-v3/prep')) {
     const m = (tv3ctx.selection?.summary || '').match(/环节「(.+?)」/)
     return { targetLabel: m ? `环节「${m[1]}」` : (tv3ctx.topic || '当前教案'), insertLabel: '插入当前片段' }
   }
