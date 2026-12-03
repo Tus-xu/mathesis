@@ -38,6 +38,16 @@
 | T-03 | 全分支/安全/性能回归 | 分支/安全部分；性能/SLO 未测 | PARTIAL |
 | T-04 | 全部模块与 P0 门通过 | P0 已清零（本轮发现并修复 D1）；M1–M5 全量门未完成 | BLOCKED |
 
+## 2026-12-04 补充（天津卷课堂链路）
+
+| ID | 需求 | 证据 | 状态 |
+|---|---|---|---|
+| PR-16 | 举一反三优先真实真题（含官方答案/解析/图片） | `tianjin/40-journeySubmit.json`：2024 全国甲卷（文科）真实选择题，官方答案 C，错答后出现详解；`_find_real_exam_variant` 单测 | PASS |
+| PR-17 | 课堂每页围绕唯一原题、最终答案与权威解答一致 | 8 页全部 `problem_drift=None`；`solution_mismatch` 门发现并修复 `\frac{4}{3}` 规范形误判；run2 课堂 gate 通过 | PASS |
+| PR-18 | 课堂音色固定为清晰女声，不可再漂移 | 后端仅 Edge `zh-CN-XiaoxiaoNeural`，前端固定「晓晓（清纯女声·已固定）」；真实点击播放请求 `voice=xiaoxiao`，200 audio/mpeg 21,024 bytes；无音色下拉 | PASS |
+| PR-19 | 课堂/知识卡圆锥曲线图形准确、可拖动 | `FigureConicInteractive` 左右支分离测试；`video/stills/05-classroom-conic.png` 第 3 页双支双曲线、渐近线、焦点、焦半径、定义式读数 | PASS |
+| PR-20 | 完整学习旅程录屏（无配音） | `video/journey-full-chain.mp4` 3:14.88，1440×900；标题→引导 4/4→课堂 8 页→变式→判答→报告；无课堂重试卡 | PASS |
+
 ## 已知限制
 
 - 课堂内容密集页需页内滚动（D6）；教材标签重复（D7）；plot2d 图例原始表达式（D8）；图片会话标题泛化（D9）。
