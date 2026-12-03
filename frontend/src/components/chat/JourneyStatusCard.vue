@@ -3,9 +3,14 @@
        数据只来自服务端公开快照；变式答案/解析永不进入前端状态。 -->
   <section
     class="journey-card"
-    :class="{ 'is-done': isCompleted, 'is-paused': snapshot.status === 'paused' }"
+    :class="{
+      'is-done': isCompleted,
+      'is-paused': snapshot.status === 'paused',
+      'is-readonly': readOnly,
+    }"
     :data-journey-card="journeyId"
     :data-milestone="snapshot.milestone"
+    :data-journey-readonly="readOnly ? 'true' : undefined"
   >
     <header class="jc-head">
       <span class="jc-badge">🧭 完整学习旅程</span>
@@ -14,7 +19,7 @@
 
     <div v-if="snapshot.title" class="jc-title" :title="snapshot.title">{{ snapshot.title }}</div>
 
-    <div v-if="!isEnded" class="jc-track" aria-hidden="true">
+    <div v-if="!isEnded && !readOnly" class="jc-track" aria-hidden="true">
       <span
         v-for="(step, i) in steps"
         :key="step.key"
@@ -26,10 +31,35 @@
       </span>
     </div>
 
-    <div v-if="reasonText" class="jc-reason" data-journey-reason>{{ reasonText }}</div>
-    <div v-if="error" class="jc-error" data-journey-error>{{ error }}</div>
+    <div
+      v-if="reasonText"
+      class="jc-reason"
+      data-journey-reason
+      role="status"
+      aria-live="polite"
+    >{{ reasonText }}</div>
+    <div
+      v-if="error"
+      class="jc-error"
+      data-journey-error
+      role="status"
+      aria-live="polite"
+    >{{ error }}</div>
+    <div
+      v-if="unavailable"
+      class="jc-error"
+      data-journey-unavailable
+      role="status"
+      aria-live="polite"
+    >旅程不可用</div>
 
-    <div class="jc-actions">
+    <!-- 同一旅程多张卡（历史消息里重复下发）时，只有最新一张可操作；
+         旧卡折叠为只读摘要并停止轮询，避免多实例并发写同一旅程。 -->
+    <div v-if="readOnly" class="jc-readonly-note" data-journey-readonly-note>
+      此卡片已折叠为只读摘要 · 请在最新一张旅程卡中继续操作
+    </div>
+
+    <div v-if="!readOnly" class="jc-actions">
       <button
         v-if="snapshot.can_prepare"
         type="button"
@@ -70,6 +100,22 @@
         @click="onReport"
       >{{ reportOpen ? '收起报告' : '查看报告' }}</button>
       <button
+        v-if="snapshot.can_resume"
+        type="button"
+        class="jc-btn primary"
+        data-journey-action="resume"
+        :disabled="!!busy"
+        @click="onResume"
+      >{{ busy === 'resume' ? '恢复中…' : '继续旅程' }}</button>
+      <button
+        v-if="snapshot.can_retry_classroom"
+        type="button"
+        class="jc-btn"
+        data-journey-action="retry-classroom"
+        :disabled="!!busy"
+        @click="onRetryClassroom"
+      >{{ busy === 'retry' ? '重试中…' : '重试课堂' }}</button>
+      <button
         v-if="canPause"
         type="button"
         class="jc-btn ghost"
@@ -87,17 +133,19 @@
       >退出旅程</button>
     </div>
 
-    <div v-if="variant" class="jc-practice" data-journey-variant>
+    <div v-if="!readOnly && variant" class="jc-practice" data-journey-variant>
       <div class="jc-practice-label">针对性变式 · 作答后看真实判答</div>
       <div class="jc-stem">
         <MarkdownView :text="variant.question_text" :zoomable="false" />
       </div>
-      <div v-if="variant.options.length" class="jc-options">
+      <div v-if="variant.options.length" class="jc-options" role="radiogroup" aria-label="变式题选项">
         <button
           v-for="(opt, oi) in variant.options"
           :key="oi"
           type="button"
           class="jc-option"
+          role="radio"
+          :aria-checked="selectedOption === oi ? 'true' : 'false'"
           :class="{ picked: selectedOption === oi, disabled: !!attemptResult }"
           :disabled="!!attemptResult || busy === 'submit'"
           @click="selectOption(oi)"
@@ -113,6 +161,7 @@
         rows="2"
         maxlength="500"
         placeholder="写下你的答案"
+        aria-label="你的答案"
         :disabled="!!attemptResult"
       ></textarea>
       <div v-if="!attemptResult" class="jc-submit-row">
@@ -126,7 +175,15 @@
           @click="onSubmit"
         >{{ busy === 'submit' ? '判答中…' : '提交作答' }}</button>
       </div>
-      <div v-else class="jc-result" :class="attemptResult.verdict" data-journey-result>
+      <!-- 答案与解析只在提交成功后进入 DOM（作答前不泄露服务端判答） -->
+      <div
+        v-else
+        class="jc-result"
+        :class="attemptResult.verdict"
+        data-journey-result
+        role="status"
+        aria-live="polite"
+      >
         <div class="jc-result-head">{{ verdictText }}</div>
         <div v-if="attemptResult.explanation" class="jc-result-exp">
           <MarkdownView :text="attemptResult.explanation" :zoomable="false" />
@@ -135,7 +192,7 @@
       </div>
     </div>
 
-    <div v-if="reportOpen && report" class="jc-report" data-journey-report>
+    <div v-if="!readOnly && reportOpen && report" class="jc-report" data-journey-report>
       <div class="jc-report-title">学习报告</div>
       <div v-for="s in report.stages || []" :key="s.stage" class="jc-report-row">
         <span class="jc-report-dot" :class="{ done: s.done }"></span>
@@ -150,8 +207,38 @@
   </section>
 </template>
 
+<script>
+// 真正的模块级 registry（注意：<script setup> 顶层声明是 per-instance 的）。
+// 同一 journey 的多张卡（历史消息重复下发）只允许最新挂载的实例轮询与操作；
+// 旧卡折叠只读。最新实例卸载时把“最新”交还给仍挂载的旧卡（review-findings-2 #8），
+// 没有实例时清空 key —— 旧卡不会因为最新卡消失而永久只读/停止轮询。
+import { reactive } from 'vue'
+
+const latestInstances = reactive(new Map()) // journey_id -> 最新实例 id（响应 registry 变化）
+const mountedInstances = new Map() // 实例 id -> journey_id（插入序 = 挂载顺序）
+let instanceSeq = 0
+
+function registerInstance(journeyId, instanceId) {
+  if (!journeyId) return
+  mountedInstances.set(instanceId, journeyId)
+  latestInstances.set(journeyId, instanceId)
+}
+
+function releaseInstance(journeyId, instanceId) {
+  mountedInstances.delete(instanceId)
+  if (!journeyId || latestInstances.get(journeyId) !== instanceId) return
+  // 把 latest 交给仍挂载的同 journey 实例中最后挂载的一张；全部卸载则清空。
+  let successor = 0
+  for (const [iid, jid] of mountedInstances) {
+    if (jid === journeyId) successor = iid
+  }
+  if (successor) latestInstances.set(journeyId, successor)
+  else latestInstances.delete(journeyId)
+}
+</script>
+
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { journeyApi, publicVariant } from '@/api/journey'
@@ -166,7 +253,8 @@ const props = defineProps({
   conversationId: { type: String, default: '' },
 })
 const emit = defineEmits([
-  'prepare', 'enter', 'complete', 'variant', 'submit', 'report', 'pause', 'exit',
+  'prepare', 'enter', 'complete', 'variant', 'submit', 'report', 'pause', 'resume', 'exit',
+  'retryClassroom',
 ])
 
 const router = useRouter()
@@ -212,6 +300,8 @@ function normalizeSnapshot(raw) {
     can_complete: !!d.can_complete,
     can_variant: !!d.can_variant,
     can_report: !!d.can_report,
+    can_resume: !!d.can_resume,
+    can_retry_classroom: !!d.can_retry_classroom,
     reason: d.reason ? String(d.reason) : '',
     version: Number(d.version) || 0,
     variant: publicVariant(d.variant),
@@ -225,8 +315,17 @@ const report = ref(null)
 const reportOpen = ref(false)
 const busy = ref('')
 const error = ref('')
+const unavailable = ref(false)
 const selectedOption = ref(-1)
 const freeAnswer = ref('')
+
+const instanceId = ++instanceSeq
+// 同步占位：首帧就明确“我是最新卡”，避免 mounted 前闪成只读。
+const registeredJourneyId = snapshot.value.journey_id
+registerInstance(registeredJourneyId, instanceId)
+const readOnly = computed(() => (
+  !!snapshot.value.journey_id && latestInstances.get(snapshot.value.journey_id) !== instanceId
+))
 
 let pollTimer = null
 let pollBusy = false
@@ -275,6 +374,7 @@ const REASON_RULES = [
   [/verification_failed/, () => '课堂未通过质量校验，暂不能交付'],
   [/classroom_failed/, () => '课堂生成中断，可稍后重试'],
 ]
+const CJK_RE = /[一-鿿]/
 const reasonText = computed(() => {
   const reason = snapshot.value.reason
   if (!reason) return ''
@@ -282,6 +382,9 @@ const reasonText = computed(() => {
     const m = reason.match(re)
     if (m) return zh(m)
   }
+  // 本地/后端写入的中文 reason 直接展示（如 onPrepare 的“课堂正在后台生成…”），
+  // 不再落到“状态更新中”让用户误以为卡住了。
+  if (CJK_RE.test(reason)) return reason
   return '状态更新中，请稍后刷新'
 })
 
@@ -304,8 +407,8 @@ function verdictZh(v) {
 }
 const canSubmit = computed(() => {
   if (!variant.value || attemptResult.value || busy.value) return false
-  // 已完成的旅程不再接受新作答（服务端会 409）；结果看报告，不伪造可作答状态
-  if (isCompleted.value) return false
+  // 与后端一致：只有 active + practicing 才能作答（暂停/完成/课堂阶段服务端 409）
+  if (snapshot.value.status !== 'active' || snapshot.value.milestone !== 'practicing') return false
   if (variant.value.options.length) return selectedOption.value >= 0
   return freeAnswer.value.trim().length > 0
 })
@@ -318,22 +421,37 @@ function selectOption(oi) {
   selectedOption.value = oi
 }
 
+/** 报告是某时刻的快照：旅程版本推进后必须失效，重新打开时重新请求。 */
+function invalidateReport() {
+  report.value = null
+  reportOpen.value = false
+}
+
 function applySnapshot(raw) {
   const next = normalizeSnapshot(raw)
   if (!next.journey_id) next.journey_id = journeyId.value
+  const versionChanged = next.version !== snapshot.value.version
   snapshot.value = next
   if (!variant.value && next.variant) variant.value = next.variant
+  // 真实状态推进（版本变化）后清空报告缓存，避免展示过期结论。
+  if (versionChanged) invalidateReport()
   syncPolling()
 }
 
 async function refreshSnapshot() {
-  if (disposed || !journeyId.value || pollBusy) return
+  if (disposed || readOnly.value || !journeyId.value || pollBusy || unavailable.value) return
   pollBusy = true
   try {
     const data = await journeyApi.get(journeyId.value)
     if (!disposed && data) applySnapshot(data)
-  } catch {
-    // 轮询失败保留旧快照：不猜测状态、不伪造完成
+  } catch (e) {
+    // 404/403：旅程已不存在或不属于当前用户——停止轮询并如实显示“旅程不可用”，
+    // 不继续用陈旧快照伪装可操作。
+    if (e?.status === 404 || e?.status === 403) {
+      unavailable.value = true
+      stopPolling()
+    }
+    // 其它轮询失败保留旧快照：不猜测状态、不伪造完成
   } finally {
     pollBusy = false
   }
@@ -341,6 +459,8 @@ async function refreshSnapshot() {
 
 function shouldPoll() {
   return !!journeyId.value
+    && !readOnly.value
+    && !unavailable.value
     && !TERMINAL_STATUSES.has(snapshot.value.status)
     && !TERMINAL_MILESTONES.has(snapshot.value.milestone)
 }
@@ -354,6 +474,17 @@ function syncPolling() {
   if (shouldPoll() && !pollTimer) pollTimer = setInterval(refreshSnapshot, POLL_MS)
   else if (!shouldPoll()) stopPolling()
 }
+// registry 变化：新卡挂载→旧卡变只读并立即停止轮询（不再写同一旅程）；
+// 最新卡卸载→旧卡重新认领，立即同步一次快照并恢复轮询（review-findings-2 #8）。
+watch(readOnly, (ro) => {
+  if (disposed) return
+  if (ro) {
+    stopPolling()
+    return
+  }
+  void refreshSnapshot()
+  syncPolling()
+})
 
 async function runAction(kind, fn) {
   if (busy.value) return
@@ -381,6 +512,7 @@ function onPrepare() {
         reason: '课堂正在后台生成，完成后会自动更新',
       }
     }
+    invalidateReport()
     emit('prepare', { journeyId: journeyId.value, sessionId })
     await refreshSnapshot()
     syncPolling()
@@ -407,6 +539,7 @@ function onComplete() {
   runAction('complete', async () => {
     const data = await journeyApi.completeClassroom(sessionId)
     const completedAt = data?.classroom_completed_at || data?.completed_at || ''
+    invalidateReport()
     emit('complete', { sessionId, completedAt })
     await refreshSnapshot()
   })
@@ -422,6 +555,7 @@ function onVariant() {
     freeAnswer.value = ''
     attemptResult.value = null
     clientAttemptId = ''
+    invalidateReport()
     emit('variant', { journeyId: journeyId.value, variant: next })
     await refreshSnapshot()
   })
@@ -448,6 +582,7 @@ function onSubmit() {
       explanation: String(data?.explanation || ''),
       errorRecorded: !!data?.error_recorded,
     }
+    invalidateReport()
     emit('submit', { journeyId: journeyId.value, ...attemptResult.value, answer })
     await refreshSnapshot()
   })
@@ -478,6 +613,22 @@ function onPause() {
   })
 }
 
+function onResume() {
+  runAction('resume', async () => {
+    const data = await journeyApi.resume(journeyId.value)
+    if (data) applySnapshot(data)
+    emit('resume', { journeyId: journeyId.value })
+  })
+}
+
+function onRetryClassroom() {
+  runAction('retry', async () => {
+    const data = await journeyApi.retryClassroom(journeyId.value)
+    if (data) applySnapshot(data)
+    emit('retryClassroom', { journeyId: journeyId.value })
+  })
+}
+
 function onExit() {
   runAction('exit', async () => {
     const data = await journeyApi.exit(journeyId.value)
@@ -487,12 +638,17 @@ function onExit() {
 }
 
 onMounted(() => {
-  refreshSnapshot()
-  syncPolling()
+  // 只有最新实例轮询；旧卡（历史消息重复卡）保持只读摘要，不发请求。
+  if (!readOnly.value) {
+    refreshSnapshot()
+    syncPolling()
+  }
 })
 onBeforeUnmount(() => {
   disposed = true
   stopPolling()
+  // 释放 registry：最新卡卸载时把 latest 交接给仍挂载的旧卡（没有则清空）。
+  releaseInstance(registeredJourneyId, instanceId)
 })
 </script>
 
@@ -516,6 +672,16 @@ onBeforeUnmount(() => {
 .journey-card.is-paused {
   border-color: #e5e7eb;
   background: #fbfbfc;
+}
+.journey-card.is-readonly {
+  border-style: dashed;
+  box-shadow: none;
+  opacity: 0.86;
+}
+.jc-readonly-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #667085;
 }
 .jc-head {
   display: flex;

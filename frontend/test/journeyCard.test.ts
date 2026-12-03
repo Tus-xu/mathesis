@@ -129,11 +129,17 @@ describe('journey_status 卡：阶段文案与 can_* 按钮可见性', () => {
     expect(w.find('[data-journey-action="prepare"]').exists()).toBe(false)
   })
 
-  it('completed：查看报告按钮（can_report）', async () => {
+  it('completed：仅保留报告入口（can_report），无暂停/退出/准备/变式/作答', async () => {
     const w = mountCard(journeyCard({ milestone: 'completed', status: 'completed', can_report: true }))
     await flushPromises()
     expect(w.text()).toContain('旅程已完成')
     expect(w.find('[data-journey-action="report"]').exists()).toBe(true)
+    expect(w.find('[data-journey-action="pause"]').exists()).toBe(false)
+    expect(w.find('[data-journey-action="exit"]').exists()).toBe(false)
+    expect(w.find('[data-journey-action="prepare"]').exists()).toBe(false)
+    expect(w.find('[data-journey-action="variant"]').exists()).toBe(false)
+    expect(w.find('[data-journey-action="submit"]').exists()).toBe(false)
+    expect(w.find('[data-journey-action="resume"]').exists()).toBe(false)
   })
 
   it('active 旅程显示暂停/退出；paused 旅程不显示暂停但保留退出', async () => {
@@ -187,13 +193,16 @@ describe('journey_status 卡：变式作答与答案保护', () => {
   })
 
   it('生成变式走 POST /journeys/{id}/variant，提交走 POST attempts 并展示判答', async () => {
+    // 生成变式后服务端会推进到 practicing；作答门槛要求 active + practicing
     apiGetMock.mockResolvedValue(snapshot({
-      milestone: 'classroom_completed',
+      milestone: 'practicing',
       classroom_session_id: 'sess-9',
       classroom_status: 'ready',
       can_variant: true,
     }))
-    const w = mountCard(journeyCard({ milestone: 'classroom_completed', can_variant: true }))
+    const w = mountCard(journeyCard({ milestone: 'classroom_completed', can_variant: true }), {
+      keepMock: true,
+    })
     await flushPromises()
     apiPostMock.mockResolvedValueOnce({
       question_text: '变式：若 2x+3=11，则 x=?',
@@ -307,5 +316,283 @@ describe('journey_status 卡：暂停/退出调用真实端点', () => {
     expect(apiPostMock).toHaveBeenCalledWith('/journeys/j1/pause')
     expect(w.text()).toContain('已暂停')
     await nextTick()
+  })
+})
+
+describe('journey_status 卡：暂停恢复 / 课堂重试（review-findings #4/#6）', () => {
+  it('paused + can_resume：继续旅程 POST /resume 并恢复可操作', async () => {
+    apiGetMock
+      .mockResolvedValueOnce(snapshot({ status: 'paused', milestone: 'guided_completed', can_resume: true }))
+      .mockResolvedValue(snapshot({ status: 'active', milestone: 'guided_completed', can_prepare: true }))
+    const w = mountCard(
+      journeyCard({ status: 'paused', milestone: 'guided_completed', can_resume: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    // 后端 resume 返回恢复后的快照（paused→active）
+    apiPostMock.mockResolvedValueOnce(
+      snapshot({ status: 'active', milestone: 'guided_completed', can_prepare: true }),
+    )
+    await w.find('[data-journey-action="resume"]').trigger('click')
+    await flushPromises()
+    expect(apiPostMock).toHaveBeenCalledWith('/journeys/j1/resume')
+    expect(w.find('[data-journey-action="prepare"]').exists()).toBe(true)
+  })
+
+  it('classroom_pending + can_retry_classroom：重试课堂 POST /classroom/retry', async () => {
+    apiGetMock
+      .mockResolvedValueOnce(snapshot({
+        status: 'active',
+        milestone: 'classroom_pending',
+        can_retry_classroom: true,
+        reason: 'classroom_failed',
+      }))
+      .mockResolvedValue(snapshot({ status: 'active', milestone: 'guided_completed', can_prepare: true }))
+    const w = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_retry_classroom: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    // 后端 retry 解绑旧课堂并回到 guided_completed
+    apiPostMock.mockResolvedValueOnce(
+      snapshot({ status: 'active', milestone: 'guided_completed', can_prepare: true }),
+    )
+    await w.find('[data-journey-action="retry-classroom"]').trigger('click')
+    await flushPromises()
+    expect(apiPostMock).toHaveBeenCalledWith('/journeys/j1/classroom/retry')
+    expect(w.find('[data-journey-action="prepare"]').exists()).toBe(true)
+  })
+})
+
+describe('journey_status 卡：多实例并发与重新认领（review-findings #18 / review-findings-2 #8）', () => {
+  it('同一 journey 只允许最新一张轮询/可操作，旧卡折叠只读', async () => {
+    vi.useFakeTimers()
+    apiGetMock.mockResolvedValue(snapshot({ milestone: 'classroom_pending', can_prepare: true }))
+    const older = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    expect(older.find('[data-journey-readonly="true"]').exists()).toBe(false)
+
+    const newest = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+
+    expect(older.find('[data-journey-readonly="true"]').exists()).toBe(true)
+    expect(older.find('[data-journey-readonly-note]').exists()).toBe(true)
+    expect(older.find('[data-journey-action]').exists()).toBe(false)
+    expect(newest.find('[data-journey-readonly="true"]').exists()).toBe(false)
+    expect(newest.find('[data-journey-action="prepare"]').exists()).toBe(true)
+
+    const calls = apiGetMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(apiGetMock.mock.calls.length).toBe(calls + 1) // 只有最新卡轮询
+  })
+
+  it('最新卡卸载后旧卡重新认领 registry：恢复可操作与轮询', async () => {
+    vi.useFakeTimers()
+    apiGetMock.mockResolvedValue(snapshot({ milestone: 'classroom_pending', can_prepare: true }))
+    const older = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    const newest = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    expect(older.find('[data-journey-readonly="true"]').exists()).toBe(true)
+    expect(older.find('[data-journey-action]').exists()).toBe(false)
+
+    newest.unmount()
+    await flushPromises()
+    // 旧卡重新成为最新：折叠解除，操作入口恢复
+    expect(older.find('[data-journey-readonly="true"]').exists()).toBe(false)
+    expect(older.find('[data-journey-readonly-note]').exists()).toBe(false)
+    expect(older.find('[data-journey-action="prepare"]').exists()).toBe(true)
+    // 重新认领时立即同步一次快照，并恢复 4s 轮询
+    const calls = apiGetMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(apiGetMock.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('卸载非最新卡不影响最新卡的可操作与轮询', async () => {
+    vi.useFakeTimers()
+    apiGetMock.mockResolvedValue(snapshot({ milestone: 'classroom_pending', can_prepare: true }))
+    const older = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    const newest = mountCard(
+      journeyCard({ milestone: 'classroom_pending', can_prepare: true }),
+      { keepMock: true },
+    )
+    await flushPromises()
+
+    older.unmount()
+    await flushPromises()
+    expect(newest.find('[data-journey-readonly="true"]').exists()).toBe(false)
+    expect(newest.find('[data-journey-action="prepare"]').exists()).toBe(true)
+    const calls = apiGetMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(apiGetMock.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('快照 404/403：停止轮询并显示“旅程不可用”', async () => {
+    vi.useFakeTimers()
+    apiGetMock.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
+    const w = mountCard(journeyCard({ milestone: 'classroom_pending' }), { keepMock: true })
+    await flushPromises()
+    expect(w.text()).toContain('旅程不可用')
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(apiGetMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('journey_status 卡：可访问性（review-findings #20）', () => {
+  it('选项容器 radiogroup、选项 radio + aria-checked；自由作答 textarea 有 aria-label', async () => {
+    const w = mountCard(journeyCard({
+      milestone: 'practicing',
+      variant: { question_text: '变式题', options: ['A. 1', 'B. 2'] },
+    }))
+    await flushPromises()
+    expect(w.find('[role="radiogroup"]').exists()).toBe(true)
+    const radios = w.findAll('[role="radio"]')
+    expect(radios.length).toBe(2)
+    expect(radios[0].attributes('aria-checked')).toBe('false')
+    await radios[0].trigger('click')
+    expect(radios[0].attributes('aria-checked')).toBe('true')
+    expect(radios[1].attributes('aria-checked')).toBe('false')
+
+    const free = mountCard(journeyCard({
+      milestone: 'practicing',
+      variant: { question_text: '解答题', options: [] },
+    }))
+    await flushPromises()
+    expect(free.find('textarea[aria-label="你的答案"]').exists()).toBe(true)
+  })
+
+  it('reason 与判答结果使用 role=status + aria-live=polite', async () => {
+    const w = mountCard(journeyCard({
+      milestone: 'practicing',
+      reason: '课堂正在后台生成，完成后会自动更新',
+      variant: { question_text: '变式题', options: ['A. 1', 'B. 2'] },
+    }))
+    await flushPromises()
+    const reason = w.find('[data-journey-reason]')
+    expect(reason.attributes('role')).toBe('status')
+    expect(reason.attributes('aria-live')).toBe('polite')
+    await w.findAll('[role="radio"]')[0].trigger('click')
+    // 作答前解析不进入 DOM（服务端判答后才返回 explanation）
+    expect(w.html()).not.toContain('解析内容')
+    apiPostMock.mockResolvedValueOnce({
+      verdict: 'correct', explanation: '解析内容', error_recorded: false,
+    })
+    await w.find('[data-journey-action="submit"]').trigger('click')
+    await flushPromises()
+    const result = w.find('[data-journey-result]')
+    expect(result.attributes('role')).toBe('status')
+    expect(result.attributes('aria-live')).toBe('polite')
+    expect(result.text()).toContain('回答正确')
+  })
+})
+
+describe('journey_status 卡：中文 reason 兜底（review-findings #21）', () => {
+  it('本地写入的中文 reason 直接显示，不落到“状态更新中”', async () => {
+    const w = mountCard(journeyCard({
+      can_prepare: true,
+      reason: '课堂正在后台生成，完成后会自动更新',
+    }))
+    await flushPromises()
+    expect(w.find('[data-journey-reason]').text()).toContain('课堂正在后台生成')
+    expect(w.text()).not.toContain('状态更新中')
+  })
+
+  it('classroom_status=failed 映射为中文失败提示', async () => {
+    const w = mountCard(journeyCard({ reason: 'classroom_status=failed' }))
+    await flushPromises()
+    expect(w.find('[data-journey-reason]').text()).toContain('课堂生成失败')
+  })
+})
+
+describe('journey_status 卡：报告缓存失效（review-findings #19）', () => {
+  it('生成变式/状态推进后清空报告缓存，重新打开重新请求', async () => {
+    let version = 3
+    let milestone = 'classroom_completed'
+    apiGetMock.mockImplementation((path: string) => {
+      if (String(path).endsWith('/report')) {
+        return Promise.resolve({
+          stages: [{ stage: 'variant', label: '针对性变式', done: true }],
+          caveats: [],
+        })
+      }
+      return Promise.resolve(snapshot({
+        milestone,
+        version,
+        can_variant: true,
+        can_report: true,
+        classroom_session_id: 'sess-9',
+      }))
+    })
+    const w = mountCard(
+      journeyCard({
+        milestone: 'classroom_completed',
+        can_variant: true,
+        can_report: true,
+        classroom_session_id: 'sess-9',
+      }),
+      { keepMock: true },
+    )
+    await flushPromises()
+    await w.find('[data-journey-action="report"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-journey-report]').exists()).toBe(true)
+    expect(
+      apiGetMock.mock.calls.filter((c) => String(c[0]).endsWith('/report')).length,
+    ).toBe(1)
+
+    apiPostMock.mockResolvedValueOnce({
+      question_text: '变式题', options: ['A. 1', 'B. 2'],
+    })
+    version = 4
+    milestone = 'practicing'
+    await w.find('[data-journey-action="variant"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-journey-report]').exists()).toBe(false)
+
+    await w.find('[data-journey-action="report"]').trigger('click')
+    await flushPromises()
+    expect(
+      apiGetMock.mock.calls.filter((c) => String(c[0]).endsWith('/report')).length,
+    ).toBe(2)
+  })
+})
+
+describe('journey_status 卡：作答门槛（review-findings #11 前端侧）', () => {
+  it('非 active 或非 practicing 时提交按钮不可用', async () => {
+    const paused = mountCard(journeyCard({
+      status: 'paused',
+      milestone: 'practicing',
+      variant: { question_text: '题', options: ['A. 1', 'B. 2'] },
+    }))
+    await flushPromises()
+    await paused.findAll('.jc-option')[0].trigger('click')
+    expect(paused.find('[data-journey-action="submit"]').attributes('disabled')).toBeDefined()
+
+    const notPracticing = mountCard(journeyCard({
+      status: 'active',
+      milestone: 'classroom_completed',
+      variant: { question_text: '题', options: ['A. 1', 'B. 2'] },
+    }))
+    await flushPromises()
+    await notPracticing.findAll('.jc-option')[0].trigger('click')
+    expect(
+      notPracticing.find('[data-journey-action="submit"]').attributes('disabled'),
+    ).toBeDefined()
   })
 })

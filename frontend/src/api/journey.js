@@ -4,7 +4,9 @@
  * 端点契约（docs/superpowers/plans/2026-12-03-ai-learning-journey.md）：
  *   GET  /journeys/{id}                      旅程公开快照（owner 校验）
  *   GET  /journeys/by-conversation/{cid}     会话下最新旅程
- *   POST /journeys/{id}/pause|exit           显式暂停/退出
+ *   POST /journeys/{id}/pause|resume|exit    显式暂停/恢复/退出
+ *   POST /journeys/{id}/enter                记录进入课堂（classroom_ready→in_classroom）
+ *   POST /journeys/{id}/classroom/retry      金标门失败后解绑课堂并回到 guided_completed
  *   POST /journeys/{id}/variant              针对性变式（响应永不含答案/解析）
  *   POST /journeys/{id}/attempts             服务端判答（client_attempt_id 幂等）
  *   GET  /journeys/{id}/report               真实学习报告
@@ -36,7 +38,11 @@ export const journeyApi = {
   byConversation: (conversationId) =>
     api.get(`/journeys/by-conversation/${encodeURIComponent(conversationId)}`),
   pause: (journeyId) => api.post(`/journeys/${encodeURIComponent(journeyId)}/pause`),
+  resume: (journeyId) => api.post(`/journeys/${encodeURIComponent(journeyId)}/resume`),
   exit: (journeyId) => api.post(`/journeys/${encodeURIComponent(journeyId)}/exit`),
+  enter: (journeyId) => api.post(`/journeys/${encodeURIComponent(journeyId)}/enter`),
+  retryClassroom: (journeyId) =>
+    api.post(`/journeys/${encodeURIComponent(journeyId)}/classroom/retry`),
   // 变式复用 smart_quiz 真实生成（模型+三闸），与出题链路同款长超时
   variant: (journeyId) =>
     api.post(`/journeys/${encodeURIComponent(journeyId)}/variant`, undefined, undefined, {

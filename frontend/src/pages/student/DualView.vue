@@ -579,6 +579,7 @@
               v-for="m in chatAsk.messages.value"
               :key="m.key"
               :msg="m"
+              :conversation-id="journeyConversationId"
               @quiz-answered="onQAnswer"
               @socratic-choice="onAskSocraticChoice"
               @tutor-action="onAskTutorAction"
@@ -1303,8 +1304,10 @@ async function deleteSession(s) {
  * - “返回原对话”回到发起旅程的对话（return 参数缺省回 /dialog）；
  * - “完成本课”调用服务端完成端点，成功后提示服务端时间并返回原对话；
  * - 原有 goHome/goBack 完全保留，无 journey 参数时零变化。 */
-const journeyId = ref(String(route.query.journey_id || ''))
-const journeyReturn = ref(safeReturnPath(route.query.return))
+// 直接从路由派生（review-findings #17）：同一路由实例切换课堂/查询参数时
+// journey_id/return 必须随之重读，不能残留上一节课的旅程入口。
+const journeyId = computed(() => String(route.query.journey_id || ''))
+const journeyReturn = computed(() => safeReturnPath(route.query.return))
 const completing = ref(false)
 const completedAt = ref('')
 /** return 只接受站内绝对路径（防外部链接/javascript: 注入）；缺省回 /dialog。 */
@@ -1313,13 +1316,42 @@ function safeReturnPath(raw) {
   if (s.startsWith('/') && !s.startsWith('//')) return s
   return '/dialog'
 }
-function readJourneyQuery() {
-  journeyId.value = String(route.query.journey_id || '')
-  journeyReturn.value = safeReturnPath(route.query.return)
-}
 function returnToDialog() {
   router.push(safeReturnPath(journeyReturn.value))
 }
+// 课堂内旅程卡的“返回原对话”：优先取 URL return 的原会话（客户端的
+// return=/dialog/{id}），否则退回课堂助教会话（review-findings #23）。
+const journeyConversationId = computed(() => {
+  const m = journeyReturn.value.match(/^\/dialog\/([^/?#]+)/)
+  if (m) {
+    try { return decodeURIComponent(m[1]) } catch { return m[1] }
+  }
+  return String(chatAsk.activeConvId.value || '')
+})
+// 进入带旅程的课堂时上报一次 enter（服务端幂等）：刷新/重复进入不重复推进。
+let enteredJourneyId = ''
+async function reportJourneyEnter() {
+  const jid = journeyId.value
+  if (!jid || enteredJourneyId === jid) return
+  if (view.value !== 'player' || session.value?.status !== 'ready') return
+  enteredJourneyId = jid
+  try {
+    await journeyApi.enter(jid)
+  } catch {
+    // 409（已进入/已完成）/网络失败：不阻断课堂，卡片轮询会显示真实状态
+  }
+}
+watch(
+  [journeyId, () => view.value, () => session.value?.status],
+  () => { reportJourneyEnter() },
+)
+// 切课/换查询参数：清掉上一节课的完成回执；只有旅程被移除时才释放 enter 去重标记
+// （journey_id 变化已由上面的 watch 处理，这里再调用会被去重标记拦住，不会重复上报）。
+watch([() => route.query.journey_id, () => route.query.return], () => {
+  completedAt.value = ''
+  if (!journeyId.value) enteredJourneyId = ''
+  reportJourneyEnter()
+})
 async function completeClassroom() {
   const sid = session.value?.session_id
   if (!sid || completing.value) return
@@ -1339,6 +1371,9 @@ async function completeClassroom() {
 }
 
 function goHome() {
+  // 清空旅程残留：回到课堂首页后不得继续显示上一旅程的完成回执。
+  completedAt.value = ''
+  enteredJourneyId = ''
   router.push('/dual')
 }
 function goBack() { router.push('/overview') }
@@ -2202,7 +2237,6 @@ watch(
 )
 
 onMounted(() => {
-  readJourneyQuery()
   loadHistory()
   loadVoices()
   window.addEventListener('keydown', onKey)

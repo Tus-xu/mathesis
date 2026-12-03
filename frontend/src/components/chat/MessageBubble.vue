@@ -306,7 +306,9 @@
             @submit="(...a) => $emit('journeyAction', 'submit', ...a)"
             @report="(...a) => $emit('journeyAction', 'report', ...a)"
             @pause="(...a) => $emit('journeyAction', 'pause', ...a)"
+            @resume="(...a) => $emit('journeyAction', 'resume', ...a)"
             @exit="(...a) => $emit('journeyAction', 'exit', ...a)"
+            @retry-classroom="(...a) => $emit('journeyAction', 'retry-classroom', ...a)"
           />
           <!-- socratic_confirm_answer：由下方确认条承接，不重复渲染（sgv2：progress 已上移为进度条）；
                socratic_progress 无字段旧卡在此兜底隐藏（§6.5.3 防御性判空，不进 GenericCard） -->
