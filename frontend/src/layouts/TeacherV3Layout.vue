@@ -83,7 +83,7 @@
       @tool="onDockTool"
     />
     <ButlerPanel ref="butlerRef" :open="butlerOpen" @close="butlerOpen = false" @activity="onButlerActivity" />
-    <ResourceCompanionPanel :open="companion.open === 'resource'" @close="closeTool()" />
+    <TextbookLibraryPanel :open="companion.open === 'resource'" @close="closeTool()" />
 
     <!-- 全局数学绘图工作台（复用 Slides 同一组件，不复制实现；插入经事件总线落回当前工作页） -->
     <DrawBoard
@@ -109,7 +109,7 @@ import { useAuthStore } from '@/stores/auth'
 import ButlerPanel from '@/components/teacherV3/ButlerPanel.vue'
 import TeacherCompanionDock from '@/components/teacherV3/TeacherCompanionDock.vue'
 import ErrorBoundary from '@/components/common/ErrorBoundary.vue'
-import ResourceCompanionPanel from '@/components/teacherV3/ResourceCompanionPanel.vue'
+import TextbookLibraryPanel from '@/components/teacherV3/TextbookLibraryPanel.vue'
 import PrepAmbient from '@/features/teacher-prep-center/ui/PrepAmbient.vue'
 import PrepBrandMark from '@/features/teacher-prep-center/ui/PrepBrandMark.vue'
 import DrawBoard, { type DrawReopen } from '@/components/mathx/draw/DrawBoard.vue'

@@ -243,8 +243,22 @@ function insertMathTemplate(): void {
 function focusInput(): void {
   textarea.value?.focus()
 }
-onMounted(() => window.addEventListener('pc:focus-composer', focusInput))
-onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput))
+function onInsertCitation(ev: Event) {
+  const text = String((ev as CustomEvent).detail?.text || '').trim()
+  if (!text) return
+  state.draft = state.draft.trim() ? `${state.draft.trim()}
+
+${text}` : text
+  void nextTick(() => textarea.value?.focus())
+}
+onMounted(() => {
+  window.addEventListener('pc:focus-composer', focusInput)
+  window.addEventListener('pc:insert-citation', onInsertCitation as EventListener)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pc:focus-composer', focusInput)
+  window.removeEventListener('pc:insert-citation', onInsertCitation as EventListener)
+})
 </script>
 
 <template>

@@ -99,7 +99,7 @@ async function loadBooks() {
     const data = await v3Api.catalog.textbooks()
     books.value = Array.isArray(data.data.items) ? data.data.items : []
     if (!activeBookId.value || !books.value.some((b) => b.source_id === activeBookId.value)) {
-      activeBookId.value = books.value[0]?.source_id || ''
+      activeBookId.value = (books.value.reduce((best, b) => (b.section_count > (best?.section_count || 0) ? b : best), books.value[0])?.source_id) || ''
     }
     if (activeBookId.value) await selectBook(activeBookId.value)
   } catch {
