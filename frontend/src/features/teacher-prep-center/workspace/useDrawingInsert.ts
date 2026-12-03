@@ -14,6 +14,8 @@ import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEd
  *   避免把 SVG 当 PNG 或静默丢弃。
  * - 有 math_object 的页面必须显式确认替换；返回上一版 assets/math_object 供调用方撤销。
  */
+const lastDrawingFile = ref<File | null>(null)
+
 export function useDrawingInsert() {
   const store = useDeckEditorStore()
   const toast = useToastStore()
@@ -59,6 +61,7 @@ export function useDrawingInsert() {
     busy.value = true
     try {
       const blob = await rasterize(payload.src, payload.aspect)
+      lastDrawingFile.value = new File([blob], 'drawing.png', { type: 'image/png' })
       const asset = await uploadDeckDrawing(store.deckId, blob, {
         targetSlideId: slide.id,
         sourceRef: 'drawboard:free',
@@ -97,5 +100,5 @@ export function useDrawingInsert() {
     return false
   }
 
-  return { busy, insert }
+  return { busy, insert, lastDrawingFile }
 }

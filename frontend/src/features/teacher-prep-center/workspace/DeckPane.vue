@@ -30,6 +30,7 @@ import PublishCoursewareDialog from '@/features/teacher-prep-center/publish/Publ
 import DrawBoard from '@/components/mathx/draw/DrawBoard.vue'
 import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
 import { useDrawingInsert } from './useDrawingInsert'
+import { addFiles, useConversation } from './conversation/useConversation'
 import { useToastStore } from '@/stores/toast'
 import type { DeckSlide, SlideElement } from '@/features/teacher-prep-center/api/deckApi'
 
@@ -40,8 +41,18 @@ const toast = useToastStore()
 /* 发布到班级课堂（不改动导出/保存：发布读当前 deck 快照，编辑状态由 store 自行管理）。 */
 const publishOpen = ref(false)
 const drawOpen = ref(false)
-const { insert: insertDrawing, busy: drawingBusy } = useDrawingInsert()
+const { insert: insertDrawing, busy: drawingBusy, lastDrawingFile } = useDrawingInsert()
+const chat = useConversation()
 function onDrawingInsert(payload: V3DrawInsert) { void insertDrawing(payload) }
+function sendDrawingToAi() {
+  if (!lastDrawingFile.value) {
+    toast.info('请先在绘图工作台画一张图并插入当前页')
+    return
+  }
+  void addFiles([lastDrawingFile.value])
+  chat.state.draft = `请把我刚插入第 ${store.currentIndex + 1} 页的手绘图象作为例题配图，补充一个简短的例题讲解片段。`
+  toast.success('已把绘图加入对话附件，可继续补充要求')
+}
 const publishSessionId = computed(() => prep.currentSessionId || '')
 
 /* 工作区快照 → deck 编辑 store（单次翻页/选中态不被覆盖） */
@@ -528,6 +539,10 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.6l5.2 3v6.8L8 14.4 2.8 11.4V4.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg>
           </span>
           数学图形
+        </button>
+        <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || !lastDrawingFile" title="把刚插入的绘图发给 AI，继续补充例题片段" data-testid="deck-send-ai-button" @click="sendDrawingToAi">
+          <span class="pc-deck__tool-glyph">AI</span>
+          发给 AI
         </button>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || drawingBusy" title="打开绘图工作台，画完插入当前页" data-testid="deck-draw-button" @click="drawOpen = true">
           <span class="pc-deck__tool-glyph">
