@@ -75,11 +75,22 @@ class _Idem(BaseModel):
     idempotency_key: str = Field(min_length=_IDEM_MIN, max_length=_IDEM_MAX)
 
 
+class AttachmentIn(BaseModel):
+    """随消息发送的图片附件（服务端上传返回的 key；≤4；additive 可选字段）。"""
+
+    key: str = Field(min_length=1, max_length=512)
+    name: str | None = Field(default=None, max_length=200)
+    content_type: str | None = Field(default=None, max_length=100)
+    size: int | None = Field(default=None, ge=0)
+
+
 class CreateConversationRequest(_Idem):
     # E-3 可选班级：未绑定班级的教师也可创建备课会话（班级域能力随后显式降级/守卫）
     class_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
     message: str = Field(min_length=1, max_length=4000)
     title: str | None = Field(default=None, max_length=200)
+    # S4：首页首条消息也允许带图片附件（与 SendMessage 同一 AttachmentIn 契约）
+    attachments: list[AttachmentIn] | None = Field(default=None, max_length=4)
 
 
 class SelectionIds(BaseModel):
@@ -92,15 +103,6 @@ class SelectionIds(BaseModel):
     textbook_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
     section_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
     class_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
-
-
-class AttachmentIn(BaseModel):
-    """随消息发送的图片附件（服务端上传返回的 key；≤4；additive 可选字段）。"""
-
-    key: str = Field(min_length=1, max_length=512)
-    name: str | None = Field(default=None, max_length=200)
-    content_type: str | None = Field(default=None, max_length=100)
-    size: int | None = Field(default=None, ge=0)
 
 
 class SendMessageRequest(_Idem):
@@ -184,6 +186,7 @@ async def create_conversation(
             class_id=body.class_id,
             message=body.message,
             title=body.title,
+            attachments=[a.model_dump() for a in (body.attachments or [])] or None,
             idempotency_key=body.idempotency_key,
             request_hash=_request_hash(request, body.model_dump()),
         )
@@ -203,6 +206,7 @@ async def create_conversation(
         idempotency_key=body.idempotency_key,
         request_hash=_request_hash(request, body.model_dump()),
         title=body.title,
+        attachments=[a.model_dump() for a in (body.attachments or [])] or None,
     )
     _spawn_processing(
         svc,

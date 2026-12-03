@@ -22,6 +22,7 @@ import '@/features/teacher-prep-center/tokens/prep.css'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import PrepHomeComposer from '@/features/teacher-prep-center/home/PrepHomeComposer.vue'
+import TextbookPicker from '@/features/teacher-prep-center/home/TextbookPicker.vue'
 import {
   MINUTES_PER_LESSON_HOUR,
   usePrepSessionStore,
@@ -50,6 +51,7 @@ const nlInput = ref('')
 const expanded = ref(false)
 const composerRef = ref<InstanceType<typeof PrepHomeComposer> | null>(null)
 const recentEl = ref<HTMLElement | null>(null)
+const textbookPickerOpen = ref(false)
 const createStartedAt = ref<number | null>(null)
 const elapsedSeconds = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
@@ -181,7 +183,7 @@ function reload() {
   void store.fetchSessions()
 }
 
-async function submitNl() {
+async function submitNl(payload?: { attachments?: { key: string; name?: string; content_type?: string; size?: number }[] }) {
   const message = nlInput.value.trim()
   if (!message || store.creating) return
   createStartedAt.value = Date.now()
@@ -191,9 +193,12 @@ async function submitNl() {
       elapsedSeconds.value = Math.floor((Date.now() - createStartedAt.value) / 1000)
     }
   }, 1000)
-  const sessionId = await store.createFromMessage(message, selectedClassId.value)
+  const sessionId = await store.createFromMessage(message, selectedClassId.value, payload?.attachments)
   stopTimer()
-  if (sessionId) void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
+  if (sessionId) {
+    composerRef.value?.clearAttachments()
+    void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
+  }
   /* 失败：createError 已置位（产品化中文），页内联软提示展示，不阻断继续操作 */
 }
 
@@ -203,6 +208,25 @@ function stopTimer() {
     elapsedTimer = null
   }
   createStartedAt.value = null
+}
+
+/** 从教材开始：真实目录选择 → 创建会话 → 结构化 selection（不再只 prefill）。 */
+async function onTextbookPicked(p: {
+  textbookId: string
+  textbookTitle: string
+  sectionId: string
+  sectionTitle: string
+}) {
+  textbookPickerOpen.value = false
+  const message = `从教材开始：${p.textbookTitle} · ${p.sectionTitle}`
+  const sessionId = await store.createFromMessage(message, selectedClassId.value)
+  if (!sessionId) return
+  await store.pickSection(
+    sessionId,
+    { textbook_id: p.textbookId, section_id: p.sectionId },
+    `已选择教材章节：${p.sectionTitle}`,
+  )
+  void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
 }
 
 /* ── 行操作菜单（删除 = 真实调用后端归档接口）────────────────────── */
@@ -268,7 +292,7 @@ const ENTRIES: EntryCard[] = [
     desc: HOME.entryFromTextbookDesc,
     tone: 'indigo',
     icon: 'book',
-    run: () => prefill(HOME.prefillChapter),
+    run: () => { textbookPickerOpen.value = true },
   },
   {
     key: 'plan',
@@ -560,6 +584,12 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <TextbookPicker
+      :open="textbookPickerOpen"
+      @close="textbookPickerOpen = false"
+      @pick="onTextbookPicked"
+    />
 
     <!-- 删除确认（真实归档前的二次确认；失败给中文软提示） -->
     <Teleport to="body">

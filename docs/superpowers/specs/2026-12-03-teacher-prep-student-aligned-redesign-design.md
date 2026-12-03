@@ -169,6 +169,7 @@
 
 - 首页最大宽 1180；hero 34px/800；入口卡 150–220px、r22、180° 淡彩→白；最近列表最多 3–5 条，保留“查看全部”。
 - 入口卡 800 下改 2×2（或单列），禁止固定四列；卡片标题/描述必须换行，不竖排。
+- **“从教材开始”不是 prefill 空按钮**：打开真实 `TextbookPicker`（`GET /textbooks` → `/textbooks/{id}/sections`，并显示知识点/KG 入口）；选中章节后创建会话并调用既有 `pickSection` 结构化选择（`textbook_id/section_id`），进入 Studio；与教材库面板共用同一数据源。
 - Composer：860px 最大宽、r18、白底、`--pc-shadow-float`；首行 scope/班级 chip，第二行 textarea（15px/min 52），底部附件/数学图形/引用/发送；建议 chips 置于 composer 上方。
 - 保留 `.pc-home__nl-input`、`.pc-home__nl-send`、`.pc-home__class-btn`、`.pc-home__row` 选择器，仅改布局/样式，保证既有 e2e 可用。
 - 提交：沿用 `createFromMessage`；提交后显示“正在建立备课会话”轻量过渡，成功 `router.push('/prep/w/{id}/classroom')`；首条消息由服务端快照渲染，不在客户端重复注入；附件/班级/输入内容随请求保存。

@@ -85,17 +85,19 @@ Run 同上 → PASS；`pnpm typecheck`。
 - Modify: `frontend/src/features/teacher-prep-center/home/PrepHome.vue`
 - Modify: `frontend/src/features/teacher-prep-center/copy/prepCopy.ts`
 - Create: `frontend/src/features/teacher-prep-center/home/PrepHomeComposer.vue`
+- Create: `frontend/src/features/teacher-prep-center/home/TextbookPicker.vue`
 - Test: `frontend/test/teacher-prep-center/prepHome.test.ts`
+- Test: `frontend/test/teacher-prep-center/textbookPicker.test.ts`
 
 **Interfaces:**
 - Consumes: `PrepBrandMark`?（Shell 已有）、`PrepAiAvatar`、`listSessions`/`createFromMessage`、`prep.classes`。
 - Produces: `PrepHomeComposer` props `{ classId: string; classes: V3ClassInfo[]; disabled?: boolean }`，emits `update:classId`、`submit(payload: { message: string; class_id: string | null })`；保留 `.pc-home__nl-input/.pc-home__nl-send/.pc-home__class-btn`。
 - Home `submitNl()` 调 `createFromMessage(message, classId, attachments?)`（Task 4 扩展）。
 
-- [ ] **Step 1: 写失败测试**：mount Home with fetch stub returning one session; assert hero text `今天想准备什么`, 4 entry cards, `.pc-home__row` count 1, composer at bottom class `.pc-home__composer`; submit fills input/clicks `.pc-home__nl-send`, asserts `createConversation` called with message/class.
+- [ ] **Step 1: 写失败测试**：mount Home with fetch stub returning one session; assert hero text `今天想准备什么`, 4 entry cards, `.pc-home__row` count 1, composer at bottom class `.pc-home__composer`; submit fills input/clicks `.pc-home__nl-send`, asserts `createConversation` called with message/class; “从教材开始” opens TextbookPicker and a section pick calls `pickSection`.
 - [ ] **Step 2: 运行失败**。
-- [ ] **Step 3: 实现**：重排 template 为 `pc-home__hero`、`pc-home__entries`、`pc-home__recent`、`pc-home__composer`；删除顶部 `pc-home__nl` 与 AI 胶囊；四卡 2×2/4 列响应式；最近列表保留真实数据/空态/失败重试；底部 composer sticky，860 max，班级 chip + textarea + 发送（Task 4 加附件）。
-- [ ] **Step 4: 验证**：`pnpm vitest run test/teacher-prep-center/prepHome.test.ts` PASS；1440/1280/800 截图；800 无竖排/截断。
+- [ ] **Step 3: 实现**：重排 template 为 `pc-home__hero`、`pc-home__entries`、`pc-home__recent`、`pc-home__composer`；删除顶部 `pc-home__nl` 与 AI 胶囊；四卡 2×2/4 列响应式；最近列表保留真实数据/空态/失败重试；底部 composer sticky，860 max，班级 chip + textarea + 发送（Task 4 加附件）；`TextbookPicker` 用真实 `/textbooks` + `/sections` + KG 入口，选中后创建会话并 `pickSection`，禁止只 prefill。
+- [ ] **Step 4: 验证**：`pnpm vitest run test/teacher-prep-center/prepHome.test.ts test/teacher-prep-center/textbookPicker.test.ts` PASS；1440/1280/800 截图；800 无竖排/截断。
 - [ ] **Step 5: 提交**。
 
 ### Task 4: 首条消息附件契约与首页提交

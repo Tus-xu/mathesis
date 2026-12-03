@@ -311,6 +311,7 @@ class ConversationService:
         idempotency_key: str,
         request_hash: str,
         title: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> WorkspaceSnapshot:
         _validate_idem(idempotency_key)
         from app.teacher_prep.service import TeacherPrepService
@@ -342,6 +343,7 @@ class ConversationService:
             expected_revision=live.revision,
             idempotency_key=f"{idempotency_key}:message",
             request_hash=request_hash_of("POST", "/prep/conversations/messages", {"message": message}),
+            attachments=attachments,
         )
 
     async def create_conversation_accepted(
@@ -357,6 +359,7 @@ class ConversationService:
         idempotency_key: str,
         request_hash: str,
         title: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """受理制新建备课（D4）：create_session（确定性，无 LLM）+ accept_message（202 语义）。
 
@@ -393,6 +396,7 @@ class ConversationService:
             request_hash=request_hash_of(
                 "POST", "/prep/conversations/messages", {"message": message}
             ),
+            attachments=attachments,
         )
 
     async def accept_message(
@@ -631,6 +635,7 @@ class ConversationService:
         pre_parsed: ParsedIntent | IntentParseFailure | None = None,
         accepted_msg_id: str | None = None,
         membership_role: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> WorkspaceSnapshot:
         _validate_idem(idempotency_key)
         if not message or not message.strip():
@@ -705,6 +710,10 @@ class ConversationService:
                 user_msg.status = "applied"
             else:
                 msg_seq = await self._next_message_seq(session, srow.id)
+                user_props: dict[str, Any] = {"text": message}
+                attachment_props = validate_attachment_items(actor_id, attachments) if attachments else []
+                if attachment_props:
+                    user_props["attachments"] = attachment_props
                 user_msg = ConversationMessageRow(
                     id=uuid.uuid4(),
                     session_id=srow.id,
@@ -712,7 +721,7 @@ class ConversationService:
                     role="user",
                     kind="text",
                     component_type="user_text",
-                    component_props=validate_component("user_text", {"text": message}),
+                    component_props=validate_component("user_text", user_props),
                     text=message,
                     status="applied",
                 )
