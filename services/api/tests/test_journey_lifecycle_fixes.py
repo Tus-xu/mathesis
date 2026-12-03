@@ -753,6 +753,7 @@ async def test_regenerated_slide_reopens_journey_gate_when_page_recovers(db, mon
         user_id,
         db,
         problem_text="",
+        solution_context=None,
     ):
         return {"order": 1, "title": "恢复后的第 1 页"}, "verified", ""
 

@@ -165,8 +165,12 @@ _MATH_CONTENT_PROMPT = """\
 【本课唯一题目（若不为空：必须逐字沿用，禁止替换、改写或另起例题）】
 ${problem_context}
 
+【本课权威解答（来自学生已完成的引导，必须以此为准）】
+${solution_context}
+
 【题目一致性硬纪律】
 - 所有例题、求导、表格、图像、结论必须围绕上述唯一题目；禁止把其他函数/其他题目作为本课主例。
+- 若给出了权威解答，必须沿用其关键步骤和最终答案；禁止另起解法或给出不同答案。
 - 只有标题含“易错/辨析”的页面可以引用其他函数作为反例，且必须明确标注“反例”，不得替换本课主例。
 - 若“本课唯一题目”为空，则按本页大纲主题独立讲解。
 
@@ -619,6 +623,134 @@ def _norm_color(value: object, default: str) -> str:
     return str(value or default) if _COLOR_RE.match(str(value or "")) else default
 
 
+
+
+
+
+def _conic_params_from_claims(conic: dict, coordinates: dict | None = None) -> dict | None:
+    """geometry_claims.conic → FigureConicInteractive 的 2D 参数。"""
+    if not isinstance(conic, dict):
+        return None
+    try:
+        a = abs(float(conic.get("a") or 0))
+        b = abs(float(conic.get("b") or 0))
+        c = abs(float(conic.get("c") or 0))
+    except (TypeError, ValueError):
+        return None
+    if a <= 0 or b <= 0:
+        return None
+    latex = str(conic.get("latex") or "")
+    compact = latex.replace(r"\dfrac", "").replace(r"\frac", "").replace(" ", "")
+    if "y^2" in compact and "x^2" in compact and compact.find("y^2") < compact.find("x^2"):
+        axis = "y"
+    else:
+        axis = "x"
+    if "=" in compact and "+" in compact and "-" not in compact.split("=")[0]:
+        curve = "ellipse"
+    elif "x^2" in compact and "y^2" not in compact:
+        curve = "parabola"
+    else:
+        curve = "hyperbola"
+    point: dict = {"label": "P"}
+    if isinstance(coordinates, dict):
+        raw = coordinates.get("P")
+        if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+            try:
+                px, py = float(raw[0]), float(raw[1])
+                import math as _m
+
+                if curve == "ellipse":
+                    point["t"] = round(
+                        _m.degrees(
+                            _m.atan2(py / b, px / a) if axis == "x" else _m.atan2(py / a, px / b)
+                        ),
+                        3,
+                    )
+                elif curve == "hyperbola":
+                    if axis == "x":
+                        point["t"] = round(_m.degrees(_m.asinh(abs(py) / b)), 3)
+                        point["branch"] = -1 if px < 0 else 1
+                    else:
+                        point["t"] = round(_m.degrees(_m.asinh(abs(px) / b)), 3)
+                        point["branch"] = -1 if py < 0 else 1
+                point["x"] = px
+                point["y"] = py
+            except (TypeError, ValueError):
+                pass
+    return {
+        "curve": curve,
+        "axis": axis,
+        "a": round(a, 5),
+        "b": round(b, 5),
+        "focal": round(c or (a * a + b * b) ** 0.5, 5),
+        "points": [point],
+        "show_aux": True,
+        "show_focal_radii": True,
+    }
+
+
+def _ensure_conic_curves(figure: dict, conic: dict) -> None:
+    """几何块缺少曲线时，用 geometry_claims.conic 的参数确定性补出圆锥曲线。
+
+    LLM 常见问题：只画焦点/顶点连线，忘了 curves，导致“双曲线”课堂只剩三角形。
+    这里按 a、b 采样椭圆/双曲线本体（只补曲线，不改 LLM 的线段/点），
+    并裁到可读视窗内。
+    """
+    if not isinstance(figure, dict) or not isinstance(conic, dict):
+        return
+    existing = figure.get("curves")
+    if isinstance(existing, list) and existing:
+        return
+    try:
+        a = abs(float(conic.get("a") or 2.0))
+        b = abs(float(conic.get("b") or 1.5))
+    except (TypeError, ValueError):
+        return
+    a = max(a, 0.2)
+    b = max(b, 0.2)
+    latex = str(conic.get("latex") or "")
+    compact = latex.replace(r"\dfrac", "").replace(r"\frac", "").replace(" ", "")
+    axis_y = (
+        "y^2" in compact
+        and "x^2" in compact
+        and compact.find("y^2") < compact.find("x^2")
+    )
+    is_ellipse = "+" in compact and "-" not in compact.split("=")[0]
+    curves: list[dict] = []
+    if is_ellipse:
+        import math as _m
+
+        pts = []
+        for i in range(121):
+            theta = 2 * _m.pi * i / 120
+            if axis_y:
+                pts.append([round(b * _m.cos(theta), 5), round(a * _m.sin(theta), 5), 0.0])
+            else:
+                pts.append([round(a * _m.cos(theta), 5), round(b * _m.sin(theta), 5), 0.0])
+        curves.append({"kind": "polyline", "points": pts, "closed": True, "color": "#ef4444"})
+    else:
+        import math as _m
+
+        limit = 8.0
+        for sign in (1, -1):
+            for ysign in (1, -1):
+                pts = []
+                for i in range(81):
+                    u = a + (limit - a) * i / 80
+                    v = b * _m.sqrt(max(0.0, (u / a) ** 2 - 1.0))
+                    point = (
+                        [round(ysign * v, 5), round(sign * u, 5), 0.0]
+                        if axis_y
+                        else [round(sign * u, 5), round(ysign * v, 5), 0.0]
+                    )
+                    if abs(point[0]) <= 10 and abs(point[1]) <= 10:
+                        pts.append(point)
+                if len(pts) >= 2:
+                    curves.append({"kind": "polyline", "points": pts, "closed": False, "color": "#ef4444"})
+    if curves:
+        figure["curves"] = curves
+
+
 def _normalize_figure(raw) -> dict | None:
     """把 LLM 输出的 figure 收敛为前端 MathFigure3D 契约；非法项剔除/丢弃。"""
     if not isinstance(raw, dict):
@@ -854,6 +986,17 @@ def _normalize_figure(raw) -> dict | None:
         elif c.get("kind") in ("parametric", "function"):
             pts = _sample_curve(c)
         if not pts or len(pts) < 2:
+            continue
+        # LLM 常把双曲线参数范围取得过大（如 x 到 ±40），fitCamera 会把整个
+        # 画面拉到极大尺度，原点附近的曲线退化成两条直线。裁到可读视窗内，
+        # 保留两支在顶点附近的真实弯曲；全部在窗外则丢弃该曲线。
+        limit = 10.0
+        clipped = [
+            p for p in pts if abs(p[0]) <= limit and abs(p[1]) <= limit and abs(p[2]) <= limit
+        ]
+        if len(clipped) >= 2:
+            pts = clipped
+        else:
             continue
         curves.append(
             {
@@ -1444,6 +1587,7 @@ async def _gen_slide_content(
     knowledge_cards: str,
     verification_feedback: str = "",
     problem_text: str = "",
+    solution_context: str = "",
 ) -> dict:
     """单页内容生成（V4 执行门版）。
 
@@ -1485,6 +1629,10 @@ async def _gen_slide_content(
             "problem_context": (
                 problem_text.strip()[:2000]
                 or "（无固定题目：按本页大纲主题独立讲解）"
+            ),
+            "solution_context": (
+                solution_context.strip()[:2000]
+                or "（无权威解答：按本课题目独立推导）"
             ),
         }
         if extra_instruction:
@@ -1884,6 +2032,14 @@ def _materialize_blocks(data: dict, outline: dict) -> list[dict]:
         kind = str(b.get("kind") or "text")
         if kind == "geometry":
             fig = _normalize_figure(b.get("figure"))
+            if fig and isinstance(geo, dict) and isinstance(geo.get("conic"), dict):
+                _ensure_conic_curves(fig, geo["conic"])
+                conic_params = _conic_params_from_claims(
+                    geo["conic"],
+                    geo.get("coordinates") if isinstance(geo.get("coordinates"), dict) else None,
+                )
+                if conic_params:
+                    fig["conic_params"] = conic_params
             if fig and (fig.get("solids") or fig.get("curves") or fig.get("segments")):
                 items.append(
                     {
@@ -2101,11 +2257,15 @@ async def _attach_grounded_geogebra_visual(
 # ==================== 课堂语音（对齐 OpenMAIC：神经语音而非浏览器 TTS） ====================
 
 # 音色映射：UI 键 → 硅基流动 CosyVoice2 音色（当前通道，质量最好）
+# 音色映射：UI 键 → Microsoft Edge 神经语音（当前主通道，清晰自然）。
+# 固定默认 xiaoxiao（晓晓，清纯女声）；不要再按模型/环境随机切换，
+# 否则同一节课的音色会前后不一致。SiliconFlow 仅作为可选备用通道，
+# 必须配置独立的 SILICONFLOW_API_KEY，不得复用 DEEPSEEK_API_KEY。
 _TTS_VOICES = {
-    "xiaoxiao": "FunAudioLLM/CosyVoice2-0.5B:anna",  # 女·温柔
-    "xiaoyi": "FunAudioLLM/CosyVoice2-0.5B:bella",  # 女·活泼
-    "yunxi": "FunAudioLLM/CosyVoice2-0.5B:benjamin",  # 男·沉稳
-    "yunyang": "FunAudioLLM/CosyVoice2-0.5B:alex",  # 男·播音
+    "xiaoxiao": "zh-CN-XiaoxiaoNeural",  # 女·清纯自然（默认）
+    "xiaoyi": "zh-CN-XiaoyiNeural",  # 女·活泼
+    "yunxi": "zh-CN-YunxiNeural",  # 男·沉稳
+    "yunyang": "zh-CN-YunyangNeural",  # 男·播音
 }
 _TTS_VOICE_DEFAULT = "xiaoxiao"
 # 进程内音频缓存（页级文本重复朗读不重复合成）；MD5(text+voice) → mp3 bytes
@@ -2116,32 +2276,6 @@ _TTS_CACHE_MAX = 64
 class ClassroomTtsRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     voice: str = Field(default="xiaoxiao", max_length=24)
-
-
-async def _tts_siliconflow(text: str, voice_full: str) -> bytes | None:
-    """硅基流动 CosyVoice2 合成（当前 DEEPSEEK_API_KEY 即硅基流动凭证）"""
-    import httpx
-
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            r = await client.post(
-                "https://api.siliconflow.cn/v1/audio/speech",
-                json={
-                    "model": "FunAudioLLM/CosyVoice2-0.5B",
-                    "input": text,
-                    "voice": voice_full,
-                    "response_format": "mp3",
-                },
-                headers={"Authorization": f"Bearer {settings.deepseek_api_key}"},
-            )
-            if r.status_code == 200 and r.content[:3] in (b"ID3", b"\xff\xfb", b"\xff\xf3"):
-                return r.content
-            logger.warning(
-                "classroom_tts_siliconflow_bad_response", status=r.status_code, body=r.text[:120]
-            )
-    except Exception as e:
-        logger.warning("classroom_tts_siliconflow_failed", error=str(e)[:140])
-    return None
 
 
 async def _tts_edge(text: str, voice_full: str) -> bytes | None:
@@ -2174,15 +2308,9 @@ async def classroom_tts(req: ClassroomTtsRequest, user: dict = Depends(get_curre
     if cached:
         return Response(content=cached, media_type="audio/mpeg")
 
-    audio = await _tts_siliconflow(req.text, _TTS_VOICES[voice_key])
-    if not audio:
-        edge_voice = {
-            "xiaoxiao": "zh-CN-XiaoxiaoNeural",
-            "xiaoyi": "zh-CN-XiaoyiNeural",
-            "yunxi": "zh-CN-YunxiNeural",
-            "yunyang": "zh-CN-YunyangNeural",
-        }.get(voice_key, _TTS_VOICE_DEFAULT.replace("zh-CN-", "zh-CN-"))
-        audio = await _tts_edge(req.text, edge_voice)
+    # 唯一通道：Edge 神经语音（晓晓）。音色在此固定，不再接第二供应商，
+    # 避免环境变量/供应商切换导致课堂音色漂移（2026-12-04 用户要求）。
+    audio = await _tts_edge(req.text, _TTS_VOICES[voice_key])
     if not audio:
         return ApiResponse(code=50002, message="语音合成不可用", data=None)
 
@@ -2410,6 +2538,7 @@ async def _gen_single_slide(
     user_id: str,
     db: AsyncSession,
     problem_text: str = "",
+    solution_context: str = "",
 ) -> tuple[dict, str, str]:
     """生成单页内容 + 数学验证闭环 + 图形附加（页间无依赖，可并发执行）。
 
@@ -2419,7 +2548,7 @@ async def _gen_single_slide(
     from app.domains.classroom.math_verifier import verify_slide
 
     content = await _gen_slide_content(
-        outline, knowledge_cards, problem_text=problem_text
+        outline, knowledge_cards, problem_text=problem_text, solution_context=solution_context
     )
     slide_dict = {
         "order": outline["order"],
@@ -2460,6 +2589,7 @@ async def _gen_single_slide(
                 knowledge_cards,
                 verification_feedback=verification_feedback,
                 problem_text=problem_text,
+                solution_context=solution_context,
             )
             slide_dict["blocks"] = content["blocks"]
             slide_dict["narration"] = content["narration"]
@@ -2693,6 +2823,39 @@ def evaluate_journey_classroom_gate(
     ]
     if drifted_pages:
         return False, f"problem_drift:{len(drifted_pages)}"
+    # 权威答案一致性：旅程课堂必须出现引导会话的最终答案；否则视为另解/错解，
+    # 即便旧 ready 也不得作为金标课堂交付。
+    source_ref = getattr(session, "source_ref", None) or {}
+    solution = source_ref.get("solution_context") if isinstance(source_ref, dict) else None
+    final_answer = (
+        str((solution or {}).get("final_answer") or "").strip()
+        if isinstance(solution, dict)
+        else ""
+    )
+    if final_answer:
+        expected = _normalize_math_expr(final_answer)
+        expected_loose = expected.replace("(", "").replace(")", "")
+        text_parts: list[str] = []
+        for slide in slides:
+            if not isinstance(slide, dict):
+                continue
+            text_parts.append(str(slide.get("narration") or ""))
+            for block in slide.get("blocks") or []:
+                if not isinstance(block, dict):
+                    continue
+                for key in ("text", "latex", "question", "analysis", "answer", "body", "caption"):
+                    if block.get(key):
+                        text_parts.append(str(block[key]))
+        slide_text = _normalize_math_expr("\n".join(text_parts))
+        slide_loose = slide_text.replace("(", "").replace(")", "")
+        # 分式/坐标的规范形会保留括号：不能只拿去掉括号的期望值去比带括号的
+        # 课堂文本（\frac{4}{3} → ((4)/(3))），否则合法的 e=4/3 永远误判漂移。
+        matched = bool(expected) and (
+            expected in slide_text
+            or (bool(expected_loose) and expected_loose in slide_loose)
+        )
+        if not matched:
+            return False, f"solution_mismatch:{final_answer[:60]}"
     if str(verification.get("overall") or "") == "failed":
         return False, "verification_failed"
     return True, None
@@ -2827,7 +2990,27 @@ async def _run_generation_inner(session_id: str) -> None:
                 if journey_id_from_source_ref(source_ref) is not None
                 else ""
             )
+            solution_ctx = source_ref.get("solution_context")
+            solution_lines: list[str] = []
+            if isinstance(solution_ctx, dict):
+                final_answer = str(solution_ctx.get("final_answer") or "").strip()
+                if final_answer:
+                    solution_lines.append(f"最终答案：{final_answer}")
+                for idx, step in enumerate(solution_ctx.get("steps") or [], start=1):
+                    if not isinstance(step, dict):
+                        continue
+                    assertion = str(step.get("assertion") or "").strip()
+                    reason = str(step.get("reason") or "").strip()
+                    if assertion:
+                        solution_lines.append(f"{idx}. {assertion}" + (f"（{reason}）" if reason else ""))
+            page_solution_text = "\n".join(solution_lines)[:3000]
             generation_description = str(source_ref.get("description") or "").strip()
+            if page_solution_text:
+                generation_description = (
+                    generation_description
+                    + "\n\n【权威解答（必须沿用，禁止另解）】\n"
+                    + page_solution_text
+                ).strip()
             parse_quality = source_ref.get("parse_quality")
             parse_quality = parse_quality if isinstance(parse_quality, dict) else None
             condition_ledger = [
@@ -3002,6 +3185,7 @@ async def _run_generation_inner(session_id: str) -> None:
                                     user_id=str(session.user_id),
                                     db=pdb,
                                     problem_text=page_problem_text,
+                                    solution_context=page_solution_text,
                                 ),
                                 timeout=480.0,
                             )
@@ -3122,6 +3306,72 @@ async def _run_generation_inner(session_id: str) -> None:
                     },
                 }
                 await db.commit()
+
+            # 旅程课堂：失败页自动重试一次，避免因单页瞬时空返回把整课卡在
+            # classroom_pending（金标门拒绝 failed_pages，而学生还没进课堂，
+            # 无法使用页内“重新生成本页”）。通用课堂保留原失败页重试交互。
+            if has_failed and journey_id_from_source_ref(source_ref) is not None:
+                failed_indices = [
+                    i
+                    for i, v in enumerate(per_slide_verification)
+                    if v and v.get("status") == "failed"
+                ]
+                for idx in failed_indices:
+                    try:
+                        slide_dict, vstatus, vdetail = await _gen_single_slide(
+                            outlines[idx],
+                            knowledge_cards=knowledge_cards,
+                            evidence=evidence,
+                            coordinate_witness=coordinate_witness,
+                            user_id=str(session.user_id),
+                            db=db,
+                            problem_text=page_problem_text,
+                            solution_context=page_solution_text,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 重试失败保留原失败页
+                        logger.warning(
+                            "classroom_page_auto_retry_failed",
+                            order=outlines[idx].get("order"),
+                            error=str(exc)[:160],
+                        )
+                        continue
+                    slides[idx] = slide_dict
+                    per_slide_verification[idx] = {
+                        "idx": slide_dict["order"],
+                        "status": vstatus,
+                        "detail": vdetail,
+                    }
+                has_failed = any(
+                    v and v.get("status") == "failed" for v in per_slide_verification
+                )
+                session.slides = [s for s in slides if s is not None]
+                session.verification = {
+                    "overall": (
+                        "failed"
+                        if has_failed
+                        else (
+                            "needs_review"
+                            if any(
+                                v["status"] == "needs_review"
+                                for v in per_slide_verification
+                                if v
+                            )
+                            else "verified"
+                        )
+                    ),
+                    "per_slide": [v for v in per_slide_verification if v],
+                    "textbook_evidence": {
+                        "status": evidence["status"],
+                        "citations": evidence["citations"],
+                    },
+                }
+                await db.commit()
+                if not has_failed:
+                    logger.info(
+                        "classroom_failed_pages_auto_recovered",
+                        session_id=session_id,
+                        pages=len(failed_indices),
+                    )
 
             if has_failed:
                 # 过半页面失败 = 生成通道整体异常（如 DNS/供应商故障），
@@ -3325,6 +3575,28 @@ async def create_session(
     if journey is not None:
         source_ref["journey_id"] = str(journey.id)
         source_ref["journey_problem_text"] = journey.problem_text
+        # 权威解答：来自学生已完成的引导会话（最终答案 + 关键步骤）。
+        # 课堂必须沿用这份解答，不能另起解法给不同答案。
+        if journey.tutor_session_id is not None:
+            from app.models.tutor_session import TutorSession as _TutorSession
+
+            tutor = await db.get(_TutorSession, journey.tutor_session_id)
+            plan = dict(getattr(tutor, "plan", None) or {}) if tutor is not None else {}
+            final_answer = str(plan.get("final_answer") or "").strip()
+            raw_steps = plan.get("steps") if isinstance(plan.get("steps"), list) else []
+            steps = [
+                {
+                    "assertion": str(step.get("assertion") or "")[:300],
+                    "reason": str(step.get("reason") or "")[:200],
+                }
+                for step in raw_steps
+                if isinstance(step, dict) and str(step.get("assertion") or "").strip()
+            ][:8]
+            if final_answer or steps:
+                source_ref["solution_context"] = {
+                    "final_answer": final_answer,
+                    "steps": steps,
+                }
     else:
         # source_ref 是客户端自由字段：未通过 journey_id 校验前不得携带旅程绑定
         source_ref.pop("journey_id", None)
@@ -3940,6 +4212,15 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
                 if journey_id_from_source_ref(session.source_ref) is not None
                 else ""
             )
+            solution_ctx = (session.source_ref or {}).get("solution_context")
+            solution_lines: list[str] = []
+            if isinstance(solution_ctx, dict):
+                if str(solution_ctx.get("final_answer") or "").strip():
+                    solution_lines.append(f"最终答案：{str(solution_ctx.get('final_answer')).strip()}")
+                for idx, step in enumerate(solution_ctx.get("steps") or [], start=1):
+                    if isinstance(step, dict) and str(step.get("assertion") or "").strip():
+                        solution_lines.append(f"{idx}. {str(step.get('assertion')).strip()}")
+            page_solution_text = "\n".join(solution_lines)[:3000]
             conditions = [
                 str(c).strip() for c in (outline.get("source_conditions") or []) if str(c).strip()
             ]
@@ -3958,6 +4239,7 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
                     user_id=user_id,
                     db=db,
                     problem_text=page_problem_text,
+                    solution_context=page_solution_text,
                 ),
                 timeout=480.0,
             )

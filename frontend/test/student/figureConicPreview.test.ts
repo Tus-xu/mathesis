@@ -15,6 +15,7 @@ const HYPERBOLA = {
   axis: 'x',
   a: 3,
   b: 4,
+  focal: 5,
   show_aux: false,
   show_focal_radii: false,
 }
@@ -55,5 +56,22 @@ describe('FigureConicInteractive preview safety', () => {
       props: { params: { ...PARABOLA, show_aux: true } },
     })
     expect(full.findAll('line[stroke-dasharray="5,4"]').length).toBeGreaterThan(0)
+  })
+
+  it('双曲线完整帧画出左右两支（不是同一支上下镜像）', () => {
+    const wrapper = mount(FigureConicInteractive, {
+      props: { params: { ...HYPERBOLA, show_aux: true, show_focal_radii: true } },
+    })
+    const paths = wrapper.findAll('path[stroke="#1a5fb4"]')
+    expect(paths).toHaveLength(2)
+    const xs = (d: string) => [...d.matchAll(/[ML]([-\d.]+),/g)].map((m) => Number(m[1]))
+    const first = xs(paths[0].attributes('d') || '')
+    const second = xs(paths[1].attributes('d') || '')
+    expect(first.length).toBeGreaterThan(10)
+    expect(second.length).toBeGreaterThan(10)
+    // 两支的 x 区间必须完全分离（中间隔着 y 轴），不能重叠成同一支。
+    const separated = Math.min(...first) > Math.max(...second)
+      || Math.min(...second) > Math.max(...first)
+    expect(separated).toBe(true)
   })
 })

@@ -320,13 +320,18 @@ async def retrieve_classroom_evidence(
         ids = [uuid.UUID(str(item["id"])) for item in evidence["citations"] if item.get("id")]
         if ids:
             rows = await db.execute(
-                select(Chunk.id, Chunk.meta_, KnowledgeDoc.meta_)
+                select(Chunk.id, Chunk.meta_, KnowledgeDoc.meta_, Chunk.content)
                 .join(KnowledgeDoc, KnowledgeDoc.id == Chunk.doc_id)
                 .where(Chunk.id.in_(ids))
             )
-            meta_by_id = {str(row[0]): {**(row[2] or {}), **(row[1] or {})} for row in rows.all()}
+            meta_by_id = {
+                str(row[0]): ({**(row[2] or {}), **(row[1] or {})}, row[3])
+                for row in rows.all()
+            }
+            from app.services.textbook_assets import resolve_chunk_images
+
             for citation in evidence["citations"]:
-                meta = meta_by_id.get(str(citation.get("id")), {})
+                meta, content = meta_by_id.get(str(citation.get("id")), ({}, None))
                 citation.update(
                     {
                         key: str(meta[key])
@@ -340,6 +345,9 @@ async def retrieve_classroom_evidence(
                         if meta.get(key)
                     }
                 )
+                images = resolve_chunk_images(content, meta.get("batch_id"))
+                if images:
+                    citation["images"] = images
                 if citation.get("book_name"):
                     citation["book"] = citation["book_name"]
     except Exception:

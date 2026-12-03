@@ -54,19 +54,7 @@
           <div v-if="settingsOpen" class="dcx-menu" @click.stop>
             <div class="dcx-menu-row">
               <span>讲课文音色</span>
-              <select v-model="ttsVoice" class="dcx-input">
-                <option value="xiaoxiao">安娜（女·温柔）</option>
-                <option value="xiaoyi">贝拉（女·活泼）</option>
-                <option value="yunxi">本杰明（男·沉稳）</option>
-                <option value="yunyang">亚历克斯（男·播音）</option>
-              </select>
-            </div>
-            <div class="dcx-menu-row">
-              <span>朗读声音</span>
-              <select v-model="currentVoiceName" class="dcx-input" @change="onVoiceSelect">
-                <option value="">系统默认</option>
-                <option v-for="v in listChineseVoices(voices)" :key="v.voiceURI" :value="v.name">{{ v.name }}</option>
-              </select>
+              <span class="dcx-voice-fixed">晓晓（清纯女声·已固定）</span>
             </div>
             <div class="dcx-menu-row">
               <span>讲解语速</span>
@@ -442,13 +430,20 @@
                   <div v-if="sections.textbook && (sections.textbook.citations || []).length" class="dcx-textbook">
                     📚 教材关联：
                     <span v-for="(c, ci) in textbookCites" :key="ci" class="dcx-tcite">{{ c }}</span>
+                    <div v-if="textbookImages.length" class="dcx-tcite-images">
+                      <img v-for="(src, ii) in textbookImages" :key="ii" :src="src" alt="教材配图" loading="lazy" />
+                    </div>
                   </div>
                 </div>
 
                 <!-- 图形列 -->
                 <div v-if="sections.figures.length" class="dcx-lfig">
                   <template v-for="(f, fi) in sections.figures" :key="'f' + fi">
-                    <MathFigure3D v-if="f.kind === 'geometry'" :figure="f.figure" :caption="f.caption" :height="230" />
+                    <div v-if="f.kind === 'geometry' && f.figure?.conic_params" class="dcx-conic2d">
+                      <div v-if="f.caption" class="dcx-figcap">📐 {{ f.caption }}</div>
+                      <FigureConicInteractive :params="f.figure.conic_params" />
+                    </div>
+                    <MathFigure3D v-else-if="f.kind === 'geometry'" :figure="f.figure" :caption="f.caption" :height="230" />
                     <template v-else-if="f.kind === 'plot2d'">
                       <div v-if="f.caption" class="dcx-figcap">📈 {{ f.caption }}</div>
                       <GraphBlock :graph="toGraphBlock(f)" />
@@ -729,6 +724,7 @@ import { markChoiceUsed, markInteractionUsed } from '@/components/chat/messageMo
 import LatexText from '@/components/LatexText.vue'
 import WhiteboardCanvas from '@/components/student/WhiteboardCanvas.vue'
 import MathFigure3D from '@/components/chat/MathFigure3D.vue'
+import FigureConicInteractive from '@/components/chat/FigureConicInteractive.vue'
 import GraphBlock from '@/components/chat/GraphBlock.vue'
 import DynamicFigureViewer from '@/components/DynamicFigureViewer.vue'
 import DeckSlideStage from '@/components/dual/DeckSlideStage.vue'
@@ -738,7 +734,7 @@ import { streamClassroomEvents } from '@/api/sse'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { SKILL_ID_BY_KEY } from '@/config/skills'
 import { useClassroomUpload, confirmClassroomPhotoParseQuality } from '@/composables/useClassroomUpload'
-import { ensureVoices, pickChineseVoice, listChineseVoices, textToSpeech, getPreferredVoice, setPreferredVoice } from '@/utils/classroomTts'
+import { ensureVoices, pickChineseVoice, textToSpeech } from '@/utils/classroomTts'
 import { buildTimeline, attachFocus, buildFocusKeys, estimateSpeakMs } from '@/utils/dualPlayback'
 import teacherAvatar from '@/assets/dual/teacher.svg'
 import tutorAvatar from '@/assets/dual/tutor.svg'
@@ -857,12 +853,24 @@ function modeLabel(m) { return MODE_LABELS[m] || m || '课堂' }
 const textbookCites = computed(() => {
   const cites = sections.value.textbook?.citations || []
   return cites.slice(0, 4).map((c) => {
-    const parts = [c.book, c.volume, c.section, c.subsection]
-      .filter(Boolean)
-      .map((x) => String(x).replace(/（人教A版2019）|人教A版2019/g, '').trim())
-      .filter(Boolean)
+    const clean = (x) => String(x || '').replace(/（人教A版2019）|人教A版2019/g, '').trim()
+    const book = clean(c.book)
+    const volume = clean(c.volume)
+    const parts = [
+      book,
+      book && volume && book.includes(volume) ? '' : volume,
+      clean(c.section),
+      clean(c.subsection),
+    ].filter(Boolean)
     return [...new Set(parts)].join(' · ') || String(c.title || '').slice(0, 24)
   })
+})
+const textbookImages = computed(() => {
+  const cites = sections.value.textbook?.citations || []
+  return cites
+    .flatMap((c) => (Array.isArray(c.images) ? c.images : []))
+    .filter((src) => typeof src === 'string' && src)
+    .slice(0, 4)
 })
 /* ==================== 原题浮层 ==================== */
 const originOpen = ref(false)
@@ -1487,8 +1495,8 @@ async function toggleFullscreen() {
 const speakRate = ref(1)
 const autoRead = ref(false)
 const voices = ref([])
-const currentVoiceName = ref(getPreferredVoice() || '')
-const preferredVoice = ref(getPreferredVoice())
+// 固定音色：后端 Edge 晓晓（清纯女声）。不再暴露可切换的浏览器音色，
+// 避免同一节课因系统 voice 列表变化而前后不一致。
 const ttsVoice = ref('xiaoxiao')
 
 async function loadVoices() {
@@ -1498,11 +1506,6 @@ async function loadVoices() {
     const list2 = await ensureVoices(800)
     if (list2.length > list.length) voices.value = list2
   }, 500)
-}
-function onVoiceSelect() {
-  preferredVoice.value = currentVoiceName.value
-  setPreferredVoice(currentVoiceName.value)
-  if (pb.on) { pbToken += 1; window.speechSynthesis?.cancel(); cleanupTtsAudio(); startPlayback(pb.seg) }
 }
 
 /* ==================== 播放引擎（OpenMAIC action 时间轴：逐句讲稿 + 聚光灯 + 板书节拍） ==================== */
@@ -1633,7 +1636,7 @@ function browserSpeakAsync(text, token) {
     u.lang = 'zh-CN'
     u.rate = speakRate.value
     u.pitch = 1.08
-    const v = pickChineseVoice(voices.value, preferredVoice.value)
+    const v = pickChineseVoice(voices.value, '')
     if (v) u.voice = v
     let settled = false
     const done = (ok) => { if (!settled) { settled = true; resolve(ok) } }
@@ -2328,6 +2331,7 @@ button { font-family: inherit; }
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
   padding: 14px; display: flex; flex-direction: column; gap: 11px;
 }
+.dcx-voice-fixed { font-size: 12px; font-weight: 700; color: #4f46e5; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 7px; padding: 4px 8px; }
 .dcx-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; font-weight: 700; color: #374151; }
 .dcx-menu-row select { width: 150px; height: 32px; }
 .dcx-menu-row.check { cursor: pointer; justify-content: flex-start; gap: 8px; }
@@ -2600,6 +2604,8 @@ button { font-family: inherit; }
 }
 .dcx-lgrid { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); gap: 20px; align-items: start; }
 .dcx-lgrid.no-fig { grid-template-columns: minmax(0, 1fr); }
+.dcx-conic2d { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dcx-conic2d :deep(.fci-svg) { max-height: 210px; }
 .dcx-lfig { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dcx-figcap { font-size: 12.5px; font-weight: 700; color: #475569; }
 
@@ -2636,6 +2642,8 @@ button { font-family: inherit; }
   display: flex; gap: 8px; align-items: flex-start; background: #fffbeb; border: 1px solid #fde68a;
   border-radius: 10px; padding: 9px 13px; font-size: 13px; color: #78350f; line-height: 1.7; margin-bottom: 8px;
 }
+.dcx-tcite-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dcx-tcite-images img { max-height: 96px; max-width: 100%; border: 1px solid #dbeafe; border-radius: 6px; background: #fff; }
 .dcx-textbook { font-size: 12px; color: #1e40af; background: #f0f6ff; border-radius: 9px; padding: 8px 12px; line-height: 1.8; }
 .dcx-tcite { display: inline-block; background: #e3eeff; border-radius: 999px; padding: 1px 9px; margin: 2px 4px 0 0; }
 
