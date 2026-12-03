@@ -510,7 +510,7 @@ onMounted(() => {
                   <span class="pc-home__row-meta">{{ sessionMeta(s) }}</span>
                 </span>
                 <span class="pc-home__row-desc">
-                  <span v-for="(line, i) in sessionDescLines(s)" :key="i" class="pc-home__row-desc-line">{{ line }}</span>
+                  <span v-for="(line, i) in sessionDescLines(s).filter(Boolean)" :key="i" class="pc-home__row-desc-line">{{ line }}</span>
                 </span>
                 <span class="pc-home__row-side">
                   <span class="pc-home__badge" :class="`is-${statusTone(s.status)}`">
@@ -1461,6 +1461,10 @@ onMounted(() => {
 }
 @media (max-width: 900px) {
   .pc-home__composer-wrap { padding-right: 64px; }
+  .pc-home__hero { flex-direction: column; gap: 12px; }
+  .pc-home__hero-title { font-size: 28px; }
+  .pc-home__head-actions { padding-top: 0; }
+  .pc-home__entry-desc { word-break: keep-all; overflow-wrap: break-word; }
 }
 @media (max-width: 760px) {
   .pc-home__inner { padding: 8px 14px 24px; }

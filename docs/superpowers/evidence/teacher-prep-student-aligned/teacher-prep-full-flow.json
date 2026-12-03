@@ -1,0 +1,67 @@
+{
+  "steps": [
+    {
+      "name": "登录教师端",
+      "ok": true,
+      "ms": 1318
+    },
+    {
+      "name": "首页输入主题并创建会话",
+      "ok": true,
+      "ms": 3143
+    },
+    {
+      "name": "选择教材与章节",
+      "ok": true,
+      "ms": 21158
+    },
+    {
+      "name": "确认蓝图并生成课件/教案",
+      "ok": true,
+      "ms": 9384
+    },
+    {
+      "name": "预览生成的 PPT",
+      "ok": true,
+      "ms": 1981
+    },
+    {
+      "name": "教材库知识图谱引用",
+      "ok": true,
+      "ms": 6844
+    },
+    {
+      "name": "上传图片题目并要求增加例题",
+      "ok": true,
+      "ms": 35307
+    },
+    {
+      "name": "图片更新后的 PPT/教案预览",
+      "ok": true,
+      "ms": 4341
+    },
+    {
+      "name": "打开 PPT 编辑器并绘图插入",
+      "ok": true,
+      "ms": 17982
+    },
+    {
+      "name": "绘图交给 AI 并发送",
+      "ok": true,
+      "ms": 26360
+    },
+    {
+      "name": "与 AI 讨论修改建议",
+      "ok": true,
+      "ms": 25053
+    },
+    {
+      "name": "最终 PPT 与教案预览",
+      "ok": true,
+      "ms": 13094
+    }
+  ],
+  "errors": [],
+  "video": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\teacher-prep-full-flow.webm",
+  "video_bytes": 11568857
+}

@@ -55,6 +55,33 @@ logger = logging.getLogger("teacher.prep.conversation")
 LlmGenerate = Callable[[str], str | Awaitable[str]]
 
 
+def _teacher_instruction_of(msg: ConversationMessageRow | None) -> str | None:
+    """把教师本轮文本 + 已完成的图片识别结果变成蓝图修订指令。
+
+    图片分析是低信任数据：这里只作为「教师本轮要求」的补充事实，不冒充教材引用；
+    提示词会要求模型保留旧流程、只做增量修改。
+    """
+    if msg is None:
+        return None
+    parts: list[str] = []
+    text = (msg.text or "").strip()
+    if text:
+        parts.append(text)
+    props = msg.component_props if isinstance(msg.component_props, dict) else {}
+    attachments = props.get("attachments") if isinstance(props, dict) else None
+    if isinstance(attachments, list):
+        for item in attachments[:4]:
+            if not isinstance(item, dict):
+                continue
+            analysis = str(item.get("analysis") or "").strip()
+            name = str(item.get("name") or "附件")
+            if analysis:
+                parts.append(
+                    f"【{name} 的识别结果（低信任，需教师核对）】{analysis[:1800]}"
+                )
+    return "\n".join(parts)[:4000] or None
+
+
 def _bounded_detail(exc: Exception, limit: int = 300) -> str:
     """失败详情（有界、无堆栈）：优先投影器结构化字段（reason/issues），兜底异常文本。
 
@@ -78,16 +105,13 @@ async def _load_run_payload(
     session_id: str,
 ) -> tuple[MessageRunRow, ConversationMessageRow | None, ContextSnapshotRow | None]:
     run = (
-        (
-            await session.execute(
-                select(MessageRunRow).where(
-                    MessageRunRow.id == uuid.UUID(run_id),
-                    MessageRunRow.session_id == uuid.UUID(session_id),
-                )
+        await session.execute(
+            select(MessageRunRow).where(
+                MessageRunRow.id == uuid.UUID(run_id),
+                MessageRunRow.session_id == uuid.UUID(session_id),
             )
         )
-        .scalar_one_or_none()
-    )
+    ).scalar_one_or_none()
     if run is None:
         raise RuntimeError(f"run {run_id} 不存在或不属于会话 {session_id}")
     msg = None
@@ -95,13 +119,17 @@ async def _load_run_payload(
     if run.message_id:
         msg = (
             await session.execute(
-                select(ConversationMessageRow).where(ConversationMessageRow.id == run.message_id)
+                select(ConversationMessageRow).where(
+                    ConversationMessageRow.id == run.message_id
+                )
             )
         ).scalar_one_or_none()
         if msg is not None and msg.context_snapshot_id:
             snap = (
                 await session.execute(
-                    select(ContextSnapshotRow).where(ContextSnapshotRow.id == msg.context_snapshot_id)
+                    select(ContextSnapshotRow).where(
+                        ContextSnapshotRow.id == msg.context_snapshot_id
+                    )
                 )
             ).scalar_one_or_none()
     return run, msg, snap
@@ -116,7 +144,9 @@ async def _mark_running(
 ) -> MessageRunRow:
     """阶段 A：run → RUNNING + 事件（短事务；不持行锁调 LLM）。"""
     async with factory() as session:
-        run, _, _ = await _load_run_payload(session, run_id=run_id, session_id=session_id)
+        run, _, _ = await _load_run_payload(
+            session, run_id=run_id, session_id=session_id
+        )
         if run.status == "COMPLETED":
             return run  # 幂等跳过（崩溃后重投）
         if run.cancel_requested:
@@ -126,9 +156,18 @@ async def _mark_running(
         run.status = "RUNNING"
         run.started_at = _now()
         run.trace_id = trace_id
-        await _emit(session, srow, command_type="conversation.run", actor_id="00000000-0000-0000-0000-000000000000", actor_role="system", payload={"run_id": str(run.id)}, events=[("conversation.run.started", {"run_id": str(run.id)})])
+        await _emit(
+            session,
+            srow,
+            command_type="conversation.run",
+            actor_id="00000000-0000-0000-0000-000000000000",
+            actor_role="system",
+            payload={"run_id": str(run.id)},
+            events=[("conversation.run.started", {"run_id": str(run.id)})],
+        )
         await session.commit()
         return run
+
 
 async def _finish(
     factory: async_sessionmaker[AsyncSession],
@@ -142,10 +181,13 @@ async def _finish(
     run_actor: str,
     error_label: str | None,
     error_detail: str | None = None,
+    base_blueprint_id: str | None = None,
 ) -> str:
     """阶段 B：proposal 写入（成功）或 basic_mode 卡（失败），run 终态 + 事件同事务。"""
     async with factory() as session:
-        run, msg, current_snap = await _load_run_payload(session, run_id=run_id, session_id=session_id)
+        run, msg, current_snap = await _load_run_payload(
+            session, run_id=run_id, session_id=session_id
+        )
         if run.status == "COMPLETED":
             return "already_completed"
         if run.cancel_requested:
@@ -170,28 +212,57 @@ async def _finish(
             proposal = normalize_flow_durations(proposal, lesson_budget_minutes(srow))
 
         if proposal is not None and current_snap is not None:
-            brow = TeachingBlueprintRow(
-                id=uuid.uuid4(),
-                session_id=srow.id,
-                status=sm.BLUEPRINT_PROPOSAL,
-                revision=1,
-                title=proposal.get("title") or f"备课 {srow.id}",
-                body=_jsonable(proposal),
-            )
-            session.add(brow)
-            # PostgreSQL enforces the parent FK immediately when the revision
-            # row is flushed; make the new blueprint visible before inserting
-            # its immutable revision snapshot.
-            await session.flush()
+            prev_no = 0
+            brow = None
+            if base_blueprint_id:
+                brow = await session.get(
+                    TeachingBlueprintRow, uuid.UUID(base_blueprint_id)
+                )
+            if (
+                brow is not None
+                and brow.session_id == srow.id
+                and brow.status
+                in (
+                    sm.BLUEPRINT_CONFIRMED,
+                    sm.BLUEPRINT_PROPOSAL,
+                )
+            ):
+                # 修改既有蓝图（已确认或仍在待确认提案）：沿用同一 blueprint 行，
+                # revision 递增，保留 revision 血缘；不再新建 revision=1 的“平行蓝图”
+                # （否则下游会同时看到新旧两份，教学设计与 PPT/教案错版）。
+                prev_no = brow.revision
+                brow.status = sm.BLUEPRINT_PROPOSAL
+                brow.revision = prev_no + 1
+                brow.title = proposal.get("title") or brow.title
+                brow.body = _jsonable(proposal)
+                brow.confirmed_at = None
+                brow.confirmed_by = None
+                await session.flush()
+            else:
+                brow = TeachingBlueprintRow(
+                    id=uuid.uuid4(),
+                    session_id=srow.id,
+                    status=sm.BLUEPRINT_PROPOSAL,
+                    revision=1,
+                    title=proposal.get("title") or f"备课 {srow.id}",
+                    body=_jsonable(proposal),
+                )
+                session.add(brow)
+                # PostgreSQL enforces the parent FK immediately when the revision
+                # row is flushed; make the new blueprint visible before inserting
+                # its immutable revision snapshot.
+                await session.flush()
             session.add(
                 BlueprintRevisionRow(
                     blueprint_id=brow.id,
-                    revision_no=1,
+                    revision_no=brow.revision,
                     body=_jsonable(proposal),
                     verdict=sm.BLUEPRINT_PROPOSAL,
                     source="ai_suggestion",
                     actor_id=uuid.UUID(run_actor),
                     actor_role=run_role,
+                    parent_revision_no=prev_no or None,
+                    note="incremental revision" if prev_no else None,
                 )
             )
             await session.flush()
@@ -202,35 +273,54 @@ async def _finish(
 
             bp_card = validate_component(
                 "blueprint_card",
-                await _blueprint_confirm_props(session, srow=srow, brow=brow, proposal=proposal, snap=current_snap),
+                await _blueprint_confirm_props(
+                    session, srow=srow, brow=brow, proposal=proposal, snap=current_snap
+                ),
             )
             # R2 G5：卡消息必须先有针对老师这一句的 prose（前端先渲染 prose 再渲染卡）
             from .reply import compose_reply, quote_of
 
-            focus = "、".join(
-                str(k) for k in ((srow.intent or {}).get("knowledge_points") or [])[:4]
-            ) if isinstance(srow.intent, dict) else ""
+            focus = (
+                "、".join(
+                    str(k)
+                    for k in ((srow.intent or {}).get("knowledge_points") or [])[:4]
+                )
+                if isinstance(srow.intent, dict)
+                else ""
+            )
             prose_text = await compose_reply(
                 situation="blueprint_proposal",
                 teacher_message=msg.text if msg is not None else None,
-                state={"title": proposal.get("title") or brow.title or "", "focus": focus},
+                state={
+                    "title": proposal.get("title") or brow.title or "",
+                    "focus": focus,
+                },
             )
             msg_seq = await _next_message_seq(session, srow.id)
             assistant = _make_message(
-                srow.id, seq=msg_seq, role="assistant", kind="proposal",
-                component_type="blueprint_card", component_props=bp_card,
-                run_id=run.id, blueprint_id=brow.id,
+                srow.id,
+                seq=msg_seq,
+                role="assistant",
+                kind="proposal",
+                component_type="blueprint_card",
+                component_props=bp_card,
+                run_id=run.id,
+                blueprint_id=brow.id,
                 text=prose_text,
             )
             session.add(assistant)
             evidence = _make_message(
-                srow.id, seq=msg_seq + 1, role="assistant", kind="evidence",
+                srow.id,
+                seq=msg_seq + 1,
+                role="assistant",
+                kind="evidence",
                 component_type="evidence_rail",
                 component_props={
                     "refs": _evidence_refs(current_snap, proposal),
                     "copy_keys": {"title": "prep.evidence.title"},
                 },
-                run_id=run.id, context_snapshot_id=current_snap.id,
+                run_id=run.id,
+                context_snapshot_id=current_snap.id,
                 text=(
                     f"「{quote_of(msg.text if msg is not None else '')}」这轮方案的教材依据如下"
                     "（来自授权切片原文，可点开看全文）。"
@@ -238,8 +328,18 @@ async def _finish(
             )
             session.add(evidence)
             events = [
-                ("blueprint.proposed", {"source": "ai_suggestion", "revision_no": 1, "blueprint_id": str(brow.id)}),
-                ("conversation.run.completed", {"run_id": str(run.id), "result": "blueprint"}),
+                (
+                    "blueprint.proposed",
+                    {
+                        "source": "ai_suggestion",
+                        "revision_no": brow.revision,
+                        "blueprint_id": str(brow.id),
+                    },
+                ),
+                (
+                    "conversation.run.completed",
+                    {"run_id": str(run.id), "result": "blueprint"},
+                ),
             ]
         else:
             run.status = "BASIC_MODE" if error_label else "FAILED"
@@ -252,14 +352,19 @@ async def _finish(
             from .background import error_payload_of
             from .reply import compose_reply as _compose_reply
 
-            degraded = error_payload_of(error_label or "unknown_provider_error", detail=error_detail)
+            degraded = error_payload_of(
+                error_label or "unknown_provider_error", detail=error_detail
+            )
             fail_prose = await _compose_reply(
                 situation="basic_mode",
                 teacher_message=msg.text if msg is not None else None,
                 state={"title": (srow.title or "") if srow is not None else ""},
             )
             assistant = _make_message(
-                srow.id, seq=msg_seq, role="assistant", kind="basic_mode",
+                srow.id,
+                seq=msg_seq,
+                role="assistant",
+                kind="basic_mode",
                 component_type="basic_mode_card",
                 component_props={
                     "error_label": error_label or "unknown_provider_error",
@@ -268,26 +373,47 @@ async def _finish(
                     "error_code": 50300,
                     "retryable": True,
                     "editable": _editable_fields(current_snap),
-                    "copy_keys": {"retry": "common.retry", "edit": "prep.basic_mode.edit", "submit": "prep.basic_mode.submit"},
+                    "copy_keys": {
+                        "retry": "common.retry",
+                        "edit": "prep.basic_mode.edit",
+                        "submit": "prep.basic_mode.submit",
+                    },
                 },
-                run_id=run.id, editable=True,
+                run_id=run.id,
+                editable=True,
                 text=fail_prose,
             )
             session.add(assistant)
             events = [
-                ("conversation.run.failed", {"run_id": str(run.id), "error_label": error_label}),
-                ("conversation.basic_mode.entered", {"run_id": str(run.id), "error_label": error_label}),
+                (
+                    "conversation.run.failed",
+                    {"run_id": str(run.id), "error_label": error_label},
+                ),
+                (
+                    "conversation.basic_mode.entered",
+                    {"run_id": str(run.id), "error_label": error_label},
+                ),
             ]
         # 终态事件（D4，与同步版最终 assistant 消息一致；受理制 SSE 进度契约）：
         # ai.stage(done) → assistant.message.completed（全量最终消息，含 blueprint 引用）
         # → conversation.updated（revision/title）；失败态追加产品化 error（error_key，无堆栈）
         from .background import error_payload_of
-        from .orchestrator import _assistant_completed_payload, _conversation_updated_payload
+        from .orchestrator import (
+            _assistant_completed_payload,
+            _conversation_updated_payload,
+        )
         from .views import message_view as _message_view
 
         await session.flush()
         events += [
-            ("ai.stage", {"stage": "done", "stage_label": "本轮备课已完成", "run_id": str(run.id)}),
+            (
+                "ai.stage",
+                {
+                    "stage": "done",
+                    "stage_label": "本轮备课已完成",
+                    "run_id": str(run.id),
+                },
+            ),
             (
                 "assistant.message.completed",
                 {
@@ -312,7 +438,15 @@ async def _finish(
                     ),
                 )
             )
-        _, dtos = await _emit(session, srow, command_type="conversation.run", actor_id=run_actor, actor_role=run_role, payload={"run_id": str(run.id), **outcome}, events=events)
+        _, dtos = await _emit(
+            session,
+            srow,
+            command_type="conversation.run",
+            actor_id=run_actor,
+            actor_role=run_role,
+            payload={"run_id": str(run.id), **outcome},
+            events=events,
+        )
         await session.commit()
         await _publish_run_live(session_id, dtos)
         return run.status
@@ -331,7 +465,9 @@ async def conversation_run_handler(
     缺省回落 llm_generate）。
     """
 
-    async def handler(*, session: AsyncSession, job: ReliabilityJob) -> dict[str, Any] | None:
+    async def handler(
+        *, session: AsyncSession, job: ReliabilityJob
+    ) -> dict[str, Any] | None:
         payload = job.payload or {}
         run_id = payload.get("run_id")
         session_id = payload.get("session_id")
@@ -339,7 +475,9 @@ async def conversation_run_handler(
             raise RuntimeError("conversation.run payload 缺 run_id/session_id")
 
         # 阶段 A：幂等跳过 / 取消检查 / RUNNING
-        run = await _mark_running(factory, run_id=run_id, session_id=session_id, trace_id=job.trace_id)
+        run = await _mark_running(
+            factory, run_id=run_id, session_id=session_id, trace_id=job.trace_id
+        )
         if run.status == "COMPLETED":
             return {"status": "already_completed", "run_id": run_id}
         if run.status == "CANCELLED" or run.cancel_requested:
@@ -355,26 +493,58 @@ async def conversation_run_handler(
             )
 
         async with factory() as rs:
-            _, msg, snap = await _load_run_payload(rs, run_id=run_id, session_id=session_id)
+            _, msg, snap = await _load_run_payload(
+                rs, run_id=run_id, session_id=session_id
+            )
             if snap is None:
                 raise RuntimeError(f"run {run_id} 无上下文快照（无法投影）")
             context = TextbookTeachingContext.model_validate(snap.snapshot)
+            base_row = (
+                await rs.execute(
+                    select(TeachingBlueprintRow)
+                    .where(
+                        TeachingBlueprintRow.session_id == run.session_id,
+                        TeachingBlueprintRow.status.in_(
+                            (sm.BLUEPRINT_CONFIRMED, sm.BLUEPRINT_PROPOSAL)
+                        ),
+                    )
+                    .order_by(
+                        TeachingBlueprintRow.updated_at.desc(),
+                        TeachingBlueprintRow.created_at.desc(),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            base_blueprint_id = str(base_row.id) if base_row is not None else None
+            base_blueprint = dict(base_row.body or {}) if base_row is not None else None
+            teacher_instruction = _teacher_instruction_of(msg)
 
         # D4 进度：进入蓝图投影（LLM 生成中）——受理制 SSE drafting 阶段
         from .background import emit_stage as _emit_stage
 
         await _emit_stage(factory, session_id, "drafting", run_id=run_id)
 
-        keepalive = asyncio.create_task(_keepalive(factory, job_id=job.id, claim_token=job.claim_token or "", lease_s=lease_s))
+        keepalive = asyncio.create_task(
+            _keepalive(
+                factory,
+                job_id=job.id,
+                claim_token=job.claim_token or "",
+                lease_s=lease_s,
+            )
+        )
         error_label: str | None = None
         error_detail: str | None = None
         proposal: dict[str, Any] | None = None
         try:
             result = project_blueprint(
                 context,
-                _with_cancel_check(llm_generate, factory, run_id=run_id, session_id=session_id),
+                _with_cancel_check(
+                    llm_generate, factory, run_id=run_id, session_id=session_id
+                ),
                 max_context_tokens=8000,
                 require_grounding=True,
+                teacher_instruction=teacher_instruction,
+                base_blueprint=base_blueprint,
             )
             if inspect.isawaitable(result):
                 result = await result
@@ -382,19 +552,31 @@ async def conversation_run_handler(
         except GroundingViolation as exc:
             error_label = "grounding_violation"
             error_detail = f"引用校验未通过：{len(exc.refs)} 处出处不在本次教材上下文中"
-            logger.warning("blueprint grounding violation", extra={"run_id": run_id, "refs": exc.refs[:5]})
+            logger.warning(
+                "blueprint grounding violation",
+                extra={"run_id": run_id, "refs": exc.refs[:5]},
+            )
         except BlueprintProjectionError as exc:
             error_label = "proposal_invalid"
             error_detail = _bounded_detail(exc)
-            logger.warning("blueprint projection invalid", extra={"run_id": run_id, "reason": str(exc)[:300]})
+            logger.warning(
+                "blueprint projection invalid",
+                extra={"run_id": run_id, "reason": str(exc)[:300]},
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 —— provider 异常 → 显式 basic mode
             name = type(exc).__name__.lower()
-            error_label = "provider_timeout" if "timeout" in name else "provider_unavailable"
+            error_label = (
+                "provider_timeout" if "timeout" in name else "provider_unavailable"
+            )
             logger.warning(
                 "blueprint provider failure",
-                extra={"run_id": run_id, "kind": error_label, "exc": f"{type(exc).__name__}: {exc}"[:400]},
+                extra={
+                    "run_id": run_id,
+                    "kind": error_label,
+                    "exc": f"{type(exc).__name__}: {exc}"[:400],
+                },
             )
         finally:
             keepalive.cancel()
@@ -411,9 +593,11 @@ async def conversation_run_handler(
             proposal=proposal,
             snap=snap,
             run_role=payload.get("verified_role") or "teacher",
-            run_actor=payload.get("verified_actor") or "00000000-0000-0000-0000-000000000000",
+            run_actor=payload.get("verified_actor")
+            or "00000000-0000-0000-0000-000000000000",
             error_label=error_label,
             error_detail=error_detail,
+            base_blueprint_id=base_blueprint_id,
         )
         return {"status": status, "run_id": run_id, "proposal": bool(proposal)}
 
@@ -441,19 +625,25 @@ async def _run_diagnostic_projection(
     async with factory() as rs:
         srow = (
             await rs.execute(
-                select(TeachingSessionRow).where(TeachingSessionRow.id == run.session_id)
+                select(TeachingSessionRow).where(
+                    TeachingSessionRow.id == run.session_id
+                )
             )
         ).scalar_one_or_none()
         if srow is None or srow.context_snapshot_id is None:
             raise RuntimeError(f"diagnostic run {run.id} 无上下文快照（无法投影）")
         snap = (
             await rs.execute(
-                select(ContextSnapshotRow).where(ContextSnapshotRow.id == srow.context_snapshot_id)
+                select(ContextSnapshotRow).where(
+                    ContextSnapshotRow.id == srow.context_snapshot_id
+                )
             )
         ).scalar_one_or_none()
         brow = (
             await rs.execute(
-                select(TeachingBlueprintRow).where(TeachingBlueprintRow.id == uuid.UUID(blueprint_id))
+                select(TeachingBlueprintRow).where(
+                    TeachingBlueprintRow.id == uuid.UUID(blueprint_id)
+                )
             )
         ).scalar_one_or_none()
         if snap is None or brow is None:
@@ -463,7 +653,9 @@ async def _run_diagnostic_projection(
         blueprint_body = {"id": blueprint_id, **dict(brow.body or {})}
 
     keepalive = asyncio.create_task(
-        _keepalive(factory, job_id=job.id, claim_token=job.claim_token or "", lease_s=lease_s)
+        _keepalive(
+            factory, job_id=job.id, claim_token=job.claim_token or "", lease_s=lease_s
+        )
     )
     error_label: str | None = None
     proposal = None
@@ -483,22 +675,38 @@ async def _run_diagnostic_projection(
         proposal = result
     except ScopeViolation as exc:
         error_label = "scope_violation"
-        logger.warning("diagnostic scope violation", extra={"run_id": str(run.id), "kps": exc.kps[:5]})
+        logger.warning(
+            "diagnostic scope violation",
+            extra={"run_id": str(run.id), "kps": exc.kps[:5]},
+        )
     except DiagnosticGroundingViolation as exc:
         error_label = "grounding_violation"
-        logger.warning("diagnostic grounding violation", extra={"run_id": str(run.id), "refs": exc.refs[:5]})
+        logger.warning(
+            "diagnostic grounding violation",
+            extra={"run_id": str(run.id), "refs": exc.refs[:5]},
+        )
     except DiagnosticProposalInvalid as exc:
         error_label = "proposal_invalid"
-        logger.warning("diagnostic proposal invalid", extra={"run_id": str(run.id), "reason": str(exc)[:300]})
+        logger.warning(
+            "diagnostic proposal invalid",
+            extra={"run_id": str(run.id), "reason": str(exc)[:300]},
+        )
     except ContextBudgetExceeded:
         error_label = "context_budget_exceeded"
-        logger.warning("diagnostic context budget exceeded", extra={"run_id": str(run.id)})
+        logger.warning(
+            "diagnostic context budget exceeded", extra={"run_id": str(run.id)}
+        )
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001 —— provider 异常 → 显式 basic mode
         name = type(exc).__name__.lower()
-        error_label = "provider_timeout" if "timeout" in name else "provider_unavailable"
-        logger.warning("diagnostic provider failure", extra={"run_id": str(run.id), "kind": error_label})
+        error_label = (
+            "provider_timeout" if "timeout" in name else "provider_unavailable"
+        )
+        logger.warning(
+            "diagnostic provider failure",
+            extra={"run_id": str(run.id), "kind": error_label},
+        )
     finally:
         keepalive.cancel()
         try:
@@ -513,7 +721,8 @@ async def _run_diagnostic_projection(
         proposal=proposal.model_dump(mode="json") if proposal is not None else None,
         blueprint_id=blueprint_id,
         run_role=payload.get("verified_role") or "teacher",
-        run_actor=payload.get("verified_actor") or "00000000-0000-0000-0000-000000000000",
+        run_actor=payload.get("verified_actor")
+        or "00000000-0000-0000-0000-000000000000",
         error_label=error_label,
     )
     return {"status": status, "run_id": str(run.id), "proposal": bool(proposal)}
@@ -533,7 +742,9 @@ async def _finish_diagnostic(
     """诊断阶段 B（短事务）：proposal → tp_diagnostic_tasks(+revision) + diagnostic_card；
     失败 → basic mode 卡 + 失败事件。run 终态与业务写同事务提交。"""
     async with factory() as session:
-        run, diag_msg, _ = await _load_run_payload(session, run_id=run_id, session_id=session_id)
+        run, diag_msg, _ = await _load_run_payload(
+            session, run_id=run_id, session_id=session_id
+        )
         if run.status == "COMPLETED":
             return "already_completed"
         if run.cancel_requested:
@@ -556,7 +767,8 @@ async def _finish_diagnostic(
                 revision=1,
                 title=proposal.get("title") or "学前诊断",
                 description=proposal.get("description"),
-                estimated_duration_minutes=proposal.get("estimated_duration_minutes") or 5,
+                estimated_duration_minutes=proposal.get("estimated_duration_minutes")
+                or 5,
                 body=body_json,
             )
             session.add(drow)
@@ -591,14 +803,29 @@ async def _finish_diagnostic(
             )
             session.add(
                 _make_message(
-                    srow.id, seq=msg_seq, role="assistant", kind="diagnostic",
-                    component_type="diagnostic_card", component_props=card,
-                    run_id=run.id, text=diag_prose,
+                    srow.id,
+                    seq=msg_seq,
+                    role="assistant",
+                    kind="diagnostic",
+                    component_type="diagnostic_card",
+                    component_props=card,
+                    run_id=run.id,
+                    text=diag_prose,
                 )
             )
             events = [
-                ("diagnostic.proposed", {"diagnostic_id": str(drow.id), "source": "ai_suggestion", "revision_no": 1}),
-                ("conversation.run.completed", {"run_id": run_id, "result": "diagnostic"}),
+                (
+                    "diagnostic.proposed",
+                    {
+                        "diagnostic_id": str(drow.id),
+                        "source": "ai_suggestion",
+                        "revision_no": 1,
+                    },
+                ),
+                (
+                    "conversation.run.completed",
+                    {"run_id": run_id, "result": "diagnostic"},
+                ),
             ]
         else:
             run.status = "BASIC_MODE" if error_label else "FAILED"
@@ -615,7 +842,10 @@ async def _finish_diagnostic(
             )
             session.add(
                 _make_message(
-                    srow.id, seq=msg_seq, role="assistant", kind="basic_mode",
+                    srow.id,
+                    seq=msg_seq,
+                    role="assistant",
+                    kind="basic_mode",
                     component_type="basic_mode_card",
                     component_props={
                         "error_label": error_label or "unknown_provider_error",
@@ -624,14 +854,30 @@ async def _finish_diagnostic(
                         "editable": {},
                         "copy_keys": {"retry": "common.retry"},
                     },
-                    run_id=run.id, editable=True, text=fail_prose,
+                    run_id=run.id,
+                    editable=True,
+                    text=fail_prose,
                 )
             )
             events = [
-                ("conversation.run.failed", {"run_id": run_id, "error_label": error_label}),
-                ("conversation.diagnostic.failed", {"run_id": run_id, "error_label": error_label}),
+                (
+                    "conversation.run.failed",
+                    {"run_id": run_id, "error_label": error_label},
+                ),
+                (
+                    "conversation.diagnostic.failed",
+                    {"run_id": run_id, "error_label": error_label},
+                ),
             ]
-        await _emit(session, srow, command_type="conversation.run", actor_id=run_actor, actor_role=run_role, payload={"run_id": run_id}, events=events)
+        await _emit(
+            session,
+            srow,
+            command_type="conversation.run",
+            actor_id=run_actor,
+            actor_role=run_role,
+            payload={"run_id": run_id},
+            events=events,
+        )
         await session.commit()
         return run.status
 
@@ -688,7 +934,9 @@ async def _keepalive(
                 await JobEngine.renew(session, job_id, claim_token, lease_s=lease_s)
                 await session.commit()
             except Exception:  # noqa: BLE001 —— 续租失败不致命（reconciler 兜底）
-                logger.exception("job lease renew failed", extra={"job_id": str(job_id)})
+                logger.exception(
+                    "job lease renew failed", extra={"job_id": str(job_id)}
+                )
 
 
 # ── 展示辅助（只读投影，无编造）───────────────────────────────────────────────
@@ -722,11 +970,20 @@ async def _blueprint_confirm_props(
         names = await load_class_names(session, {srow.class_id})
         class_name = names.get(str(srow.class_id)) or "未指定班级"
     budget = lesson_budget_minutes(srow)
-    hours = ((srow.intent or {}).get("lesson_hours") or 1) if isinstance(srow.intent, dict) else 1
+    hours = (
+        ((srow.intent or {}).get("lesson_hours") or 1)
+        if isinstance(srow.intent, dict)
+        else 1
+    )
     if hours > 6:  # 与展示层同一越界归一（45 分钟被误填成课时数的历史数据）
         hours = max(1, round(hours / 45))
     info = [
-        {"label": "课题", "value": str(proposal.get("title") or sec.get("title") or brow.title or "本节课")[:200]},
+        {
+            "label": "课题",
+            "value": str(
+                proposal.get("title") or sec.get("title") or brow.title or "本节课"
+            )[:200],
+        },
         {"label": "教材", "value": (source_title or "未指定教材")[:200]},
         {"label": "年级班级", "value": class_name[:200]},
         {"label": "课时", "value": f"{hours} 课时（{budget} 分钟）"},
@@ -743,7 +1000,11 @@ async def _blueprint_confirm_props(
                 break
         return out
 
-    bullets = _bullet_texts("design_intent") or _bullet_texts("objectives") or _bullet_texts("key_points")
+    bullets = (
+        _bullet_texts("design_intent")
+        or _bullet_texts("objectives")
+        or _bullet_texts("key_points")
+    )
     return {
         "blueprint_id": str(brow.id),
         "revision": brow.revision,
@@ -751,7 +1012,10 @@ async def _blueprint_confirm_props(
         "title": proposal.get("title") or "",
         "buckets": _blueprint_buckets(proposal),
         "context_snapshot_hash": snap.snapshot_hash,
-        "copy_keys": {"confirm": "prep.action.confirm_proposal", "reject": "prep.action.reject_proposal"},
+        "copy_keys": {
+            "confirm": "prep.action.confirm_proposal",
+            "reject": "prep.action.reject_proposal",
+        },
         "info": info,
         "intent_bullets": bullets,
         "next_step": (
@@ -759,6 +1023,7 @@ async def _blueprint_confirm_props(
             "想调整就直接说，比如「把例题换简单一点」。"
         ),
     }
+
 
 def _blueprint_buckets(proposal: dict[str, Any]) -> list[dict[str, Any]]:
     buckets: list[dict[str, Any]] = []
@@ -783,7 +1048,9 @@ def _blueprint_buckets(proposal: dict[str, Any]) -> list[dict[str, Any]]:
                 "bucket": "lesson_flow",
                 "title": "教学流程",
                 "items": [
-                    {"text": f"{s.get('title')}（{s.get('duration_minutes') or '?'} 分钟）"}
+                    {
+                        "text": f"{s.get('title')}（{s.get('duration_minutes') or '?'} 分钟）"
+                    }
                     for s in flow
                 ],
             }
@@ -791,7 +1058,9 @@ def _blueprint_buckets(proposal: dict[str, Any]) -> list[dict[str, Any]]:
     return buckets
 
 
-def _evidence_refs(snap: ContextSnapshotRow, proposal: dict[str, Any]) -> list[dict[str, str]]:
+def _evidence_refs(
+    snap: ContextSnapshotRow, proposal: dict[str, Any]
+) -> list[dict[str, str]]:
     refs: list[dict[str, str]] = []
     seen: set[str] = set()
     data = snap.snapshot or {}
@@ -814,23 +1083,97 @@ def _evidence_refs(snap: ContextSnapshotRow, proposal: dict[str, Any]) -> list[d
             }
         )
 
+    # 与 views 同口径：蓝图实际引用的切片优先，避免把相邻小节混进“本节依据”。
+    context_by_ref: dict[str, str] = {}
     for fact in data.get("facts") or []:
-        push(fact.get("source_ref") or fact.get("chunk_ref"), fact.get("kind") or "fact", (fact.get("text") or "")[:60], fact.get("text") or "")
-    for bucket in ("objectives", "prior_knowledge", "concepts", "theorems", "examples", "inquiries", "design_intent", "key_difficult_points"):
+        ref = fact.get("source_ref") or fact.get("chunk_ref")
+        if ref:
+            context_by_ref.setdefault(ref, fact.get("text") or "")
+    for bucket in (
+        "objectives",
+        "prior_knowledge",
+        "concepts",
+        "theorems",
+        "examples",
+        "inquiries",
+        "design_intent",
+        "key_difficult_points",
+    ):
         for fact in data.get(bucket) or []:
-            push(fact.get("source_ref") or fact.get("chunk_ref"), bucket, (fact.get("text") or "")[:60], fact.get("text") or "")
-    for key in ("objectives", "prior_knowledge", "concepts", "theorems", "examples", "inquiries", "design_intent", "key_points", "difficult_points"):
+            ref = fact.get("source_ref") or fact.get("chunk_ref")
+            if ref:
+                context_by_ref.setdefault(ref, fact.get("text") or "")
+    used = False
+    for key in (
+        "objectives",
+        "prior_knowledge",
+        "concepts",
+        "theorems",
+        "examples",
+        "inquiries",
+        "design_intent",
+        "key_points",
+        "difficult_points",
+    ):
         for item in proposal.get(key) or []:
-            push(item.get("source_ref"), "blueprint", (item.get("text") or "")[:60], item.get("text") or "")
+            ref = item.get("source_ref")
+            if ref:
+                used = True
+                text = context_by_ref.get(ref) or item.get("text") or ""
+                push(ref, "blueprint", text[:60], text)
     for stage in proposal.get("lesson_flow") or []:
-        for item in stage.get("items") or []:
-            push(item.get("source_ref"), "blueprint", (item.get("text") or "")[:60], item.get("text") or "")
+        for group in (
+            "items",
+            "teacher_questions",
+            "student_activities",
+            "board_notes",
+            "hints",
+        ):
+            for item in stage.get(group) or []:
+                ref = item.get("source_ref")
+                if ref:
+                    used = True
+                    text = context_by_ref.get(ref) or item.get("text") or ""
+                    push(ref, "blueprint", text[:60], text)
+    if used:
+        return refs
+    for fact in data.get("facts") or []:
+        push(
+            fact.get("source_ref") or fact.get("chunk_ref"),
+            fact.get("kind") or "fact",
+            (fact.get("text") or "")[:60],
+            fact.get("text") or "",
+        )
+    for bucket in (
+        "objectives",
+        "prior_knowledge",
+        "concepts",
+        "theorems",
+        "examples",
+        "inquiries",
+        "design_intent",
+        "key_difficult_points",
+    ):
+        for fact in data.get(bucket) or []:
+            push(
+                fact.get("source_ref") or fact.get("chunk_ref"),
+                bucket,
+                (fact.get("text") or "")[:60],
+                fact.get("text") or "",
+            )
     return refs
 
 
 def _editable_fields(snap: ContextSnapshotRow | None) -> dict[str, Any]:
     if snap is None:
-        return {"source_id": None, "section_id": None, "class_id": None, "knowledge_points": [], "lesson_scope": None, "objectives": []}
+        return {
+            "source_id": None,
+            "section_id": None,
+            "class_id": None,
+            "knowledge_points": [],
+            "lesson_scope": None,
+            "objectives": [],
+        }
     data = snap.snapshot or {}
     sel = data.get("selection") or {}
     return {
@@ -839,7 +1182,10 @@ def _editable_fields(snap: ContextSnapshotRow | None) -> dict[str, Any]:
         "class_id": sel.get("class_id"),
         "knowledge_points": sel.get("knowledge_points") or [],
         "lesson_scope": sel.get("lesson_scope"),
-        "objectives": [{"text": f.get("text"), "source_ref": f.get("source_ref")} for f in (data.get("objectives") or [])],
+        "objectives": [
+            {"text": f.get("text"), "source_ref": f.get("source_ref")}
+            for f in (data.get("objectives") or [])
+        ],
     }
 
 
@@ -890,6 +1236,7 @@ async def _next_message_seq(session: AsyncSession, session_id: uuid.UUID) -> int
 
 # ── 事件 / seq 分配（worker 短事务版）─────────────────────────────────────────
 
+
 async def _emit(
     session: AsyncSession,
     srow: TeachingSessionRow,
@@ -937,7 +1284,9 @@ async def _emit(
         if parent is None:
             parent = ev_id
     srow.last_event_seq = seq
-    srow.updated_at = _now()  # 显式赋值：避免 onupdate 服务端生成列过期 → DTO 读取触发懒加载
+    srow.updated_at = (
+        _now()
+    )  # 显式赋值：避免 onupdate 服务端生成列过期 → DTO 读取触发懒加载
     await session.flush()
     from app.teacher_prep.service import event_dto
 
@@ -956,15 +1305,12 @@ async def _publish_run_live(session_id: str, dtos: list[dict[str, Any]]) -> None
 
 async def _lock_session(session: AsyncSession, session_id: str) -> TeachingSessionRow:
     row = (
-        (
-            await session.execute(
-                select(TeachingSessionRow)
-                .where(TeachingSessionRow.id == uuid.UUID(session_id))
-                .with_for_update()
-            )
+        await session.execute(
+            select(TeachingSessionRow)
+            .where(TeachingSessionRow.id == uuid.UUID(session_id))
+            .with_for_update()
         )
-        .scalar_one_or_none()
-    )
+    ).scalar_one_or_none()
     if row is None:
         raise RuntimeError(f"session {session_id} 不存在")
     return row
@@ -981,8 +1327,7 @@ _worker_task: asyncio.Task | None = None
 #: 只管 job 生命周期、不回写 run，此处即最后防线（Failure UX：禁止无限 loading）。
 _ORPHAN_RUN_GRACE_S = 300
 
-_ORPHAN_RUN_SQL = text(
-    """
+_ORPHAN_RUN_SQL = text("""
     UPDATE tp_message_runs r
     SET status = 'FAILED',
         provider_error = '生成任务异常终止（系统已自动恢复），请重新生成',
@@ -995,19 +1340,22 @@ _ORPHAN_RUN_SQL = text(
           WHERE j.payload ->> 'run_id' = r.id::text
             AND j.status IN ('PENDING', 'CLAIMED')
       )
-    """
-)
+    """)
 
 
 async def _reconcile_orphaned_runs(factory: async_sessionmaker[AsyncSession]) -> int:
     """孤儿 run 收尾：run 卡在 RUNNING/PENDING 而其 job 已终态（或 job 创建失败）→ 置 FAILED。"""
     async with factory() as session:
-        result = await session.execute(_ORPHAN_RUN_SQL, {"grace_s": _ORPHAN_RUN_GRACE_S})
+        result = await session.execute(
+            _ORPHAN_RUN_SQL, {"grace_s": _ORPHAN_RUN_GRACE_S}
+        )
         await session.commit()
         return result.rowcount or 0
 
 
-async def ensure_conversation_worker(factory: async_sessionmaker[AsyncSession] | None = None) -> None:
+async def ensure_conversation_worker(
+    factory: async_sessionmaker[AsyncSession] | None = None,
+) -> None:
     """惰性启动 conversation.run 的 JobDispatcher + JobReconciler（进程级单例）。
 
     - 首次消息/动作/SSE 连接时调用；API 重启后首个请求会重新拉起并消化 PENDING 积压；
@@ -1074,7 +1422,9 @@ async def ensure_conversation_worker(factory: async_sessionmaker[AsyncSession] |
                 try:
                     orphans = await _reconcile_orphaned_runs(factory)
                     if orphans:
-                        logger.warning("conversation orphan runs reclaimed: %s", orphans)
+                        logger.warning(
+                            "conversation orphan runs reclaimed: %s", orphans
+                        )
                 except Exception:  # noqa: BLE001
                     logger.exception("conversation orphan-run reconcile crashed")
             await asyncio.sleep(1.0)

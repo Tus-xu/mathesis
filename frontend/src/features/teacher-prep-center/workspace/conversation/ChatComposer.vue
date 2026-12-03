@@ -483,13 +483,25 @@ onBeforeUnmount(() => {
    composer 语义；宽度按内容区（扣除平台侧栏 216px）收敛，不覆盖侧栏。 */
 .pc-composer.is-overlay {
   position: fixed;
-  left: calc(50% + var(--pc-center-offset, 0px));
-  transform: translateX(-50%);
+  /* 编辑器三栏：缩略图 251 + 属性 292。composer 只落在画布列内，
+     不再压住右侧「智能属性」；左/右同时收口后由 margin:auto 居中。 */
+  left: calc(var(--tv3-nav-w, 216px) + 251px);
+  right: 324px;
   bottom: 26px;
   z-index: 95;
-  width: min(680px, calc(100vw - 264px));
-  max-width: calc(100vw - 264px);
-  margin: 0;
+  width: auto;
+  max-width: 680px;
+  margin: 0 auto;
+  transform: none;
+}
+@media (max-width: 1180px) {
+  .pc-composer.is-overlay {
+    left: calc(50% + var(--pc-center-offset, 0px));
+    right: auto;
+    width: min(680px, calc(100vw - 264px));
+    max-width: calc(100vw - 264px);
+    transform: translateX(-50%);
+  }
 }
 /* S3 当前引用 chip（composer 上方；真实页引用 / 整节课范围） */
 .pc-composer__context {

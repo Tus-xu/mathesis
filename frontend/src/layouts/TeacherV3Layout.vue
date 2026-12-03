@@ -29,7 +29,7 @@
           <div class="tv3-topbar__title" data-testid="tv3-topbar-title">{{ pageTitle }}</div>
           <div class="tv3-topbar__sub">{{ pageSub }}</div>
         </div>
-        <span class="tv3-tag tv3-tag--ai" data-testid="tv3-version-tag">AI 助教已就绪</span>
+        <span v-if="!isPrepCenter" class="tv3-tag tv3-tag--ai" data-testid="tv3-version-tag">AI 助教已就绪</span>
         <div class="tv3-topbar__spacer" />
         <div class="tv3-topbar__tasks">
           <button class="tv3-btn tv3-btn--sm" type="button" data-testid="tv3-task-bell" @click="taskOpen = !taskOpen">
@@ -77,6 +77,7 @@
          G1 外框不变量（R1）：备课中心（/teacher-v3/prep**）同样显示全局悬浮 AI 助教入口，
          全局侧栏/顶栏/Dock 不再按路由隐藏（此前隐藏是 R0 之前的旧裁决，已被 G1 推翻）。 -->
     <TeacherCompanionDock
+      v-if="!isDeepEditor"
       :butler-open="butlerOpen"
       :unread="butlerUnread"
       @ai="openButlerFromDock"
@@ -134,6 +135,8 @@ let timer: number | undefined
  * 备课自己的顶栏与左导航保留在内容区内部（G2 单实现冻结：无第二套 Shell）。
  */
 const isPrepCenter = computed(() => /^\/teacher-v3\/prep(\/.*)?$/.test(route.path))
+/** 深度编辑页已有自己的绘图/工具条，隐藏全局悬浮 Dock，避免盖住右侧属性面板。 */
+const isDeepEditor = computed(() => /\/teacher-v3\/prep\/w\/[^/]+\/(pptedit|planedit|classroomedit)\/?$/.test(route.path))
 /** 首页 hero 已承担标题；平台顶栏不再重复“备课中心 + 副标题” */
 const isPrepHome = computed(() => /^\/teacher-v3\/prep\/?$/.test(route.path))
 
@@ -287,7 +290,10 @@ const pageTitle = computed(() =>
     : ((route.meta.title as string) || '教师工作台'),
 )
 const runningTasks = computed(() => tasks.value.filter((t) => t.status === 'running' || t.status === 'queued').length)
-const pageSub = computed(() => subTitles[route.path] || '高二年级 · 2026 秋季学期')
+const pageSub = computed(() => {
+  if (isPrepCenter.value) return '高中数学 · 2026 秋季学期'
+  return subTitles[route.path] || '高二年级 · 2026 秋季学期'
+})
 const subTitles: Record<string, string> = {
   '/teacher-v3/today': 'AI 助手 · 今日教学 · 最近工作',
   '/teacher-v3/prep': '多轮对话 · 教材学情 · 教案课件一体生成',

@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-04",
+  "branch": "feat/teacher-prep-student-aligned",
+  "base": "main@0f1e59f",
+  "session_id": "d25c4077-367d-4a14-a6c1-82e47d18c622",
+  "video": {
+    "file": "teacher-prep-full-flow.webm",
+    "bytes": 11568857,
+    "sha256": "ce83bf1dce84ae533d9ae6102e2dd78f79a846b0042022b92d4a0c8f6632f34c",
+    "resolution": "1440x900",
+    "audio": false
+  },
+  "artifacts": [
+    {
+      "file": "teacher-prep-final-deck.pptx",
+      "kind": "pptx",
+      "bytes": 99547,
+      "sha256": "6257f210e6abc1138eb5fc778b13013b9ee62708666e14000d1958e6a42254de",
+      "slides": 9,
+      "openable": true
+    },
+    {
+      "file": "teacher-prep-final-plan.pdf",
+      "kind": "pdf",
+      "bytes": 10061,
+      "sha256": "b3f2d39e6915325cd7fb8ae16b5716ede01ab8dbdfbf36b1e55555d39ac9009b",
+      "pages": 3,
+      "openable": true
+    }
+  ],
+  "screenshots": [
+    "current-home-1440.png",
+    "current-home-800.png",
+    "current-studio-1440.png",
+    "current-studio-800.png",
+    "current-editor-1440.png",
+    "current-drawing-board-1440.png",
+    "current-library-textbook-1440.png",
+    "current-library-kb-1440.png",
+    "current-library-kg-1440.png",
+    "video-ppt-preview.png",
+    "video-drawing-inserted.png",
+    "video-final-ppt.png",
+    "video-final-ppt-example.png",
+    "video-final-ppt-fullscreen.png",
+    "video-final-plan.png",
+    "video-final-plan-full.png",
+    "video-final-plan-full-2.png",
+    "export-dialog-plan.png"
+  ],
+  "tests": {
+    "backend": "1411 passed, 18 skipped",
+    "backend_incremental_prompt": "24 passed",
+    "frontend": "125 files / 1241 tests passed",
+    "typecheck": "passed",
+    "build": "passed",
+    "black_26_10_1_changed_files": "passed"
+  },
+  "session_facts": {
+    "blueprint": {
+      "id": "301c4727-0a2a-4264-a283-1b0fa92d7012",
+      "status": "confirmed",
+      "revision": 4
+    },
+    "deck": {
+      "id": "f2f86633-7e97-4920-af46-1a120d6ef041",
+      "revision": 4,
+      "slides": 10
+    },
+    "lesson_plan_revision": 2,
+    "drawing_asset_slide": 7,
+    "drawing_asset_id": "6218110a-e61b-40f2-b146-e4b8c35b5d30"
+  },
+  "known_limitations": [
+    "PPTX export dialog can retain a stale failure state after a later 8200 job succeeds; artifact was fetched via authenticated 8200 content endpoint.",
+    "Exported PPTX is a 9-page QA-passed version after simplifying slide-03; the recorded editor deck is a 10-page revision.",
+    "Hand drawing is a raster asset on the slide, not a parameterized math_object.",
+    "Some deck pages still repeat or are filler; no deck-level dedupe pass.",
+    "800px Studio uses an explicit '展开成果' switch instead of three simultaneous columns."
+  ]
+}

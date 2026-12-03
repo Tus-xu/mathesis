@@ -52,7 +52,7 @@
               :style="{ paddingLeft: `${12 + Math.max(0, (s.level || 1) - 1) * 16}px` }"
               @click="pick(s)"
             >
-              <span class="pc-picker__section-title">{{ s.section_path || s.title }}</span>
+              <span class="pc-picker__section-title">{{ s.title || s.section_path }}</span>
               <span class="pc-picker__section-go">选择 →</span>
             </button>
           </section>
@@ -131,7 +131,7 @@ function pick(s: V3TextbookSection) {
     textbookId: activeBookId.value,
     textbookTitle: activeBook.value?.book_name || '教材',
     sectionId: s.id,
-    sectionTitle: s.section_path || s.title || '未命名章节',
+    sectionTitle: s.title || s.section_path || '未命名章节',
   })
 }
 

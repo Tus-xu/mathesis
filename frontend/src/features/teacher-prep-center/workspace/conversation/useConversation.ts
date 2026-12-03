@@ -401,7 +401,12 @@ async function settleReplyRound(round: PendingReply): Promise<void> {
   state.busy = false
   state.busySince = null
   state.stage = ''
-  if (!hasReplySince(round.baselineSeq)) state.error = 'AI 回复耗时较长，可稍后刷新查看结果。'
+  if (hasReplySince(round.baselineSeq)) {
+    // 回复已到达：清掉本轮降级等待期间的超时提示，避免成功后仍显示「可恢复」。
+    state.error = null
+  } else {
+    state.error = 'AI 回复耗时较长，可稍后刷新查看结果。'
+  }
   // 回复到达/本轮结束后同步权威快照（蓝图/上下文/动作条随之更新）
   await usePrepSessionStore().refreshCurrent(round.sid)
   syncGenerationPoll()

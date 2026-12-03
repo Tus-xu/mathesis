@@ -175,11 +175,35 @@ onBeforeUnmount(() => { if (board) { try { JXG.JSXGraph.freeBoard(board) } catch
 .mxd-fx__err { font-size: 12px; color: var(--tv3-rose); }
 .mxd-fx__samples { display: flex; gap: 6px; margin-left: 10px; flex-wrap: wrap; }
 .mxd-fx__params {
-  display: flex; align-items: center; gap: 14px; padding: 8px 14px;
-  border-bottom: 1px solid var(--tv3-line2); flex-wrap: wrap; background: #fbfcfe;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr)) auto;
+  align-items: center;
+  gap: 9px 22px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--tv3-line2);
+  background: #fbfcfe;
 }
-.mxd-fx__params--empty { font-size: 12px; color: var(--tv3-ink3); }
-.mxd-fx__params .mx-slider { margin: 0; }
+.mxd-fx__params--empty { display: block; font-size: 12px; color: var(--tv3-ink3); }
+.mxd-fx__params .mx-slider {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+.mxd-fx__params .mx-slider__label {
+  width: auto;
+  font-weight: 600;
+  color: var(--tv3-ink);
+}
+.mxd-fx__params .mx-slider__value { text-align: right; font-variant-numeric: tabular-nums; }
+.mxd-fx__params input[type='range'] { accent-color: #4f46e5; }
+.mxd-fx__params > .tv3-btn {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-self: end;
+}
 .mxd-fx__board { flex: 1; min-height: 0; }
 .mxd-fx__board :deep(.JXGtext) { font-family: var(--tv3-font-num); }
 .mxd-fx__foot {

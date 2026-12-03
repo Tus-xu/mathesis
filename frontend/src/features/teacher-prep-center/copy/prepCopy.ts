@@ -25,7 +25,7 @@ export const HOME = {
   topResources: '教学资源库',
   topRecent: '最近使用',
   /** NL 主输入占位（基线文案） */
-  placeholder: '告诉 AI 你今天要准备什么课...',
+  placeholder: '告诉 AI 今天准备什么课…',
   /** 「从教材开始」预填语句（落进真实 NL 链路，非装饰） */
   prefillChapter: '从教材开始：请帮我定位要备课的教材章节',
   /** 四个入口卡（每卡必须真实可用；不可用者整卡不渲染；固定 4 卡 = golden2 口径，
@@ -48,7 +48,7 @@ export const HOME = {
   descSummary: (title: string) => `围绕「${title}」展开备课`,
   /** 末位回退占位（R4afix2 精致化）：不用「暂无描述」这类生硬文本块，
    *  改为与整体视觉语言一致的极简占位破折号（行本身已是浅灰小字）。 */
-  descNoData: '—',
+  descNoData: '',
   /** 最近备课区 */
   recentTitle: '最近备课',
   viewAll: '查看全部',

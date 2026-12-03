@@ -56,7 +56,7 @@
                   :class="{ 'is-active': activeSection?.id === s.id }"
                   @click="openSection(s)"
                 >
-                  <span>{{ s.section_path || s.title }}</span>
+                  <span>{{ s.title || s.section_path }}</span>
                   <span class="pc-lib__section-go">读取 →</span>
                 </button>
                 <div v-if="!sectionsLoading && !filteredSections.length" class="pc-lib__hint">没有匹配章节</div>
@@ -64,7 +64,7 @@
             </div>
             <div v-if="activeSection" class="pc-lib__viewer">
               <div class="pc-lib__viewer-head">
-                <b>{{ activeSection.section_path || activeSection.title }}</b>
+                <b>{{ activeSection.title || activeSection.section_path }}</b>
                 <span>{{ activeBook?.book_name }}</span>
                 <button type="button" class="pc-lib__quote" @click="quote(sectionQuoteText, sectionLocator)">引用到对话</button>
               </div>
@@ -208,11 +208,11 @@ const filteredKgNodes = computed(() => {
 const viewText = computed(() => view.value?.text?.trim() || '')
 const sectionLocator = computed(() => {
   if (!activeBookId.value || !activeSection.value) return '教材'
-  return `${activeBook.value?.book_name || '教材'} · ${activeSection.value.section_path || activeSection.value.title}`
+  return `${activeBook.value?.book_name || '教材'} · ${activeSection.value.title || activeSection.value.section_path}`
 })
 const sectionQuoteText = computed(() => {
   if (viewText.value) return viewText.value.slice(0, 280)
-  return activeSection.value ? `${activeBook.value?.book_name || '教材'} · ${activeSection.value.section_path || activeSection.value.title}` : '教材章节'
+  return activeSection.value ? `${activeBook.value?.book_name || '教材'} · ${activeSection.value.title || activeSection.value.section_path}` : '教材章节'
 })
 
 async function loadBooks() {
@@ -242,6 +242,9 @@ async function selectBook(id: string) {
   try {
     const r = await v3Api.catalog.textbookSections(id)
     sections.value = r.data.sections || []
+    // 浏览态先给出第一节目录 + 原文，避免抽屉下半屏空白；教师仍可点任意章节切换。
+    const first = sections.value[0]
+    if (first) void openSection(first)
   } catch {
     sectionsError.value = '章节目录暂不可用。'
   } finally {
@@ -309,6 +312,20 @@ async function selectKgNode(n: KgNode) {
     depsLoading.value = false
   }
 }
+
+/* 图谱自动选中首条结果：让「先修链」有内容落地；搜索变化后若当前节点被过滤，
+   也自动切到新的首条。仍允许教师手动选择其它节点。 */
+watch(filteredKgNodes, (nodes) => {
+  if (tab.value !== 'kg' || !nodes.length) return
+  if (!selectedNode.value || !nodes.some((n) => n.code === selectedNode.value?.code)) {
+    void selectKgNode(nodes[0])
+  }
+})
+watch(tab, (t) => {
+  if (t === 'kg' && !selectedNode.value && filteredKgNodes.value.length) {
+    void selectKgNode(filteredKgNodes.value[0])
+  }
+})
 
 function quote(text: string, locator: string) {
   const clean = String(text || '').trim()
