@@ -192,7 +192,7 @@
       </div>
     </div>
 
-    <div v-if="!readOnly && reportOpen && report" class="jc-report" data-journey-report>
+    <div v-if="!readOnly && reportOpen && report" ref="reportEl" class="jc-report" data-journey-report>
       <div class="jc-report-title">学习报告</div>
       <div v-for="s in report.stages || []" :key="s.stage" class="jc-report-row">
         <span class="jc-report-dot" :class="{ done: s.done }"></span>
@@ -201,6 +201,21 @@
       </div>
       <div v-if="report.attempt" class="jc-report-attempt">
         作答：{{ verdictZh(report.attempt.verdict) }}
+      </div>
+      <div v-if="report.classroom" class="jc-report-row">
+        <span class="jc-report-label">课堂状态</span>
+        <span class="jc-report-state">{{ report.classroom.status || '—' }}</span>
+      </div>
+      <div v-if="report.evidence?.classroom_gate" class="jc-report-row">
+        <span class="jc-report-label">课堂金标门</span>
+        <span class="jc-report-state">
+          {{ report.evidence.classroom_gate.ready ? '通过' : '未通过' }}
+          · 教材证据 {{ (report.evidence.classroom_gate.citations || []).length }} 条
+        </span>
+      </div>
+      <div v-if="(report.events || []).length" class="jc-report-row">
+        <span class="jc-report-label">学习事件</span>
+        <span class="jc-report-state">{{ report.events.length }} 条</span>
       </div>
       <div v-for="(c, i) in report.caveats || []" :key="i" class="jc-caveat">{{ c }}</div>
     </div>
@@ -238,7 +253,7 @@ function releaseInstance(journeyId, instanceId) {
 </script>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { journeyApi, publicVariant } from '@/api/journey'
@@ -313,6 +328,7 @@ const variant = ref(publicVariant(props.card?.variant))
 const attemptResult = ref(null)
 const report = ref(null)
 const reportOpen = ref(false)
+const reportEl = ref(null)
 const busy = ref('')
 const error = ref('')
 const unavailable = ref(false)
@@ -588,6 +604,13 @@ function onSubmit() {
   })
 }
 
+async function revealReport() {
+  await nextTick()
+  if (typeof reportEl.value?.scrollIntoView === 'function') {
+    reportEl.value.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }
+}
+
 function onReport() {
   if (reportOpen.value && report.value) {
     reportOpen.value = false
@@ -595,12 +618,14 @@ function onReport() {
   }
   if (report.value) {
     reportOpen.value = true
+    void revealReport()
     return
   }
   runAction('report', async () => {
     const data = await journeyApi.report(journeyId.value)
     report.value = data && typeof data === 'object' ? data : null
     reportOpen.value = !!report.value
+    void revealReport()
     emit('report', { journeyId: journeyId.value, report: report.value })
   })
 }

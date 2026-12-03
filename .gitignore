@@ -68,3 +68,6 @@ Thumbs.db
 docs/superpowers/evidence/**/driver-storage.json
 docs/superpowers/evidence/**/driver-state.json
 frontend/e2e/journey-driver.state.json
+
+# 学习旅程盲测原始运行目录（体积大；精选图见 final/）
+docs/superpowers/evidence/learning-journey-2026-12-03/run/
