@@ -89,7 +89,3 @@ export function educationAgentMessage(ctx: EducationAgentContext): string {
     '要求：只依据聚合数据讨论学情与教学建议；不要推断或引用任何学生个人身份、学号、手机号或作答原文。',
   ].join('\n')
 }
-
-/** 没有可整理发现时的诚实提示（同一对话通道，不伪造知识包）。 */
-export const EDUCATION_PACK_NEEDS_FINDING =
-  '当前项目还没有可整理为知识包的发现。请先在「科研成果」中从分析结果保存一个发现，再让我把它整理成知识包。'

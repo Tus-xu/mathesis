@@ -143,7 +143,7 @@ import ChatThread from './ChatThread.vue'
 import Composer from './Composer.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import { presetMeta, presetsFor, resetAgentTask, type PresetView } from './useAgentTask'
-import { educationAgentMessage, EDUCATION_PACK_NEEDS_FINDING } from './educationAgent'
+import { educationAgentMessage } from './educationAgent'
 import { useRwAgentStore, type AgentThreadItem } from '../stores/agent'
 import { useRwPapersStore } from '../stores/papers'
 import { useRwFilesStore } from '../stores/files'
@@ -196,7 +196,14 @@ function showFeedback(msg: string) {
 }
 
 const mode = computed(() => context.value.mode)
-const hasSelection = computed(() => Boolean((context.value.selection || '').trim()))
+/**
+ * 选区是 READ/WRITE 的上下文。教育科研只读聚合数据，进入教育模式后即使上下文里
+ * 仍残留上一段论文选区，也**不渲染任何 READ 选区卡 / READ 动作**（否则「找证据」
+ * 会落到 `runPreset('citation')`，把后端 READ 预设任务带进教育科研）。
+ */
+const hasSelection = computed(
+  () => mode.value !== 'education' && Boolean((context.value.selection || '').trim()),
+)
 const caps = computed<PresetView[]>(() => presetsFor(mode.value).map((p) => presetMeta(p, mode.value)))
 
 const PROMPT_COPY: Record<string, { title: string; desc: string }> = {
@@ -284,6 +291,11 @@ async function onRun(target: string): Promise<void> {
     await runEducationPreset(p)
     return
   }
+  // 防御：教育模式下任何遗留 READ/WRITE 入口（旧选区快捷动作等）都不得触发 runPreset。
+  if (mode.value === 'education') {
+    showFeedback('教育科研只提供教育科研能力；请切回「阅读 / 写作」使用该能力。')
+    return
+  }
   const extra: Record<string, unknown> = {}
   const sel = (context.value.selection || '').trim()
   if (p === 'derivation_check' && !sel) {
@@ -323,9 +335,12 @@ function currentEducationFinding(): EduFinding | null {
  */
 async function runEducationPreset(p: AgentPreset): Promise<void> {
   if (p === 'education_pack') {
+    // 发现只在「科研成果」视图加载；Agent 这里必须先按需拉取，否则会误报“没有发现”。
+    await education.loadFindings(props.projectId)
     const finding = currentEducationFinding()
     if (!finding) {
-      await agent.sendChat(props.projectId, EDUCATION_PACK_NEEDS_FINDING)
+      // 本地反馈即可：不伪造用户消息、不触发 LLM 调用、不创建空知识包。
+      showFeedback('当前项目还没有可整理为知识包的发现，请先在「科研成果」中保存一个发现。')
       return
     }
     const input: CreatePackInput = {

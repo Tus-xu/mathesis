@@ -214,11 +214,14 @@ describe('ResearchLanding · 教育科研入口', () => {
 })
 
 describe('ResearchAgentPanel · 教育科研预设分发', () => {
-  function mountPanel() {
+  function mountPanel(opts: { selection?: string; findings?: EduFinding[] } = {}) {
     const pinia = freshPinia()
     const agent = useRwAgentStore()
+    const education = useEducationStore()
+    if (opts.findings) education.findings = opts.findings
     agent.setContext({
       mode: 'education',
+      selection: opts.selection ?? '',
       education: {
         datasetId: 'ds-1',
         sampleSize: 412,
@@ -227,13 +230,17 @@ describe('ResearchAgentPanel · 教育科研预设分发', () => {
     })
     const sendChat = vi.spyOn(agent, 'sendChat').mockResolvedValue(null)
     const runPreset = vi.spyOn(agent, 'runPreset').mockResolvedValue(null)
+    // 默认按当前 store 返回；各用例可按需改成“懒加载后出现一条发现”。
+    const loadFindings = vi
+      .spyOn(education, 'loadFindings')
+      .mockImplementation(async () => [...education.findings])
     vi.spyOn(agent, 'restoreLatest').mockResolvedValue(undefined)
 
     const wrapper = mount(ResearchAgentPanel, {
       props: { projectId: 'p1' },
       global: { plugins: [pinia] },
     })
-    return { wrapper, agent, sendChat, runPreset }
+    return { wrapper, agent, education, sendChat, runPreset, loadFindings }
   }
 
   it('展示教育副标题、四项能力，上下文 chips 是数据集/分析/样本', () => {
@@ -270,17 +277,36 @@ describe('ResearchAgentPanel · 教育科研预设分发', () => {
     expect(runPreset).not.toHaveBeenCalled()
   })
 
-  it('整理知识包 → 用当前发现调用 createPack，不调用 runPreset', async () => {
-    const { wrapper, sendChat, runPreset } = mountPanel()
-    const education = useEducationStore()
+  it('残留 READ 选区被忽略：不渲染 READ 快捷动作，四项能力都绝不调用 runPreset', async () => {
+    const { wrapper, sendChat, runPreset } = mountPanel({ selection: '论文里的一段原文' })
+
+    expect(wrapper.find('.rw-agent__ready').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('评判这段')
+    expect(wrapper.text()).not.toContain('找证据')
+
+    const prompts = wrapper.findAll('.rw-agent__prompt')
+    expect(prompts).toHaveLength(4)
+    for (const prompt of prompts) {
+      await prompt.trigger('click')
+      await flushPromises()
+    }
+    expect(runPreset).not.toHaveBeenCalled()
+    expect(sendChat).toHaveBeenCalledTimes(3)
+  })
+
+  it('整理知识包 → 先按需 loadFindings，再用加载到的发现 createPack', async () => {
     const finding = makeFinding()
-    education.findings = [finding]
+    const { wrapper, education, sendChat, runPreset, loadFindings } = mountPanel()
+    loadFindings.mockImplementation(async () => {
+      education.findings = [finding]
+      return [finding]
+    })
     const createPack = vi.spyOn(education, 'createPack').mockResolvedValue(makePack())
 
-    const packPrompt = wrapper.findAll('.rw-agent__prompt')[3]
-    await packPrompt.trigger('click')
+    await wrapper.findAll('.rw-agent__prompt')[3].trigger('click')
     await flushPromises()
 
+    expect(loadFindings).toHaveBeenCalledWith('p1')
     expect(createPack).toHaveBeenCalledTimes(1)
     expect(createPack.mock.calls[0][0]).toBe('p1')
     expect(createPack.mock.calls[0][1]).toMatchObject({
@@ -292,18 +318,23 @@ describe('ResearchAgentPanel · 教育科研预设分发', () => {
     expect(runPreset).not.toHaveBeenCalled()
   })
 
-  it('没有发现时整理知识包 → 提示先保存发现（对话通道），不伪造 pack', async () => {
-    const { wrapper, sendChat, runPreset } = mountPanel()
-    const education = useEducationStore()
-    education.findings = []
+  it('按需加载后仍无发现 → 本地提示先保存发现，不发对话、不伪造 pack', async () => {
+    const { wrapper, education, sendChat, runPreset, loadFindings } = mountPanel()
+    loadFindings.mockImplementation(async () => {
+      education.findings = []
+      return []
+    })
     const createPack = vi.spyOn(education, 'createPack')
 
     await wrapper.findAll('.rw-agent__prompt')[3].trigger('click')
     await flushPromises()
 
+    expect(loadFindings).toHaveBeenCalledWith('p1')
     expect(createPack).not.toHaveBeenCalled()
-    expect(sendChat).toHaveBeenCalledTimes(1)
-    expect(sendChat.mock.calls[0][1]).toContain('发现')
+    expect(sendChat).not.toHaveBeenCalled()
     expect(runPreset).not.toHaveBeenCalled()
+    expect(wrapper.find('.rw-agent__feedback').text()).toContain(
+      '还没有可整理为知识包的发现',
+    )
   })
 })

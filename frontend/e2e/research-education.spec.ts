@@ -1,13 +1,17 @@
 /**
- * Task 11 · 教育科研 landing 入口 + Agent 面板真实浏览器验收。
+ * Task 11 · 教育科研 landing 入口 + Agent 面板 + 端到端旅程真实浏览器验收。
  *
  * 运行方式（本机）：
  *   1. 前端 dev server 需带 `VITE_EDUCATION_RESEARCH_ENABLED=1` 启动；
- *   2. `E2E_MOCK=0 pnpm exec playwright test e2e/research-education.spec.ts`
+ *   2. `E2E_MOCK=0 E2E_BASE_URL=http://127.0.0.1:<port> pnpm exec playwright test e2e/research-education.spec.ts`
  *      （E2E_MOCK=0 关闭 Playwright 自带 mock webServer，复用已启动的 Vite）。
  *
  * 本 spec 用 `page.route` 模拟 `/api/auth/*` 与 `/api/research-vnext/*`，
- * 只验证**前端真实渲染与路由**；截图写入 SDD evidence 目录（不提交）。
+ * 验证**真实前端渲染、路由、写链路与状态更新**；截图写入 SDD evidence 目录（不提交）。
+ *
+ * 注意：Task 9/10 的「科研成果」没有“手动保存发现”的 UI（发现由后端分析工作流产出），
+ * 因此旅程中的「保存发现」由 mock 后端在分析完成后返回真实 `GET /findings` 结果来表达；
+ * 前端仍走真实 `loadFindings` → `createPack` → `reviewPack` → `publishPack` 链路。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -50,6 +54,48 @@ const DATASET = {
   updated_at: '2026-11-02T00:00:00+00:00',
 }
 
+const DATASET_2 = {
+  ...DATASET,
+  id: 'ds-2',
+  name: '十一月学情快照',
+  sample_size: 358,
+  record_count: 842,
+  version: 'v2',
+  aggregates: {
+    ...DATASET.aggregates,
+    kps: [{ kp_code: 'MATH-07', mastery: 0.71, sample: 358 }],
+  },
+  created_at: '2026-12-01T00:00:00+00:00',
+  updated_at: '2026-12-01T00:00:00+00:00',
+}
+
+const FINDING = {
+  id: 'finding-1',
+  project_id: 'p1',
+  analysis_id: 'analysis-1',
+  title: '辅助角公式缺口',
+  claim: '辅助角公式掌握度低于年级均值，建议增加变式练习。',
+  evidence: [{ analysis_id: 'analysis-1', metric: 'gap', value: 0.31 }],
+  applicability: '高一三角函数复习',
+  suggestions: ['增加辅助角公式的变式练习'],
+  limitations: ['仅覆盖本学期样本'],
+  status: 'draft',
+  created_at: '2026-12-03T00:00:00+00:00',
+  updated_at: '2026-12-03T00:00:00+00:00',
+}
+
+type Json = Record<string, any>
+
+interface MockState {
+  analyses: Json[]
+  findings: Json[]
+  packs: Json[]
+}
+
+function emptyState(): MockState {
+  return { analyses: [], findings: [], packs: [] }
+}
+
 const EVIDENCE_DIR = path.resolve(
   process.cwd(),
   '..',
@@ -67,7 +113,11 @@ function json(route: Route, body: unknown, status = 200) {
   })
 }
 
-async function installMocks(page: Page) {
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+async function installMocks(page: Page, state: MockState = emptyState()) {
   const baseURL = process.env.E2E_BASE_URL || `http://localhost:${process.env.E2E_PORT || 5176}`
   await page.context().addCookies([
     { name: 'ma_csrf_researcher', value: 'e2e-csrf', url: baseURL },
@@ -77,60 +127,144 @@ async function installMocks(page: Page) {
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
-    const url = new URL(route.request().url())
-    const p = url.pathname
-    const method = route.request().method()
+      const url = new URL(route.request().url())
+      const p = url.pathname
+      const method = route.request().method()
 
-    if (p === '/api/auth/token/refresh') {
-      return json(route, {
-        code: 0,
-        data: { access_token: 'e2e-access-token', active_role: 'researcher' },
-      })
-    }
-    if (p === '/api/auth/me') {
-      return json(route, {
-        code: 0,
-        data: {
-          id: 'u-researcher',
-          nickname: '研究者',
-          active_role: 'researcher',
-          onboarding_status: 'completed',
-          roles: [{ role: 'researcher', status: 'approved' }],
-        },
-      })
-    }
-
-    if (p === '/api/research-vnext/projects' && method === 'GET') {
-      return json(route, { items: [PROJECT] })
-    }
-    if (p === '/api/research-vnext/projects/p1') {
-      return json(route, { project: PROJECT })
-    }
-    if (p === '/api/research-vnext/projects/p1/edu/datasets') {
-      return json(route, { items: [DATASET] })
-    }
-    if (p === '/api/research-vnext/projects/p1/edu/analyses') {
-      return json(route, { items: [] })
-    }
-    if (p === '/api/research-vnext/projects/p1/edu/findings') {
-      return json(route, { items: [] })
-    }
-    if (p === '/api/research-vnext/projects/p1/edu/knowledge-packs') {
-      return json(route, { items: [] })
-    }
-    if (p === '/api/research-vnext/projects/p1/agent/chat') {
-      if (method === 'POST') {
-        return json(route, { session_id: 's1', reply: null, timeline: [] })
+      if (p === '/api/auth/token/refresh') {
+        return json(route, {
+          code: 0,
+          data: { access_token: 'e2e-access-token', active_role: 'researcher' },
+        })
       }
-      return json(route, { session_id: null, timeline: [] })
-    }
-    if (p === '/api/research-vnext/projects/p1/agent/tasks') {
-      return json(route, { items: [] })
-    }
+      if (p === '/api/auth/me') {
+        return json(route, {
+          code: 0,
+          data: {
+            id: 'u-researcher',
+            nickname: '研究者',
+            active_role: 'researcher',
+            onboarding_status: 'completed',
+            roles: [{ role: 'researcher', status: 'approved' }],
+          },
+        })
+      }
 
-    // 其他端点一律诚实空列表（本 spec 只验证入口与面板，不伪造数字）。
-    return json(route, { items: [] })
-  })
+      if (p === '/api/research-vnext/projects' && method === 'GET') {
+        return json(route, { items: [PROJECT] })
+      }
+      if (p === '/api/research-vnext/projects/p1') {
+        return json(route, { project: PROJECT })
+      }
+      if (p === '/api/research-vnext/projects/p1/edu/datasets') {
+        return json(route, { items: [DATASET, DATASET_2] })
+      }
+
+      const root = '/api/research-vnext/projects/p1/edu'
+      if (p === `${root}/analyses`) {
+        if (method === 'POST') {
+          const input = route.request().postDataJSON() as Json
+          const analysis: Json = {
+            id: 'analysis-1',
+            project_id: 'p1',
+            dataset_id: input.dataset_id,
+            kind: input.kind,
+            params: input.params ?? {},
+            result: {
+              kind: input.kind,
+              status: 'ok',
+              summary: '辅助角公式缺口 0.31，建议增加变式练习。',
+              series: [
+                { from: 'MATH-01', to: 'MATH-03', gap: 0.31, count: 412 },
+              ],
+              findings: ['辅助角公式缺口 0.31'],
+              limitations: ['仅覆盖本学期样本'],
+            },
+            status: 'ok',
+            created_at: nowIso(),
+          }
+          state.analyses = [analysis]
+          // Task 9/10 无“手动保存发现”UI；分析完成后由后端工作流产出发现。
+          state.findings = [{ ...FINDING, updated_at: nowIso() }]
+          return json(route, { analysis })
+        }
+        return json(route, { items: state.analyses })
+      }
+
+      if (p === `${root}/findings`) {
+        if (method === 'POST') {
+          const input = route.request().postDataJSON() as Json
+          const finding = { ...FINDING, ...input, id: 'finding-1', updated_at: nowIso() }
+          state.findings = [finding]
+          return json(route, { finding })
+        }
+        return json(route, { items: state.findings })
+      }
+
+      if (p === `${root}/knowledge-packs`) {
+        if (method === 'POST') {
+          const input = route.request().postDataJSON() as Json
+          const pack: Json = {
+            id: 'pack-1',
+            project_id: 'p1',
+            finding_id: input.finding_id,
+            title: input.title,
+            claim: input.claim,
+            evidence: input.evidence ?? [],
+            applicability: input.applicability ?? '',
+            suggestions: input.suggestions ?? [],
+            limitations: input.limitations ?? [],
+            review_checks: {},
+            status: 'draft',
+            reviewer: '',
+            knowledge_doc_id: null,
+            created_at: nowIso(),
+            updated_at: nowIso(),
+          }
+          state.packs = [pack]
+          return json(route, { pack })
+        }
+        return json(route, { items: state.packs })
+      }
+
+      if (p === `${root}/knowledge-packs/pack-1/review`) {
+        const input = route.request().postDataJSON() as Json
+        const pack = {
+          ...state.packs[0],
+          review_checks: input.checks ?? {},
+          status: input.decision === 'approve' ? 'approved' : 'rejected',
+          reviewer: '当前研究者',
+          updated_at: nowIso(),
+        }
+        state.packs = [pack]
+        return json(route, { pack })
+      }
+
+      if (p === `${root}/knowledge-packs/pack-1/publish`) {
+        const pack = {
+          ...state.packs[0],
+          status: 'published',
+          knowledge_doc_id: 'doc-edu-1',
+          updated_at: nowIso(),
+        }
+        state.packs = [pack]
+        return json(route, { knowledge_doc_id: 'doc-edu-1', pack_id: 'pack-1' })
+      }
+
+      if (p === '/api/research-vnext/projects/p1/agent/chat') {
+        if (method === 'POST') {
+          return json(route, { session_id: 's1', reply: null, timeline: [] })
+        }
+        return json(route, { session_id: null, timeline: [] })
+      }
+      if (p === '/api/research-vnext/projects/p1/agent/tasks') {
+        return json(route, { items: [] })
+      }
+
+      // 其他端点一律诚实空列表（本 spec 只验证入口 / 面板 / 已 mock 的成果链路）。
+      return json(route, { items: [] })
+    },
+  )
 }
 
 function collectConsoleErrors(page: Page): string[] {
@@ -206,6 +340,73 @@ test.describe('education research · landing + agent', () => {
       await panel.screenshot({ path: path.join(EVIDENCE_DIR, `education-agent-${width}.png`) })
     }
 
+    expect(errors).toEqual([])
+  })
+
+  test('完整成果链路：选快照 → 分析 → 发现 → 知识包 → 审核 → 发布 → 消费预览', async ({ page }) => {
+    const errors = collectConsoleErrors(page)
+    const state = emptyState()
+    await installMocks(page, state)
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await page.goto('/research-workspace/p1/education', { waitUntil: 'domcontentloaded' })
+
+    // 1. 数据集：选中第二份 ready 快照
+    await page.locator('[data-edu-nav]').nth(1).click()
+    await expect(page.locator('[data-edu-view="datasets"]')).toBeVisible({ timeout: 20_000 })
+    const snapshots = page.locator('[data-edu-snapshot]')
+    await expect(snapshots).toHaveCount(2)
+    await snapshots.filter({ hasText: '十一月学情快照' }).click()
+    await expect(page.locator('[data-edu-dataset-detail]')).toContainText('十一月学情快照')
+    await page.locator('[data-edu-create-analysis]').click()
+
+    // 2. 分析：第二份快照 + 前置缺口 → 运行分析（真实 POST /analyses）
+    await expect(page.locator('[data-edu-view="analysis"]')).toBeVisible()
+    await expect(page.locator('[data-test="dataset-select"]')).toHaveValue('ds-2')
+    await page.locator('[data-test="kind-gaps"]').click()
+    await page.locator('[data-test="run-analysis"]').click()
+    await expect(page.locator('[data-test="analysis-row"]')).toHaveCount(1, { timeout: 20_000 })
+    await expect(page.locator('.rw-analysis__summary')).toContainText('辅助角公式缺口 0.31')
+    await expect(page.locator('[data-test="gap-row"]')).toHaveCount(1)
+
+    // 3. 发现：进入科研成果，读取后端分析工作流产出的发现（真实 GET /findings）
+    await page.locator('[data-edu-nav]').nth(3).click()
+    await expect(page.locator('[data-edu-view="findings"]')).toBeVisible()
+    await expect(page.locator('[data-test="finding-row"]')).toHaveCount(1, { timeout: 20_000 })
+    await expect(page.locator('[data-test="finding-detail"]')).toContainText('辅助角公式缺口')
+
+    // 4. 知识包：用当前发现创建（真实 POST /knowledge-packs）
+    await page.locator('[data-test="create-pack"]').click()
+    await expect(page.locator('[data-test="pack-detail"]')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('[data-test="review-panel"]')).toBeVisible()
+
+    // 5. 审核：三项检查全真 → 通过（真实 POST /review）
+    await page.locator('[data-test="check-authenticity"]').check()
+    await page.locator('[data-test="check-math_correctness"]').check()
+    await page.locator('[data-test="check-applicability"]').check()
+    await expect(page.locator('[data-test="approve"]')).toBeEnabled()
+    await page.locator('[data-test="approve"]').click()
+    await expect(page.locator('[data-test="review-panel"]')).toContainText('已通过', { timeout: 20_000 })
+    await expect(page.locator('[data-test="publish"]')).toBeEnabled()
+
+    // 6. 发布：写知识库回调后 store 就地变为 published（真实 POST /publish）
+    await page.locator('[data-test="publish"]').click()
+    await expect(page.locator('[data-test="knowledge-doc"]')).toContainText('doc-edu-1', {
+      timeout: 20_000,
+    })
+
+    // 7. 消费预览：同一 pack 字段派生学生 / 教师预览
+    const preview = page.locator('[data-test="consumption-preview"]')
+    await expect(preview).toBeVisible()
+    await expect(preview).toContainText('已进入知识库')
+    await expect(page.locator('[data-test="student-card"]')).toContainText('辅助角公式缺口')
+    await expect(page.locator('[data-test="teacher-card"]')).toContainText('高一三角函数复习')
+    await preview.screenshot({
+      path: path.join(EVIDENCE_DIR, 'education-journey-consumption-1440.png'),
+    })
+
+    await page.locator('[data-edu-view="findings"]').screenshot({
+      path: path.join(EVIDENCE_DIR, 'education-journey-published-1440.png'),
+    })
     expect(errors).toEqual([])
   })
 })
