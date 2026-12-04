@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from sqlalchemy import DateTime, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.coursework import ErrorRecord, MasteryRecord
 from app.models.growth import KpPrerequisite
 from app.models.knowledge_point import KnowledgePoint
@@ -64,10 +65,11 @@ VARIABLE_DICTIONARY: list[dict] = [
         "description": "concept / formula / calculation / logic / reading",
     },
     {
-        "name": "mastery",
-        "type": "float",
-        "description": "掌握度 0~1（快照最新值为准，缺快照时回退 mastery_records）",
+        "name": "verdict",
+        "type": "enum",
+        "description": "correct / partial / wrong",
     },
+    {"name": "spent_ms", "type": "int", "description": "作答耗时（毫秒）"},
     {"name": "occurred_at", "type": "datetime", "description": "学习行为发生时间"},
 ]
 
@@ -123,6 +125,21 @@ def _round(value: float) -> float:
     return round(float(value), 4)
 
 
+def _maybe_demo_fallback(
+    payload: EducationSnapshotPayload,
+) -> EducationSnapshotPayload:
+    """仅在真实聚合不足且显式开启演示开关时回退冻结 fixture。
+
+    默认关闭；真实数据充足时永不回退。回退结果 ``source="demo_fixture"``，
+    下游可明确区分演示数据与真实学情。
+    """
+    if payload.insufficient and settings.education_research_demo_data:
+        from app.services.education_demo import demo_snapshot_payload
+
+        return demo_snapshot_payload()
+    return payload
+
+
 async def build_snapshot(
     db: AsyncSession,
     *,
@@ -143,7 +160,7 @@ async def build_snapshot(
     start = _as_utc(window_start)
     end = _as_utc(window_end)
     if end <= start:
-        return _empty_payload()
+        return _maybe_demo_fallback(_empty_payload())
 
     # ---------- 年级过滤：先确定允许的学生集合 ----------
     grade_user_ids: list[uuid.UUID] | None = None
@@ -155,7 +172,7 @@ async def build_snapshot(
         ).all()
         grade_user_ids = [row[0] for row in rows]
         if not grade_user_ids:
-            return _empty_payload()
+            return _maybe_demo_fallback(_empty_payload())
 
     # ---------- mastery_records：当前掌握度（快照缺省回退） ----------
     mastery_at = func.coalesce(MasteryRecord.last_practiced_at, MasteryRecord.created_at)
@@ -392,15 +409,17 @@ async def build_snapshot(
 
     # 全局学生数低于阈值时，整个快照不可用于研究：返回诚实空态。
     if sample_size < min_sample:
-        return EducationSnapshotPayload(
-            sample_size=sample_size,
-            record_count=record_count,
-            kps_count=0,
-            variables=list(VARIABLE_DICTIONARY),
-            aggregates=_empty_aggregates(),
-            insufficient=True,
-            suppressed=sorted(suppressed),
-            source=SOURCE_STUDENT_LEARNING,
+        return _maybe_demo_fallback(
+            EducationSnapshotPayload(
+                sample_size=sample_size,
+                record_count=record_count,
+                kps_count=0,
+                variables=list(VARIABLE_DICTIONARY),
+                aggregates=_empty_aggregates(),
+                insufficient=True,
+                suppressed=sorted(suppressed),
+                source=SOURCE_STUDENT_LEARNING,
+            )
         )
 
     aggregates = {

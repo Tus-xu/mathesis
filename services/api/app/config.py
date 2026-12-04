@@ -244,6 +244,10 @@ class Settings(BaseSettings):
     # 只对安全请求（GET/HEAD/OPTIONS 或带 §46 幂等键的写请求）生效。
     research_gateway_retry_attempts: int = 2
     research_gateway_retry_backoff: float = 0.25
+    # 教育研究演示快照：仅 dev/demo 本地演示使用。为真且真实学情聚合
+    # insufficient=True 时，快照回退到冻结 fixture（source="demo_fixture"）；
+    # 真实数据充足时永不回退。生产必须保持 False，禁止静默伪造学情数据。
+    education_research_demo_data: bool = False
 
     # -------------------- Feature Profile（阶段 1：M2/M4 路由面隔离） --------------------
     # 控制 F14（wf_verify_derivation）在**管理后台工作流列表**中是否可见
