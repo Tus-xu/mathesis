@@ -134,6 +134,37 @@ async def test_publish_rejects_failed_or_incomplete_review_checks(
     assert fake_embedder.calls == []
 
 
+async def test_publish_rejects_blank_required_fields(db_session, fake_embedder, actor_id):
+    overrides_list = (
+        {"title": "   "},
+        {"claim": ""},
+        {"applicability": "  "},
+        {"evidence": []},
+        {"suggestions": []},
+        {"limitations": []},
+    )
+    for overrides in overrides_list:
+        pack = _approved_pack(**overrides)
+        with pytest.raises(InvalidPackState):
+            await publish_pack_to_kb(
+                db_session, pack=pack, actor_id=actor_id, embedder=fake_embedder
+            )
+
+    assert fake_embedder.calls == []
+    assert await db_session.scalar(select(func.count()).select_from(KnowledgeDoc)) == 0
+
+
+async def test_publish_rejects_scalar_kp_codes(db_session, fake_embedder, actor_id):
+    pack = _approved_pack(kp_codes="MATH-PEP-XXX")
+
+    with pytest.raises(InvalidPackState):
+        await publish_pack_to_kb(
+            db_session, pack=pack, actor_id=actor_id, embedder=fake_embedder
+        )
+
+    assert fake_embedder.calls == []
+
+
 # ------------------------------------------------------------------ #
 # 写入内容
 # ------------------------------------------------------------------ #
@@ -266,21 +297,59 @@ async def test_publish_is_idempotent_for_same_pack(
     assert len(await _chunks_for(db_session, first)) == 1
 
 
-async def test_publish_persists_no_pii(db_session, fake_embedder, actor_id, approved_pack):
+async def test_publish_strips_nested_evidence_pii(db_session, fake_embedder, actor_id):
+    pii_values = ("13800000000", "pii@example.com", "u-secret-1", "张三", "小明", "某中学", "13900000000")
+    pii_keys = ("student_name", "phone", "email", "user_id", "nickname", "school", "mobile")
+    pack = _approved_pack(
+        evidence=[
+            {
+                "summary": "保留的非 PII 证据",
+                "kp_codes": [],
+                "student_name": "张三",
+                "phone": "13800000000",
+                "email": "pii@example.com",
+                "nested": {
+                    "user_id": "u-secret-1",
+                    "nickname": "小明",
+                    "school": "某中学",
+                    "mobile": "13900000000",
+                    "metric": 0.18,
+                },
+            },
+            "对照组。",
+        ]
+    )
+
     doc_id = await publish_pack_to_kb(
-        db_session, pack=approved_pack, actor_id=actor_id, embedder=fake_embedder
+        db_session, pack=pack, actor_id=actor_id, embedder=fake_embedder
     )
     doc = await db_session.get(KnowledgeDoc, doc_id)
     chunks = await _chunks_for(db_session, doc_id)
-    serialized = json.dumps(doc.meta_, ensure_ascii=False) + json.dumps(
-        chunks[0].meta_, ensure_ascii=False
-    )
+    chunk_meta_json = json.dumps(chunks[0].meta_, ensure_ascii=False)
+    doc_meta_json = json.dumps(doc.meta_, ensure_ascii=False)
 
-    # reviewer / uploader 身份与联系方式不得进入发布内容或 metadata
-    assert approved_pack["reviewer"] not in serialized
-    assert approved_pack["reviewer"] not in chunks[0].content
-    assert str(actor_id) not in serialized
-    assert str(actor_id) not in chunks[0].content
+    # 嵌套 PII 值不得进入正文或 chunk meta
+    for value in pii_values:
+        assert value not in chunks[0].content
+        assert value not in chunk_meta_json
+    for key in pii_keys:
+        assert key not in chunk_meta_json
+        assert key not in chunks[0].content
+
+    # 非 PII evidence 仍保留（含嵌套非 PII 字段）
+    assert "保留的非 PII 证据" in chunks[0].content
+    assert "对照组。" in chunks[0].content
+    sanitized = chunks[0].meta_["evidence"]
+    assert sanitized[0]["summary"] == "保留的非 PII 证据"
+    assert sanitized[0]["nested"] == {"metric": 0.18}
+    assert sanitized[1] == "对照组。"
+
+    # reviewer / uploader 身份与联系方式仍不得进入 metadata 或正文
+    for value in (pack["reviewer"], str(actor_id)):
+        assert value not in doc_meta_json
+        assert value not in chunk_meta_json
+        assert value not in chunks[0].content
     for forbidden in ("student_name", "phone", "email", "reviewer"):
-        assert forbidden not in doc.meta_
-        assert forbidden not in chunks[0].meta_
+        assert forbidden not in doc_meta_json
+        assert forbidden not in chunk_meta_json
+
