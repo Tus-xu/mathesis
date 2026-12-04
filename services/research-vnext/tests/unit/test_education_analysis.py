@@ -139,3 +139,56 @@ def test_does_not_mutate_input_aggregates() -> None:
     snapshot = copy.deepcopy(aggregates)
     run_analysis("gaps", aggregates)
     assert aggregates == snapshot
+
+
+# --------------------------------------------------------------------------
+# 坏输入防护（final review M1）：结构错误的 aggregates 只能 insufficient，
+# 不能因 `dict(item)` / `item.get(...)` 抛异常变成 HTTP 500。
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["gaps", "mastery", "errors"])
+def test_malformed_items_are_insufficient_not_crash(kind: str) -> None:
+    result = run_analysis(
+        kind,
+        {
+            "gaps": ["not-a-dict", None, 42, {"count": 80, "from": "A", "to": "B", "gap": 0.3}],
+            "kps": ["not-a-dict", None, {"n": 50, "code": "K1", "mastery": 0.4}],
+            "errors": ["not-a-dict", {"count": 80, "type": "sign"}],
+        },
+    )
+    # 每条 kind 都能读到对应的合法条目，且坏条目被安全丢弃。
+    assert result["status"] == "ok"
+    assert len(result["series"]) == 1
+    assert result["limitations"]
+
+
+@pytest.mark.parametrize("kind", ["gaps", "mastery", "errors"])
+def test_all_malformed_items_are_insufficient(kind: str) -> None:
+    result = run_analysis(kind, {kind: ["x", None, 3.14, []]})
+    assert result["status"] == "insufficient"
+    assert result["series"] == []
+
+
+def test_non_list_aggregate_container_is_insufficient() -> None:
+    result = run_analysis("mastery", {"kps": {"code": "K1", "n": 100}})
+    assert result["status"] == "insufficient"
+    assert result["series"] == []
+
+
+def test_non_dict_aggregates_is_insufficient() -> None:
+    result = run_analysis("gaps", ["not", "a", "mapping"])  # type: ignore[arg-type]
+    assert result["status"] == "insufficient"
+    assert result["series"] == []
+
+
+def test_trend_malformed_series_is_insufficient_not_crash() -> None:
+    result = run_analysis("trend", {"trend": {"labels": ["W1"], "series": ["x", None, 1]}})
+    assert result["status"] == "insufficient"
+    assert result["series"] == []
+
+
+def test_trend_non_dict_trend_is_insufficient() -> None:
+    result = run_analysis("trend", {"trend": ["x"]})
+    assert result["status"] == "insufficient"
+    assert result["series"] == []

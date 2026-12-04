@@ -41,7 +41,7 @@ _CORRELATION_LIMITATION = "本分析基于聚合数据的相关性观察，不�
 
 
 class UnknownAnalysisKind(Exception):
-    """请求了未在 :data:`ANALYSIS_KINDS` 中声明���分析类型。"""
+    """请求了未在 :data:`ANALYSIS_KINDS` 中声明的分析类型。"""
 
     def __init__(self, kind: Any) -> None:
         self.kind = kind
@@ -60,6 +60,20 @@ def _as_number(value: Any) -> float:
         return float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0.0
+
+
+def _list_items(value: Any) -> list[Any]:
+    """聚合条目的容器必须是 list/tuple；其它形状按空列表处理。"""
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _dict_items(value: Any) -> list[dict[str, Any]]:
+    """只保留对象条目。
+
+    坏数据（字符串 / null / 嵌套数组等）既不能进入结论，也不能让
+    `dict(item)` / `item.get(...)` 抛异常变成 HTTP 500；它们计入 "dropped"。
+    """
+    return [item for item in _list_items(value) if isinstance(item, dict)]
 
 
 def _insufficient(kind: str, *, dropped: int = 0) -> dict[str, Any]:
@@ -106,13 +120,14 @@ def _dropped_limitation(dropped: int) -> list[str]:
 
 
 def _analyse_gaps(aggregates: dict[str, Any]) -> dict[str, Any]:
-    raw = aggregates.get("gaps") or []
+    raw_all = _list_items(aggregates.get("gaps"))
+    raw = _dict_items(raw_all)
     eligible = [
         dict(item)
         for item in raw
         if _as_number(item.get("count")) >= MIN_SAMPLE
     ]
-    dropped = len(raw) - len(eligible)
+    dropped = len(raw_all) - len(eligible)
     if not eligible:
         return _insufficient("gaps", dropped=dropped)
 
@@ -152,13 +167,14 @@ def _analyse_gaps(aggregates: dict[str, Any]) -> dict[str, Any]:
 
 
 def _analyse_mastery(aggregates: dict[str, Any]) -> dict[str, Any]:
-    raw = aggregates.get("kps") or []
+    raw_all = _list_items(aggregates.get("kps"))
+    raw = _dict_items(raw_all)
     eligible = [
         dict(item)
         for item in raw
         if _as_number(item.get("n")) >= MIN_SAMPLE
     ]
-    dropped = len(raw) - len(eligible)
+    dropped = len(raw_all) - len(eligible)
     if not eligible:
         return _insufficient("mastery", dropped=dropped)
 
@@ -200,13 +216,14 @@ def _analyse_mastery(aggregates: dict[str, Any]) -> dict[str, Any]:
 
 
 def _analyse_errors(aggregates: dict[str, Any]) -> dict[str, Any]:
-    raw = aggregates.get("errors") or []
+    raw_all = _list_items(aggregates.get("errors"))
+    raw = _dict_items(raw_all)
     eligible = [
         dict(item)
         for item in raw
         if _as_number(item.get("count")) >= MIN_SAMPLE
     ]
-    dropped = len(raw) - len(eligible)
+    dropped = len(raw_all) - len(eligible)
     if not eligible:
         return _insufficient("errors", dropped=dropped)
 
@@ -249,19 +266,26 @@ def _analyse_errors(aggregates: dict[str, Any]) -> dict[str, Any]:
 
 
 def _analyse_trend(aggregates: dict[str, Any]) -> dict[str, Any]:
-    trend = aggregates.get("trend") or {}
-    labels = list(trend.get("labels") or [])
-    raw_series = list(trend.get("series") or [])
+    trend = aggregates.get("trend")
+    if not isinstance(trend, dict):
+        trend = {}
+    labels_raw = trend.get("labels")
+    labels = list(labels_raw) if isinstance(labels_raw, (list, tuple)) else []
+    raw_series = _list_items(trend.get("series"))
 
     # trend 的 series 条目若显式携带 n，则同样遵守最小样本规则。
+    # 非对象条目（字符串 / null / 数组）只计入 dropped，绝不触发属性访问异常。
     eligible: list[dict[str, Any]] = []
     for item in raw_series:
+        if not isinstance(item, dict):
+            continue
         if "n" in item and _as_number(item.get("n")) < MIN_SAMPLE:
             continue
+        values_raw = item.get("values")
         eligible.append(
             {
                 "name": item.get("name"),
-                "values": list(item.get("values") or []),
+                "values": list(values_raw) if isinstance(values_raw, (list, tuple)) else [],
                 # 统一返回结构没有顶层 labels，因此在每条曲线上保留，
                 # Task 10 的 TrendChart 可直接读取。
                 "labels": list(labels),
@@ -323,5 +347,7 @@ def run_analysis(
         raise UnknownAnalysisKind(kind)
 
     analyser = _ANALYSERS[kind]
-    # 只读取，不写回；拷贝一层以隔离调用方。
-    return analyser(dict(aggregates or {}))
+    # 只读取，不写回；拷贝一层以隔离调用方。顶层不是对象时按空聚合处理，
+    # 由各 analyser 返回 insufficient，而不是 `dict(...)` 抛 500。
+    safe_aggregates = dict(aggregates) if isinstance(aggregates, dict) else {}
+    return analyser(safe_aggregates)

@@ -455,6 +455,8 @@ def review_pack(
     )
     pack.review_checks = dict(checks)
     pack.status = new_status
+    # 审核人取网关注入的身份（HMAC AccessContext 里的 actor_id），不编造显示名。
+    pack.reviewer = str(actor_id)
     pack.updated_at = now
     db.flush()
     return pack

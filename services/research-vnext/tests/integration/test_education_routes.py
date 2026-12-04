@@ -418,6 +418,8 @@ def test_review_approve_writes_review_and_approves(client, ctx_a, project_a) -> 
     pack = resp.json()["pack"]
     assert pack["status"] == "approved"
     assert pack["review_checks"] == ok_checks
+    # 审核人来自网关注入的 AccessContext actor_id（不编造显示名）。
+    assert pack["reviewer"] == ctx_a["actor_id"]
 
     with session_scope() as db:
         rows = db.execute(
