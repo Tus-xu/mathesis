@@ -214,10 +214,14 @@ describe('ResearchLanding · 教育科研入口', () => {
 })
 
 describe('ResearchAgentPanel · 教育科研预设分发', () => {
-  function mountPanel(opts: { selection?: string; findings?: EduFinding[] } = {}) {
+  function mountPanel(
+    opts: { selection?: string; findings?: EduFinding[]; loaded?: boolean } = {},
+  ) {
     const pinia = freshPinia()
     const agent = useRwAgentStore()
     const education = useEducationStore()
+    // 生产态进入教育科研时 datasets 已成功加载；需要“未就绪”的用例显式传 false。
+    education.loaded = opts.loaded ?? true
     if (opts.findings) education.findings = opts.findings
     agent.setContext({
       mode: 'education',
@@ -336,5 +340,31 @@ describe('ResearchAgentPanel · 教育科研预设分发', () => {
     expect(wrapper.find('.rw-agent__feedback').text()).toContain(
       '还没有可整理为知识包的发现',
     )
+  })
+
+  it('研究数据未就绪（datasets 失败、loaded=false）→ 本地提示，保留错误，不调用 loadFindings', async () => {
+    const { wrapper, education, sendChat, runPreset, loadFindings } = mountPanel({
+      loaded: false,
+    })
+    const datasetError = {
+      code: 500,
+      status: 500,
+      message: 'AI 服务暂时不可用。',
+      retryable: true,
+    }
+    education.error = datasetError
+    const createPack = vi.spyOn(education, 'createPack')
+
+    await wrapper.findAll('.rw-agent__prompt')[3].trigger('click')
+    await flushPromises()
+
+    // 绝不能在 datasets 失败时调用 loadFindings：它会清 error 但 loaded 仍 false。
+    expect(loadFindings).not.toHaveBeenCalled()
+    expect(createPack).not.toHaveBeenCalled()
+    expect(sendChat).not.toHaveBeenCalled()
+    expect(runPreset).not.toHaveBeenCalled()
+    expect(education.error).toEqual(datasetError)
+    expect(wrapper.find('.rw-agent__feedback').text()).toContain('研究数据尚未就绪')
+    expect(wrapper.find('.rw-agent__feedback').text()).toContain('重试加载数据集')
   })
 })

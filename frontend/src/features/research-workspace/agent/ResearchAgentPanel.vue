@@ -335,6 +335,12 @@ function currentEducationFinding(): EduFinding | null {
  */
 async function runEducationPreset(p: AgentPreset): Promise<void> {
   if (p === 'education_pack') {
+    // 数据集尚未成功加载（例如请求失败 loaded=false）时，绝不能调用 loadFindings：
+    // 它会清掉共享 error 却不置 loaded=true，教育视图将永久 loading 且无重试入口。
+    if (!education.loaded) {
+      showFeedback('研究数据尚未就绪，请先重试加载数据集。')
+      return
+    }
     // 发现只在「科研成果」视图加载；Agent 这里必须先按需拉取，否则会误报“没有发现”。
     await education.loadFindings(props.projectId)
     const finding = currentEducationFinding()
