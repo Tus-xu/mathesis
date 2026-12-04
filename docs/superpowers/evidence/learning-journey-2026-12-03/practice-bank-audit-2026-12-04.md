@@ -37,6 +37,15 @@ start code=0 bank=5 ai=0
 items: 2015新课标Ⅱ Math II (blank), 2023全国甲卷（理科）(choice), ...
 ```
 
+## 视觉证据
+
+真实浏览器（1440×900，学生 13800001001，Playwright 驱动）：
+
+- `practice-bank-2026-12-04/practice-home.png`：练题中心首页；
+- `practice-bank-2026-12-04/practice-kp-catalog.png`：章节下拉显示「真题 N」计数（集合 57、函数基本性质 114、双曲线及其标准方程 44…），console 0 error；
+- `practice-bank-2026-12-04/result.json`：抓取到的有题章节列表与 `errors: []`；
+- 驱动脚本：`frontend/e2e/practice-bank-shot.mjs`。
+
 ## 已知限制
 
 - 369 道题没有被关键词命中，`kp_codes` 仍为空；它们不会出现在按章节的练题目录中。
