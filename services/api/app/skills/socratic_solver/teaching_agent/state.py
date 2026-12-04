@@ -201,8 +201,6 @@ def normalize_claim(text: str) -> str:
     return value.strip(".,;:")
 
 
-
-
 def _fact_present(fact: str, message_norm: str) -> bool:
     """事实是否已由学生本条消息写出（归一化子串 / 关键数学 token 全包含）。"""
     cleaned = (

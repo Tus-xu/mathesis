@@ -607,9 +607,7 @@ class SocraticSolverExecutor(SkillExecutor):
             problem_image_ref=problem_image_ref,
             idempotency_key=f"tutor:{session.id}",
         )
-        await self._write_plan_merge(
-            ctx.db, session.id, {"journey": {"id": str(journey.id)}}
-        )
+        await self._write_plan_merge(ctx.db, session.id, {"journey": {"id": str(journey.id)}})
         await ctx.db.commit()
         # 同步内存 plan：后续 `_touch_plan`/整列提交不得用旧 plan 覆盖刚写入的
         # journey 键（SQL 合并后内存 plan 仍是旧副本）。
@@ -650,9 +648,7 @@ class SocraticSolverExecutor(SkillExecutor):
         ):
             # 已结束（paused/exited/completed）或已推进的旅程不再发卡；暂停不推进。
             return None
-        advanced = await advance_after_guided(
-            ctx.db, user_id=user_id, tutor_session_id=session.id
-        )
+        advanced = await advance_after_guided(ctx.db, user_id=user_id, tutor_session_id=session.id)
         if advanced is None:
             return None
         await ctx.db.commit()

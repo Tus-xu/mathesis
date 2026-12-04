@@ -24,22 +24,18 @@ _TEXTBOOK_FILTER = "source_type IN ('textbook', 'TEXTBOOK')"
 
 
 def upgrade() -> None:
-    op.execute(
-        f"""
+    op.execute(f"""
         UPDATE knowledge_docs
         SET meta = COALESCE(meta, '{{}}'::jsonb) || '{{"shared": true}}'::jsonb
         WHERE {_TEXTBOOK_FILTER}
           AND COALESCE(meta->>'shared', '') = ''
-        """
-    )
+        """)
 
 
 def downgrade() -> None:
-    op.execute(
-        f"""
+    op.execute(f"""
         UPDATE knowledge_docs
         SET meta = meta - 'shared'
         WHERE {_TEXTBOOK_FILTER}
           AND meta->>'shared' = 'true'
-        """
-    )
+        """)

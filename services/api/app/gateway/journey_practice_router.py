@@ -192,7 +192,6 @@ def _build_context_block(journey: LearningJourney, classroom: ClassroomSession |
     return "\n\n".join(parts) + "\n"
 
 
-
 _BANK_KEYWORD_FALLBACK = (
     "双曲线",
     "椭圆",
@@ -269,7 +268,9 @@ async def _find_real_exam_variant(db: AsyncSession, problem_text: str) -> dict[s
         answer = str(row.answer or "").strip().upper()
         if answer not in options:
             continue
-        ordered = [str(options[key]).strip() for key in sorted(options) if str(options[key]).strip()]
+        ordered = [
+            str(options[key]).strip() for key in sorted(options) if str(options[key]).strip()
+        ]
         if len(ordered) < 2:
             continue
         images = row.image if isinstance(row.image, list) else []

@@ -68,7 +68,18 @@ BROAD_TERM_PATTERNS = {
     "空间": ("空间向量", "空间点、直线、平面", "空间直线、平面的"),
 }
 BROAD_TERMS = tuple(BROAD_TERM_PATTERNS)
-_EXCLUDE_NAME_PARTS = ("练习", "习题", "复习", "小结", "探究", "归纳", "问题", "为什么", "阅读", "思考")
+_EXCLUDE_NAME_PARTS = (
+    "练习",
+    "习题",
+    "复习",
+    "小结",
+    "探究",
+    "归纳",
+    "问题",
+    "为什么",
+    "阅读",
+    "思考",
+)
 MAX_CODES_PER_QUESTION = 5
 MAX_KPS_PER_TERM = 3
 
@@ -104,10 +115,7 @@ def _term_index(kps: list[KnowledgePoint]) -> dict[str, list[str]]:
 def _codes_for_stem(stem: str, index: dict[str, list[str]]) -> tuple[list[str], list[str]]:
     text = stem or ""
     specific = [term for term in SPECIFIC_TERMS if term in text and term in index]
-    if specific:
-        terms = specific
-    else:
-        terms = [term for term in BROAD_TERMS if term in text and term in index]
+    terms = specific or [term for term in BROAD_TERMS if term in text and term in index]
     codes: list[str] = []
     for term in terms:
         for code in index[term]:
@@ -142,17 +150,24 @@ async def main() -> None:
             await db.execute(
                 QuestionBank.__table__.update()
                 .where(QuestionBank.kp_source == "keyword_backfill_v1")
-                .values(kp_codes=[], kp_source="pending", kp_confidence=None,
-                        kp_granular=None, kp_status=None)
+                .values(
+                    kp_codes=[],
+                    kp_source="pending",
+                    kp_confidence=None,
+                    kp_granular=None,
+                    kp_status=None,
+                )
             )
             await db.commit()
         rows = list(
             (
                 await db.execute(
-                    select(QuestionBank).where(
+                    select(QuestionBank)
+                    .where(
                         QuestionBank.scope == "student",
                         QuestionBank.deleted_at.is_(None),
-                    ).execution_options(populate_existing=True)
+                    )
+                    .execution_options(populate_existing=True)
                 )
             )
             .scalars()

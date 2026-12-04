@@ -325,8 +325,7 @@ async def retrieve_classroom_evidence(
                 .where(Chunk.id.in_(ids))
             )
             meta_by_id = {
-                str(row[0]): ({**(row[2] or {}), **(row[1] or {})}, row[3])
-                for row in rows.all()
+                str(row[0]): ({**(row[2] or {}), **(row[1] or {})}, row[3]) for row in rows.all()
             }
             from app.services.textbook_assets import resolve_chunk_images
 

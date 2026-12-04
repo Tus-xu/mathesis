@@ -162,7 +162,9 @@ _REPLY_ACTION_RE = re.compile(
     r"画出|列出|说出|指出|找出|完成|推导|验证|说明|表示|表达|代入|展开|分解|"
     r"作图|试|定一下|是多少|是什么|求什么|求"
 )
-_CLOSE_OR_DEMO_RE = re.compile(r"完整示范|以上是完整|先看一张知识卡|本题到这里|已经收口|本次引导完成")
+_CLOSE_OR_DEMO_RE = re.compile(
+    r"完整示范|以上是完整|先看一张知识卡|本题到这里|已经收口|本次引导完成"
+)
 
 
 _DESIGN_FORMS = frozenset({"choice", "binary", "expr_input", "cloze"})
@@ -1843,7 +1845,9 @@ async def _turn_events(
         student_message=student_message,
     )
     if finish_gate is None:
-        evidence_gate = evaluate_finish(st, final_answer=final_answer, student_message=student_message)
+        evidence_gate = evaluate_finish(
+            st, final_answer=final_answer, student_message=student_message
+        )
         if evidence_gate.get("allowed"):
             for milestone in st.get("milestones") or []:
                 if isinstance(milestone, dict) and milestone.get("assistance") != "revealed":
@@ -1918,9 +1922,7 @@ async def _turn_events(
             # revealed 也是真实收口（学生看过答案），必须落终态，
             # 否则 TutorSession 永远 active，旅程无法进入课堂。
             if hasattr(session, "status"):
-                session.status = (
-                    "completed" if finish_gate.get("allowed") else "revealed"
-                )
+                session.status = "completed" if finish_gate.get("allowed") else "revealed"
             if hasattr(session, "completed_at"):
                 from datetime import UTC, datetime
 
@@ -2003,9 +2005,7 @@ async def _turn_events(
                 card.setdefault("card_type", "socratic_knowledge")
                 card["auto"] = bool(auto_knowledge)
                 card["session_id"] = str(session.id)
-                st["budget"]["knowledge_cards"] = (
-                    int(st["budget"].get("knowledge_cards") or 0) + 1
-                )
+                st["budget"]["knowledge_cards"] = int(st["budget"].get("knowledge_cards") or 0) + 1
                 knowledge_card = card
 
     knowledge_figure_types = set()

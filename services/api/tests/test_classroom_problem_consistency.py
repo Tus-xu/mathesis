@@ -93,9 +93,7 @@ async def test_content_prompt_carries_unique_problem(monkeypatch):
                 )
             }
 
-    monkeypatch.setattr(
-        "app.providers.router.get_model_router", lambda: FakeLLM()
-    )
+    monkeypatch.setattr("app.providers.router.get_model_router", lambda: FakeLLM())
     outline = {
         "order": 2,
         "title": "求导",
@@ -135,9 +133,7 @@ def test_gate_requires_authoritative_final_answer():
     assert reason.startswith("solution_mismatch")
 
     # 同一答案的 LaTeX 写法必须被识别（不能因括号规范形误判）。
-    base["slides"][1]["blocks"] = [
-        {"kind": "text", "text": r"最终 $e=\dfrac{4}{3}$"}
-    ]
+    base["slides"][1]["blocks"] = [{"kind": "text", "text": r"最终 $e=\dfrac{4}{3}$"}]
     session = type("S", (), base)()
     ready, reason = evaluate_journey_classroom_gate(session)
     assert ready is True and reason is None

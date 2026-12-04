@@ -101,9 +101,7 @@ async def _snapshot(db: AsyncSession, journey: LearningJourney) -> dict:
             card = await get_learning_profile_service().build_profile_card(
                 db, journey.user_id, role="student"
             )
-            snapshot["learning_profile"] = (
-                get_learning_profile_service().public_summary(card)
-            )
+            snapshot["learning_profile"] = get_learning_profile_service().public_summary(card)
         except Exception:
             # 学情是增强信息：失败不影响旅程快照/操作。
             snapshot["learning_profile"] = {"available": False, "reason": "profile_unavailable"}

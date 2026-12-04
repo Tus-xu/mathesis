@@ -280,9 +280,7 @@ async def test_gate_ignores_forged_journey_source_ref(db):
         user_id=user_b.id,
         source_ref={"journey_id": str(journey.id)},
     )
-    await stage_router._apply_journey_classroom_gate(
-        db, forged, ready=True, reason=None
-    )
+    await stage_router._apply_journey_classroom_gate(db, forged, ready=True, reason=None)
 
     updated = await _fresh_journey(journey.id)
     assert updated.milestone == "guiding"

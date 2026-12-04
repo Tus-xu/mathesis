@@ -952,12 +952,18 @@ def test_auto_knowledge_request_only_once_at_journey_open():
 
 def test_auto_knowledge_relevance_blocks_wrong_conic_topic():
     problem = "已知双曲线 x^2/a^2-y^2/b^2=1 的离心率"
-    assert ta_engine._knowledge_relevant_to_problem(
-        {"title": "抛物线的定义", "body_md": "到焦点与准线距离相等"}, problem
-    ) is False
-    assert ta_engine._knowledge_relevant_to_problem(
-        {"title": "双曲线的定义", "body_md": "到两焦点距离之差的绝对值为 2a"}, problem
-    ) is True
+    assert (
+        ta_engine._knowledge_relevant_to_problem(
+            {"title": "抛物线的定义", "body_md": "到焦点与准线距离相等"}, problem
+        )
+        is False
+    )
+    assert (
+        ta_engine._knowledge_relevant_to_problem(
+            {"title": "双曲线的定义", "body_md": "到两焦点距离之差的绝对值为 2a"}, problem
+        )
+        is True
+    )
 
 
 def test_infer_knowledge_request_from_natural_card_intent():
