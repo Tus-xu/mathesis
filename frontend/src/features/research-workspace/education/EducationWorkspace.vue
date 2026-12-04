@@ -31,30 +31,18 @@
           :auto-load="false"
           @navigate="onNavigate"
         />
-        <div v-else class="rw-edu-shell__placeholder">
-          <EducationEmpty
-            v-if="active === 'analysis'"
-            title="数据分析尚未开放"
-            description="分析能力正在接入。当前可先在「研究数据集」查看聚合快照、变量字典与数据时间窗。"
-          >
-            <template #action>
-              <button type="button" class="rw-edu-shell__btn" @click="onNavigate('datasets')">
-                查看研究数据集
-              </button>
-            </template>
-          </EducationEmpty>
-          <EducationEmpty
-            v-else
-            title="科研成果尚未开放"
-            description="成果沉淀能力正在接入。分析完成后，结论会在这里整理为带证据与适用范围的待审阅知识包。"
-          >
-            <template #action>
-              <button type="button" class="rw-edu-shell__btn" @click="onNavigate('datasets')">
-                查看研究数据集
-              </button>
-            </template>
-          </EducationEmpty>
-        </div>
+        <AnalysisView
+          v-else-if="active === 'analysis'"
+          :project-id="projectId"
+          :auto-load="false"
+          @navigate="onNavigate"
+        />
+        <FindingsView
+          v-else
+          :project-id="projectId"
+          :auto-load="false"
+          @navigate="onNavigate"
+        />
       </main>
 
       <!-- 与 READ/WRITE 共用同一个 ResearchAgentPanel 组件；本视图只持有一个实例。 -->
@@ -86,7 +74,8 @@ import ResearchAgentPanel from '../agent/ResearchAgentPanel.vue'
 import EducationSidebar, { type EducationSection } from './EducationSidebar.vue'
 import EducationOverview from './EducationOverview.vue'
 import DatasetView from './DatasetView.vue'
-import EducationEmpty from './components/EducationEmpty.vue'
+import AnalysisView from './AnalysisView.vue'
+import FindingsView from './FindingsView.vue'
 import { useRwProjectStore } from '../stores/project'
 import { useEducationStore } from '../stores/education'
 import { useRwAgentStore } from '../stores/agent'
@@ -201,6 +190,14 @@ watch(
 
 function onNavigate(section: EducationSection): void {
   active.value = section
+  const pid = projectId.value
+  if (!pid) return
+  // 分析与成果依赖各自列表：进入该环节时按真实项目管理器加载（不提前、不重复建模）。
+  if (section === 'analysis') {
+    void education.loadAnalyses(pid)
+  } else if (section === 'findings') {
+    void Promise.all([education.loadFindings(pid), education.loadPacks(pid)])
+  }
 }
 
 function onSelectProject(id: string): void {
@@ -263,29 +260,5 @@ function onWorkspaceChange(mode: ResearchMode): void {
 .rw-edu-shell__agent > :deep(*) {
   flex: 1 1 auto;
   min-height: 0;
-}
-.rw-edu-shell__placeholder {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 22px 24px 44px;
-}
-.rw-edu-shell__btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 12px;
-  border: var(--rw-border-w) solid var(--rw-border);
-  border-radius: var(--rw-radius);
-  background: var(--rw-surface);
-  color: var(--rw-text-2);
-  font-family: var(--rw-font-sans);
-  font-size: var(--rw-fs-sm);
-  font-weight: var(--rw-fw-semibold);
-  cursor: pointer;
-}
-.rw-edu-shell__btn:hover {
-  border-color: var(--rw-primary);
-  color: var(--rw-primary);
 }
 </style>

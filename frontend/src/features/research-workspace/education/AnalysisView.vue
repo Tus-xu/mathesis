@@ -1,0 +1,678 @@
+<template>
+  <section class="rw-edu-view" data-edu-view="analysis">
+    <header class="rw-edu-view__head">
+      <div>
+        <p class="rw-edu-eyebrow">ANALYSIS</p>
+        <h1 class="rw-edu-view__title">数据分析</h1>
+        <p class="rw-edu-view__sub">
+          选择共享快照与分析类型，结果只来自聚合数据的确定性计算。
+        </p>
+      </div>
+    </header>
+
+    <!-- 错误先于 insufficient / 空态：请求失败不能伪装成「样本不足」 -->
+    <div v-if="store.error" class="rw-edu-state rw-edu-state--error" data-edu-error role="alert">
+      <div>
+        <b>分析暂时不可用</b>
+        <p>{{ store.error.message }}</p>
+      </div>
+      <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">重试</button>
+    </div>
+
+    <div v-else-if="booting || !store.loaded" class="rw-edu-loading" role="status" aria-live="polite">
+      正在读取研究数据…
+    </div>
+
+    <EducationEmpty
+      v-else-if="store.insufficient || !current"
+      title="样本不足，先积累数据"
+      description="当前项目还没有可用的匿名聚合快照，无法运行分析。"
+    >
+      <template #action>
+        <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
+          查看研究数据集
+        </button>
+      </template>
+    </EducationEmpty>
+
+    <template v-else>
+      <!-- 分析构建器：数据集 / 类型 / 年级 / 时间 -->
+      <div class="rw-edu-card rw-analysis__builder" :class="{ 'is-running': running }">
+        <label class="rw-analysis__field">
+          <span>数据集</span>
+          <select
+            data-test="dataset-select"
+            :value="current.id"
+            :disabled="running"
+            @change="onDatasetChange"
+          >
+            <option v-for="ds in readyDatasets" :key="ds.id" :value="ds.id">
+              {{ ds.name }} · {{ ds.sample_size.toLocaleString('zh-CN') }} 学生
+            </option>
+          </select>
+        </label>
+
+        <div class="rw-analysis__kinds" role="group" aria-label="分析类型">
+          <button
+            v-for="option in KIND_OPTIONS"
+            :key="option.kind"
+            type="button"
+            class="rw-analysis__kind"
+            :class="{ 'is-active': kind === option.kind }"
+            :data-test="`kind-${option.kind}`"
+            :aria-pressed="kind === option.kind"
+            :disabled="running"
+            @click="kind = option.kind"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
+        <label class="rw-analysis__field">
+          <span>年级</span>
+          <select v-model="grade" data-test="grade-select" :disabled="running">
+            <option v-for="option in GRADE_OPTIONS" :key="option" :value="option">{{ option }}</option>
+          </select>
+        </label>
+
+        <label class="rw-analysis__field">
+          <span>时间</span>
+          <select v-model="timeWindow" data-test="window-select" :disabled="running">
+            <option v-for="option in WINDOW_OPTIONS" :key="option" :value="option">{{ option }}</option>
+          </select>
+        </label>
+
+        <button
+          type="button"
+          class="rw-edu-btn rw-edu-btn--primary"
+          data-test="run-analysis"
+          :disabled="running"
+          @click="run"
+        >
+          {{ running ? '分析中…' : '运行分析' }}
+        </button>
+      </div>
+
+      <div class="rw-analysis__layout">
+        <!-- 结果卡：图表只来自 analysis.result.series -->
+        <section class="rw-edu-card rw-analysis__result">
+          <div class="rw-edu-card__head">
+            <h3>分析结果</h3>
+            <span v-if="selectedAnalysis" class="rw-edu-card__hint">
+              {{ kindLabel(resultKind) }} · {{ current.name }}
+            </span>
+            <button
+              type="button"
+              class="rw-edu-btn rw-edu-btn--ghost rw-analysis__interpret"
+              data-test="interpret"
+              :disabled="!canInterpret"
+              @click="interpret"
+            >
+              {{ agent.chatPending ? '已发送，等待 Agent…' : '让 Agent 解读' }}
+            </button>
+          </div>
+          <div class="rw-edu-card__body">
+            <div v-if="running" class="rw-analysis__running" data-test="analysis-running" role="status">
+              正在基于当前快照生成分析…
+            </div>
+
+            <EducationEmpty
+              v-else-if="resultInsufficient"
+              title="样本不足，未形成结论"
+              description="当前分析没有满足最小样本要求的条目；不输出结论，也不渲染空图。"
+            >
+              <template #action>
+                <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
+                  查看研究数据集
+                </button>
+              </template>
+            </EducationEmpty>
+
+            <EducationEmpty
+              v-else-if="!result"
+              title="还没有分析结果"
+              description="选择数据集、分析类型后点击「运行分析」，结果只来自当前快照的聚合数据。"
+            />
+
+            <template v-else>
+              <p class="rw-analysis__summary">{{ result.summary }}</p>
+
+              <MasteryBars v-if="resultKind === 'mastery'" :series="series" />
+              <ErrorDonut v-else-if="resultKind === 'errors'" :series="series" />
+              <TrendChart v-else-if="resultKind === 'trend'" :series="series" />
+              <GapList v-else-if="resultKind === 'gaps'" :series="series" />
+
+              <ul v-if="limitations.length" class="rw-analysis__limits">
+                <li v-for="item in limitations" :key="item">{{ item }}</li>
+              </ul>
+            </template>
+          </div>
+        </section>
+
+        <!-- 分析记录：真实 created_at / status -->
+        <section v-if="sortedAnalyses.length" class="rw-edu-card rw-analysis__history">
+          <div class="rw-edu-card__head">
+            <h3>分析记录</h3>
+            <span class="rw-edu-card__hint">{{ sortedAnalyses.length }} 次</span>
+          </div>
+          <div class="rw-edu-card__body rw-analysis__history-body">
+            <button
+              v-for="item in sortedAnalyses"
+              :key="item.id"
+              type="button"
+              class="rw-analysis__history-row"
+              :class="{ 'is-active': selectedAnalysis && item.id === selectedAnalysis.id }"
+              data-test="analysis-row"
+              @click="selectAnalysis(item)"
+            >
+              <span class="rw-analysis__history-main">
+                <b>{{ kindLabel(asKind(item.result.kind) || item.kind) }}</b>
+                <span>{{ item.result.summary }}</span>
+              </span>
+              <small>{{ fmtDate(item.created_at) }}</small>
+              <span class="rw-analysis__pill" :class="item.status === 'ok' ? 'is-ok' : 'is-warning'">
+                {{ item.status === 'ok' ? '已完成' : '样本不足' }}
+              </span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+/**
+ * 教育科研 · 数据分析（Task 10）。
+ *
+ * 数据链：共享 `useEducationStore().currentDataset` → `createAnalysis`
+ * → `analysis.result.series` → 对应图表组件。纪律：
+ *  - `result.status === 'insufficient'` 或 `store.insufficient` 只显示诚实空态，不画空图；
+ *  - 错误先于 insufficient / 空态；
+ *  - 「让 Agent 解读」复用 `useRwAgentStore().ask()`（其内部调用既有
+ *    `postChatMessage`），消息只含分析类型、样本量与聚合摘要，不含学生标识或原文；
+ *  - 图例 / 样本量 / 局限全部来自后端返回，不补默认数值。
+ */
+import { computed, onMounted, ref, watch } from 'vue'
+import EducationEmpty from './components/EducationEmpty.vue'
+import MasteryBars from './components/MasteryBars.vue'
+import ErrorDonut from './components/ErrorDonut.vue'
+import TrendChart from './components/TrendChart.vue'
+import GapList from './components/GapList.vue'
+import { useEducationStore } from '../stores/education'
+import { useRwAgentStore } from '../stores/agent'
+import type { EduAnalysis, EduAnalysisKind } from '../api/types'
+import type { EducationSection } from './EducationSidebar.vue'
+
+const KIND_OPTIONS: { kind: EduAnalysisKind; label: string }[] = [
+  { kind: 'gaps', label: '前置缺口' },
+  { kind: 'mastery', label: '掌握度' },
+  { kind: 'errors', label: '错因分布' },
+  { kind: 'trend', label: '学习轨迹' },
+]
+
+const GRADE_OPTIONS = ['全部年级', '高一', '高二', '高三']
+const WINDOW_OPTIONS = ['最近 12 周', '最近 30 天', '本学期']
+
+const props = withDefaults(
+  defineProps<{
+    projectId: string
+    /** 工作区壳层统一加载时传 false，避免重复请求。 */
+    autoLoad?: boolean
+  }>(),
+  { autoLoad: true },
+)
+
+const emit = defineEmits<{ (e: 'navigate', section: EducationSection): void }>()
+
+const store = useEducationStore()
+const agent = useRwAgentStore()
+
+const booting = ref(false)
+const running = ref(false)
+const kind = ref<EduAnalysisKind>('mastery')
+const grade = ref('全部年级')
+const timeWindow = ref('最近 12 周')
+const selectedAnalysisId = ref<string | null>(null)
+
+const current = computed(() => store.currentDataset)
+const readyDatasets = computed(() => store.readyDatasets)
+
+const sortedAnalyses = computed(() =>
+  [...store.analyses].sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || '')),
+  ),
+)
+
+/** 选中项失效时回落到最新一次分析；保留“最近结果”可读。 */
+watch(
+  sortedAnalyses,
+  (items) => {
+    if (!items.some((item) => item.id === selectedAnalysisId.value)) {
+      selectedAnalysisId.value = items[0]?.id ?? null
+    }
+  },
+  { immediate: true },
+)
+
+const selectedAnalysis = computed<EduAnalysis | null>(
+  () =>
+    sortedAnalyses.value.find((item) => item.id === selectedAnalysisId.value) ??
+    sortedAnalyses.value[0] ??
+    null,
+)
+
+const result = computed(() => selectedAnalysis.value?.result ?? null)
+const resultKind = computed<EduAnalysisKind | null>(
+  () => asKind(result.value?.kind) ?? selectedAnalysis.value?.kind ?? null,
+)
+const series = computed<Array<Record<string, unknown>>>(() =>
+  Array.isArray(result.value?.series) ? result.value.series : [],
+)
+const limitations = computed<string[]>(() =>
+  Array.isArray(result.value?.limitations) ? result.value.limitations : [],
+)
+const resultInsufficient = computed(
+  () => result.value?.status === 'insufficient' || selectedAnalysis.value?.status === 'insufficient',
+)
+const canInterpret = computed(
+  () =>
+    !!selectedAnalysis.value &&
+    !!current.value &&
+    !resultInsufficient.value &&
+    !agent.chatPending,
+)
+
+function asKind(value: unknown): EduAnalysisKind | null {
+  return value === 'gaps' || value === 'mastery' || value === 'errors' || value === 'trend'
+    ? value
+    : null
+}
+
+function kindLabel(value: EduAnalysisKind | null): string {
+  const found = KIND_OPTIONS.find((option) => option.kind === value)
+  return found?.label ?? '分析'
+}
+
+function fmtDate(value: string): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return value
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+function onDatasetChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement | null)?.value
+  if (value) store.selectDataset(value)
+}
+
+function selectAnalysis(item: EduAnalysis): void {
+  selectedAnalysisId.value = item.id
+  const nextKind = asKind(item.result.kind) ?? item.kind
+  if (nextKind) kind.value = nextKind
+}
+
+async function run(): Promise<void> {
+  if (running.value || !current.value) return
+  running.value = true
+  const params: Record<string, unknown> = { window: timeWindow.value }
+  if (grade.value !== '全部年级') params.grade = grade.value
+
+  const created = await store.runAnalysis(props.projectId, {
+    dataset_id: current.value.id,
+    kind: kind.value,
+    params,
+  })
+  running.value = false
+  if (created) selectedAnalysisId.value = created.id
+}
+
+/**
+ * 让 Agent 解读：复用既有会话通道（agent.ask → postChatMessage），回复进入现有线程。
+ * 消息只带 kind、样本量与聚合摘要，禁止学生标识 / 作答原文。
+ */
+async function interpret(): Promise<void> {
+  const analysis = selectedAnalysis.value
+  const dataset = current.value
+  if (!analysis || !dataset || !canInterpret.value) return
+
+  const typeCode = analysis.result.kind || analysis.kind
+  const message = [
+    `请解读这次教育科研分析：类型 ${typeCode}（${kindLabel(resultKind.value)}）`,
+    `数据集《${dataset.name}》`,
+    `样本量 N=${dataset.sample_size}`,
+    `分析摘要：${analysis.result.summary}`,
+  ].join('；')
+  await agent.ask(props.projectId, message)
+}
+
+function reload(): void {
+  if (props.projectId) void store.loadAnalyses(props.projectId)
+}
+
+onMounted(async () => {
+  if (!props.autoLoad || !props.projectId) return
+  booting.value = true
+  const tasks: Promise<unknown>[] = [store.loadAnalyses(props.projectId)]
+  if (!store.loaded) tasks.push(store.loadDatasets(props.projectId))
+  await Promise.all(tasks)
+  booting.value = false
+})
+
+watch(
+  () => props.projectId,
+  (pid) => {
+    if (!props.autoLoad || !pid) return
+    void store.loadAnalyses(pid)
+  },
+)
+</script>
+
+<style scoped>
+.rw-edu-view {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22px 24px 44px;
+}
+.rw-edu-view__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+.rw-edu-view__title {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--rw-text);
+}
+.rw-edu-view__sub {
+  margin: 5px 0 0;
+  font-size: var(--rw-fs-sm);
+  line-height: var(--rw-lh-body);
+  color: var(--rw-text-2);
+}
+.rw-edu-eyebrow {
+  margin: 0 0 3px;
+  color: var(--rw-primary);
+  font-size: 10px;
+  font-weight: var(--rw-fw-bold);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.rw-edu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius);
+  background: var(--rw-surface);
+  color: var(--rw-text-2);
+  font-family: var(--rw-font-sans);
+  font-size: var(--rw-fs-sm);
+  font-weight: var(--rw-fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rw-edu-btn:hover {
+  border-color: var(--rw-border-strong);
+  color: var(--rw-text);
+}
+.rw-edu-btn--primary {
+  border-color: transparent;
+  background: var(--rw-edu-gradient-brand);
+  color: var(--rw-surface);
+}
+.rw-edu-btn--ghost {
+  background: transparent;
+}
+.rw-edu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rw-edu-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+}
+.rw-edu-state--error {
+  border-color: var(--rw-danger);
+  background: var(--rw-danger-soft);
+}
+.rw-edu-state--error b {
+  font-size: var(--rw-fs-h3);
+  color: var(--rw-danger);
+}
+.rw-edu-state--error p {
+  margin: 4px 0 0;
+  font-size: var(--rw-fs-sm);
+  color: var(--rw-text-2);
+}
+.rw-edu-loading {
+  padding: 34px 20px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-sm);
+  text-align: center;
+}
+.rw-edu-card {
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+  box-shadow: var(--rw-shadow-card);
+}
+.rw-edu-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 16px 0;
+}
+.rw-edu-card__head h3 {
+  margin: 0;
+  font-size: var(--rw-fs-h3);
+  color: var(--rw-text);
+}
+.rw-edu-card__hint {
+  font-size: var(--rw-fs-xs);
+  color: var(--rw-text-3);
+}
+.rw-edu-card__body {
+  padding: 12px 16px 16px;
+}
+
+.rw-analysis__builder {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.rw-analysis__builder.is-running {
+  opacity: 0.9;
+}
+.rw-analysis__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-xs);
+}
+.rw-analysis__field select {
+  height: 32px;
+  padding: 0 26px 0 9px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius);
+  background: var(--rw-surface);
+  color: var(--rw-text-2);
+  font-family: var(--rw-font-sans);
+  font-size: var(--rw-fs-sm);
+  font-weight: var(--rw-fw-semibold);
+}
+.rw-analysis__field select:hover {
+  border-color: var(--rw-border-strong);
+}
+.rw-analysis__kinds {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--rw-radius);
+  background: var(--rw-inset);
+}
+.rw-analysis__kind {
+  padding: 5px 11px;
+  border: none;
+  border-radius: var(--rw-radius-sm);
+  background: transparent;
+  color: var(--rw-text-3);
+  font-family: var(--rw-font-sans);
+  font-size: var(--rw-fs-sm);
+  font-weight: var(--rw-fw-semibold);
+  cursor: pointer;
+}
+.rw-analysis__kind.is-active {
+  background: var(--rw-surface);
+  color: var(--rw-primary);
+  box-shadow: var(--rw-shadow-card);
+}
+.rw-analysis__kind:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.rw-analysis__builder > .rw-edu-btn--primary {
+  margin-left: auto;
+}
+
+.rw-analysis__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.rw-analysis__result {
+  min-height: 308px;
+}
+.rw-analysis__interpret {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--rw-fs-xs);
+}
+.rw-analysis__running {
+  padding: 54px 18px;
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-sm);
+  text-align: center;
+}
+.rw-analysis__summary {
+  margin: 0 0 12px;
+  color: var(--rw-text-2);
+  font-size: var(--rw-fs-sm);
+  line-height: var(--rw-lh-body);
+}
+.rw-analysis__limits {
+  margin: 13px 0 0;
+  padding-left: 16px;
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-xs);
+  line-height: var(--rw-lh-body);
+}
+.rw-analysis__limits li {
+  margin: 2px 0;
+}
+
+.rw-analysis__history {
+  margin-top: 12px;
+  grid-column: 1 / -1;
+}
+.rw-analysis__history-body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+}
+.rw-analysis__history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 0;
+  border: none;
+  border-top: var(--rw-border-w) solid var(--rw-border);
+  background: transparent;
+  font-family: var(--rw-font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.rw-analysis__history-row:first-child {
+  border-top: 0;
+}
+.rw-analysis__history-row:hover {
+  background: var(--rw-surface-2);
+}
+.rw-analysis__history-row.is-active {
+  background: var(--rw-primary-softer);
+}
+.rw-analysis__history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.rw-analysis__history-main b {
+  color: var(--rw-text);
+  font-size: var(--rw-fs-sm);
+}
+.rw-analysis__history-main span {
+  overflow: hidden;
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rw-analysis__history-row small {
+  color: var(--rw-text-3);
+  font-family: var(--rw-font-mono);
+  font-size: var(--rw-fs-xs);
+  white-space: nowrap;
+}
+.rw-analysis__pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--rw-radius-pill);
+  background: var(--rw-inset);
+  color: var(--rw-text-2);
+  font-size: var(--rw-fs-xs);
+  font-weight: var(--rw-fw-bold);
+  white-space: nowrap;
+}
+.rw-analysis__pill.is-ok {
+  background: var(--rw-success-soft);
+  color: var(--rw-success);
+}
+.rw-analysis__pill.is-warning {
+  background: var(--rw-warning-soft);
+  color: var(--rw-warning);
+}
+@media (max-width: 1180px) {
+  .rw-analysis__layout {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

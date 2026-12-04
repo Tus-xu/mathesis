@@ -330,6 +330,8 @@ export const useEducationStore = defineStore('rw.education', () => {
     createDataset,
     loadAnalyses,
     createAnalysis: createAnalysisAction,
+    /** `runAnalysis` 为 UI 语义别名（与 createAnalysis 完全同一条写链路）。 */
+    runAnalysis: createAnalysisAction,
     loadFindings,
     createFinding: createFindingAction,
     loadPacks,

@@ -300,11 +300,12 @@ describe('DatasetView · 快照选择与聚合预览', () => {
     expect(detail().text()).toContain('错误类型编码')
     expect(detail().text()).toContain('MATH-09')
 
-    // 分析能力尚未接入：CTA 必须诚实禁用，而不是跳到“尚未开放”占位页。
+    // Task 10 起分析能力已接入：CTA 必须是真实导航，而不是禁用占位。
     const cta = wrapper.find('[data-edu-create-analysis]')
-    expect(cta.attributes('disabled')).toBeDefined()
-    expect(cta.text()).toContain('分析能力接入中')
-    expect(wrapper.emitted('navigate')).toBeUndefined()
+    expect(cta.attributes('disabled')).toBeUndefined()
+    expect(cta.text()).toContain('用此快照创建分析')
+    await cta.trigger('click')
+    expect(wrapper.emitted('navigate')?.[0]).toEqual(['analysis'])
   })
 
   it('insufficient 快照不可被选中，currentDataset 始终是 ready 快照', async () => {

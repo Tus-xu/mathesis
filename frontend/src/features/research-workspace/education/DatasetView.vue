@@ -195,15 +195,13 @@
         </section>
 
         <div class="rw-edu-detail__actions">
-          <!-- 分析能力尚未接入（Task 10）：禁用而不是跳到“尚未开放”占位页。 -->
           <button
             type="button"
             class="rw-edu-btn rw-edu-btn--primary"
             data-edu-create-analysis
-            disabled
-            title="分析能力正在接入，暂不可创建分析"
+            @click="emit('navigate', 'analysis')"
           >
-            分析能力接入中
+            用此快照创建分析
           </button>
         </div>
       </div>

@@ -12,14 +12,12 @@
         <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
           查看数据集
         </button>
-        <!-- 分析能力尚未接入（Task 10）：禁用而不是导航到一个“尚未开放”的页面冒充已可用。 -->
         <button
           type="button"
           class="rw-edu-btn rw-edu-btn--primary"
-          disabled
-          title="分析能力正在接入，暂不可创建分析"
+          @click="emit('navigate', 'analysis')"
         >
-          分析能力接入中
+          新建分析
         </button>
       </div>
     </header>
@@ -68,14 +66,12 @@
             以匿名聚合快照为起点，先看整体掌握度、错误类型与前置缺口，再决定分析方向。
           </p>
           <div class="rw-edu-hero__actions">
-            <!-- 分析尚未接入：禁用，不伪造可执行的“开始分析”。 -->
             <button
               type="button"
               class="rw-edu-btn rw-edu-btn--primary"
-              disabled
-              title="分析能力正在接入，暂不可用"
+              @click="emit('navigate', 'analysis')"
             >
-              分析能力接入中
+              开始分析
             </button>
             <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
               查看数据字典
