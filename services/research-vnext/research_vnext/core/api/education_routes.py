@@ -6,7 +6,7 @@
 端点分组（brief 规定，不得增减）：
 
 - 数据集：`GET/POST /projects/{id}/edu/datasets`、`GET .../{dataset_id}`
-- 分析：`POST /projects/{id}/edu/analyses`、`GET .../{analysis_id}`
+- 分析：`GET/POST /projects/{id}/edu/analyses`、`GET .../{analysis_id}`
 - 发现：`GET/POST /projects/{id}/edu/findings`
 - 知识包：`GET/POST /projects/{id}/edu/knowledge-packs`、`GET .../{pack_id}`
 - 审核 / 发布：`POST .../knowledge-packs/{pack_id}/review`、`.../publish`
@@ -176,6 +176,21 @@ def create_analysis(
             )
             out = edu_svc.analysis_public_dict(row)
         return _json({"analysis": out}, status=201)
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@router.get("/projects/{project_id}/edu/analyses")
+def list_analyses(request: Request, project_id: uuid.UUID) -> JSONResponse:
+    ctx = _ctx(request)
+    try:
+        with session_scope() as db:
+            authorize_project(db, ctx, project_id, capability=READ_CAPABILITY)
+            rows = edu_svc.list_analyses(
+                db, tenant_id=ctx.tenant_id, project_id=project_id
+            )
+            items = [edu_svc.analysis_public_dict(r) for r in rows]
+        return _json({"items": items})
     except Exception as e:  # noqa: BLE001
         return _err(e)
 

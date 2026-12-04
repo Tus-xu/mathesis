@@ -254,6 +254,59 @@ def test_analysis_insufficient_when_sample_too_small(client, ctx_a, project_a) -
     assert r.json()["analysis"]["result"]["series"] == []
 
 
+def test_list_analyses_empty(client, ctx_a, project_a) -> None:
+    resp = client.get(
+        f"{BASE}/projects/{project_a}/edu/analyses", headers=auth_headers(ctx_a)
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"items": []}
+
+
+def test_list_analyses_returns_created_rows(client, ctx_a, project_a) -> None:
+    ds = _create_dataset(client, ctx_a, project_a)
+    dataset_id = ds.json()["dataset"]["id"]
+
+    first = client.post(
+        f"{BASE}/projects/{project_a}/edu/analyses",
+        json={"dataset_id": dataset_id, "kind": "mastery"},
+        headers=auth_headers(ctx_a),
+    )
+    second = client.post(
+        f"{BASE}/projects/{project_a}/edu/analyses",
+        json={"dataset_id": dataset_id, "kind": "errors"},
+        headers=auth_headers(ctx_a),
+    )
+    first_id = first.json()["analysis"]["id"]
+    second_id = second.json()["analysis"]["id"]
+
+    resp = client.get(
+        f"{BASE}/projects/{project_a}/edu/analyses", headers=auth_headers(ctx_a)
+    )
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+    # created_at desc：后创建的在前
+    assert [it["id"] for it in items] == [second_id, first_id]
+    assert {it["kind"] for it in items} == {"mastery", "errors"}
+
+
+def test_list_analyses_does_not_leak_other_project(client, ctx_a, project_a) -> None:
+    ds = _create_dataset(client, ctx_a, project_a)
+    dataset_id = ds.json()["dataset"]["id"]
+    made = client.post(
+        f"{BASE}/projects/{project_a}/edu/analyses",
+        json={"dataset_id": dataset_id, "kind": "mastery"},
+        headers=auth_headers(ctx_a),
+    )
+    assert made.status_code == 201, made.text
+
+    project_b = _create_project(client, ctx_a, "B 项目")
+    resp = client.get(
+        f"{BASE}/projects/{project_b}/edu/analyses", headers=auth_headers(ctx_a)
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["items"] == []
+
+
 def test_analysis_unknown_kind_is_422(client, ctx_a, project_a) -> None:
     d = _create_dataset(client, ctx_a, project_a)
     dataset_id = d.json()["dataset"]["id"]

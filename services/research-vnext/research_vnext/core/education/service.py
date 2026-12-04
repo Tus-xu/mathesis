@@ -53,6 +53,7 @@ __all__ = [
     "get_analysis",
     "get_dataset",
     "get_pack",
+    "list_analyses",
     "list_datasets",
     "list_findings",
     "list_packs",
@@ -248,6 +249,23 @@ def create_analysis(
     db.add(row)
     db.flush()
     return row
+
+
+def list_analyses(
+    db: Session, *, tenant_id: uuid.UUID, project_id: uuid.UUID
+) -> list[EducationAnalysisRow]:
+    return list(
+        db.execute(
+            select(EducationAnalysisRow)
+            .where(
+                EducationAnalysisRow.tenant_id == tenant_id,
+                EducationAnalysisRow.project_id == project_id,
+            )
+            .order_by(EducationAnalysisRow.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
 
 
 def get_analysis(
