@@ -16,6 +16,9 @@
   --rw-primary-hover: #4338CA;
   --rw-primary-soft: #EEF2FF;   /* 选中行 / 导航选中 / Segmented 容器 / chip 底 */
   --rw-primary-softer: #F7F8FF; /* Agent 面板头底 */
+  /* 教育科研品牌渐变：**只**用于教育科研 Hero / 主 CTA / 品牌强调。
+     其余颜色一律走 --rw-*；禁止在教育科研组件里写 hex / rgb 字面量。 */
+  --rw-edu-gradient-brand: var(--gradient-brand);
 
   /* ── 表面 ───────────────────────────────────────────────────── */
   --rw-app-bg: #F8FAFC;         /* 左栏 / 应用底色（与学生端同源） */

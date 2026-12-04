@@ -43,9 +43,11 @@ from ..export.routes import export_router
 from ..project import models as _project_models  # noqa: F401  RV16 register tables
 from ..stream import models as _stream_models  # noqa: F401  RV16 register tables
 from ..research_workspace import models as _ws_models  # noqa: F401  RV17 register tables
+from ..education import models as _edu_models  # noqa: F401  RV19 register tables
 from .project_routes import router as project_router
 from .stream_routes import router as stream_router
 from .workspace_routes import router as workspace_router
+from .education_routes import router as education_router
 
 
 @asynccontextmanager
@@ -113,6 +115,8 @@ def create_app() -> FastAPI:
         app.include_router(stream_router, prefix=prefix)
         # RV17 · 科研工作区（文献/笔记/文件树/编译/知识检索/Agent 任务）
         app.include_router(workspace_router, prefix=prefix)
+        # RV19 · 教育科研（数据集 / 分析 / 发现 / 知识包 / 审核 / 发布）
+        app.include_router(education_router, prefix=prefix)
 
     @app.get("/healthz")
     def healthz():

@@ -60,6 +60,11 @@ from app.gateway.journey_router import router as journey_router
 from app.gateway.kb_router import router as kb_router
 from app.gateway.ops_ext_router import router as ops_ext_router
 from app.gateway.redis import close_redis
+from app.gateway.research_edu_router import (
+    EducationResearchDisabled,
+    education_research_disabled_response,
+)
+from app.gateway.research_edu_router import router as research_edu_router
 from app.gateway.research_gateway import router as research_gateway_router
 from app.gateway.search_router import router as search_router
 from app.gateway.speech_router import router as speech_router
@@ -316,6 +321,13 @@ app.include_router(student_kb_router)
 # /api/trial/*（体验测试留痕：结构化反馈提交 + 使用档案聚合 + 评审导出）
 # （``trial_router`` 的导入已上移至文件头部导入区。）
 app.include_router(trial_router)
+# 教育科研网关（Task 6）：具体路径必须先于下方的 `/api/research-vnext/{path:path}`
+# 兜底注册，否则会被 catch-all 吞掉。flag-off 的 404 由 router 级依赖抛出，
+# 这里注册专门的 handler 保持网关错误信封（且对匿名请求同样生效）。
+app.add_exception_handler(
+    EducationResearchDisabled, education_research_disabled_response
+)
+app.include_router(research_edu_router)
 # RV16 / GATE80：科研端（8300）反向代理网关 —— 校验 JWT 后派生 AccessContext 并 HMAC 注入，
 # 双前缀 /api/research-vnext/* + /api/research-v1/* 透传（含 SSE streaming）。加法式，不改既有路由。
 app.include_router(research_gateway_router)

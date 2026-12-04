@@ -67,11 +67,12 @@ const emit = defineEmits<{
   (e: 'new-chat'): void
 }>()
 
-const subtitle = computed(() =>
-  props.mode === 'write'
+const subtitle = computed(() => {
+  if (props.mode === 'education') return '基于数据集、分析与成果知识包'
+  return props.mode === 'write'
     ? '基于草稿、编译日志与项目文献'
-    : '基于文献、公式与项目笔记',
-)
+    : '基于文献、公式与项目笔记'
+})
 
 const menuOpen = ref(false)
 const menuwrap = ref<HTMLElement | null>(null)

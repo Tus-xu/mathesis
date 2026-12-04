@@ -12,7 +12,7 @@
  */
 import { onBeforeUnmount, onMounted } from 'vue'
 import * as echarts from 'echarts/core'
-import { BarChart, LineChart } from 'echarts/charts'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import {
   GridComponent,
   LegendComponent,
@@ -28,6 +28,7 @@ function ensureRegistered() {
   echarts.use([
     LineChart,
     BarChart,
+    PieChart,
     GridComponent,
     TooltipComponent,
     MarkLineComponent,
@@ -60,6 +61,43 @@ export function chartPalette() {
     ink3: themeColor('--ink3', '#94a3b8'),
     line: themeColor('--line', '#e2e8f0'),
     card: themeColor('--card', '#ffffff'),
+  }
+}
+
+/**
+ * 科研端图表配色（`[data-research-app]` 下的 `--rw-*` token）。
+ *
+ * 必须从科研端应用根元素读取，而不是 `document.documentElement`：科研端 token
+ * 只挂在 `[data-research-app]` 作用域内，读 documentElement 会拿到空值或学生端色。
+ * 传入容器（或任意后代）即可；缺失时回退到同一套 token 的默认值。
+ */
+export function chartPaletteFrom(element) {
+  let host = null
+  try {
+    host =
+      element?.closest?.('[data-research-app]') ||
+      (typeof document !== 'undefined' ? document.querySelector('[data-research-app]') : null)
+  } catch {
+    host = null
+  }
+
+  const read = (name, fallback) => {
+    if (!host) return fallback
+    try {
+      const v = getComputedStyle(host).getPropertyValue(name).trim()
+      return v || fallback
+    } catch {
+      return fallback
+    }
+  }
+
+  return {
+    primary: read('--rw-primary', '#4F46E5'),
+    success: read('--rw-success', '#059669'),
+    warning: read('--rw-warning', '#D97706'),
+    danger: read('--rw-danger', '#DC2626'),
+    text3: read('--rw-text-3', '#94A3B8'),
+    border: read('--rw-border', '#E2E8F0'),
   }
 }
 

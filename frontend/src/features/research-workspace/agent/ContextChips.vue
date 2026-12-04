@@ -1,9 +1,9 @@
 <template>
-  <section class="rw-ctx">
+  <section class="rw-ctx" :class="{ 'rw-ctx--education': mode === 'education' }">
     <div class="rw-ctx__head">
       <LockClosedOutline class="rw-ctx__lock" aria-hidden="true" />
       <span class="rw-ctx__title">当前上下文</span>
-      <span class="rw-ctx__hint">（基于选定文献篇）</span>
+      <span class="rw-ctx__hint">{{ hint }}</span>
     </div>
     <div class="rw-ctx__chips">
       <!-- 可点击 chip（paper/file/selection）= 定位动作；knowledge 类 chip 是**上下文展示**，
@@ -42,11 +42,13 @@
 import { computed, type Component } from 'vue'
 import {
   AddOutline,
+  AnalyticsOutline,
   CodeSlashOutline,
   DocumentTextOutline,
-  LibraryOutline,
   LayersOutline,
+  LibraryOutline,
   LockClosedOutline,
+  PeopleOutline,
   ReaderOutline,
 } from '@vicons/ionicons5'
 import type { AgentContext, WorkspaceMode } from '../api/types'
@@ -82,6 +84,8 @@ const props = defineProps<{
   draftFile?: string | null
   /** 项目草稿文件的行号（真实数据） */
   draftLine?: number | null
+  /** 当前教育科研快照名（真实数据；无则只显示「数据集」） */
+  educationDatasetName?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -99,9 +103,50 @@ function shortAuthors(authors: string[]): string {
   return first.split(/[,;]/)[0].trim()
 }
 
+/** 标签后的说明：教育科研只基于聚合数据，不暗示选中了文献 / 草稿。 */
+const hint = computed(() =>
+  props.mode === 'education'
+    ? '（基于聚合数据与成果知识包）'
+    : '（基于选定文献篇）',
+)
+
 const chips = computed<Chip[]>(() => {
   const ctx = props.context ?? { mode: props.mode }
   const out: Chip[] = []
+
+  // ── 教育科研：数据集 / 分析 / 样本量 / 成果知识包，绝不显示 main.tex 或当前 Section ──
+  if (props.mode === 'education') {
+    const edu = ctx.education
+    const datasetLabel = props.educationDatasetName
+      ? `数据集 · ${props.educationDatasetName}`
+      : '数据集'
+    out.push({
+      key: 'edu-dataset',
+      label: datasetLabel,
+      title: edu?.datasetId || '尚未选择可用快照',
+      icon: LayersOutline,
+      target: 'knowledge',
+    })
+    out.push({
+      key: 'edu-analysis',
+      label: edu?.analysisId ? `分析 · ${edu.analysisId}` : '当前分析',
+      icon: AnalyticsOutline,
+      target: 'knowledge',
+    })
+    out.push({
+      key: 'edu-sample',
+      label: edu?.sampleSize ? `样本 N=${edu.sampleSize}` : '样本量未就绪',
+      icon: PeopleOutline,
+      target: 'knowledge',
+    })
+    out.push({
+      key: 'edu-pack',
+      label: '成果知识包',
+      icon: LibraryOutline,
+      target: 'knowledge',
+    })
+    return out
+  }
 
   // 草稿文件 + 行：优先真实 context，其次项目草稿文件（均为真实数据，绝不臆造）。
   const filePath = ctx.filePath || props.draftFile || ''
@@ -277,6 +322,19 @@ function onChip(chip: Chip): void {
     gap: 8px;
     height: 28px;
     padding: 0 10px;
+  }
+  /* 教育科研：四个 chip 本身就是上下文主体，窄栏下换行完整显示（不做横向裁切）。 */
+  .rw-ctx--education {
+    display: block;
+    height: auto;
+    padding: 9px 10px 10px;
+  }
+  .rw-ctx--education .rw-ctx__head {
+    margin-bottom: 6px;
+  }
+  .rw-ctx--education .rw-ctx__chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
   .rw-ctx__head {
     margin-bottom: 0;

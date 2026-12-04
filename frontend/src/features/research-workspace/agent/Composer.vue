@@ -68,11 +68,14 @@ const emit = defineEmits<{ (e: 'send', text: string): void }>()
 const text = ref('')
 const input = ref<HTMLTextAreaElement | null>(null)
 
-const placeholder = computed(() =>
-  props.mode === 'write'
+const placeholder = computed(() => {
+  if (props.mode === 'education') {
+    return '基于当前聚合数据提问：解读分析、提出教学假设、检查偏差…'
+  }
+  return props.mode === 'write'
     ? '有什么可以帮你的吗？'
-    : '直接告诉我你想完成什么：解释推导、找证据、写入笔记、生成引用…',
-)
+    : '直接告诉我你想完成什么：解释推导、找证据、写入笔记、生成引用…'
+})
 
 const canSend = computed(
   () => !props.disabled && !props.busy && text.value.trim().length > 0,

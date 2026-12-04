@@ -43,7 +43,7 @@
               <div class="rl-paper-next">
                 <div>
                   <span class="rl-paper-label">下一步</span>
-                  <b>{{ lastWorkspace === 'write' ? '继续写作与编译' : '继续阅读与摘录' }}</b>
+                  <b>{{ nextStepLabel }}</b>
                 </div>
                 <button type="button" @click="openProject(lastProject, lastWorkspace)">继续 →</button>
               </div>
@@ -72,10 +72,10 @@
             <span class="rl-kicker">FROM HERE</span>
             <h2>今天推进哪项研究？</h2>
           </div>
-          <p>三种开始方式，都会进入同一个项目上下文。</p>
+          <p>{{ educationEnabled ? '四种开始方式' : '三种开始方式' }}，都会进入同一个项目上下文。</p>
         </div>
 
-        <div class="rl-paths">
+        <div class="rl-paths" :class="{ 'rl-paths--four': educationEnabled }">
           <button type="button" class="rl-path" :disabled="creating" @click="startRead">
             <span class="rl-path-no">01</span>
             <span class="rl-path-ic">📖</span>
@@ -96,6 +96,20 @@
             <span class="rl-path-title">问 Agent</span>
             <span class="rl-path-desc">公式检查、引用核查、翻译润色；结论带证据，修改先确认。</span>
             <span class="rl-path-go">打开 Research Agent <i>→</i></span>
+          </button>
+          <button
+            v-if="educationEnabled"
+            type="button"
+            class="rl-path"
+            data-test="education-entry"
+            :disabled="creating"
+            @click="startEducation"
+          >
+            <span class="rl-path-no">04</span>
+            <span class="rl-path-ic">📊</span>
+            <span class="rl-path-title">教育科研</span>
+            <span class="rl-path-desc">基于匿名聚合学情做缺口与错误分析，沉淀为可审核、可发布的教学知识包。</span>
+            <span class="rl-path-go">进入教育科研 <i>→</i></span>
           </button>
         </div>
 
@@ -144,6 +158,7 @@
             <div class="rl-project-actions">
               <button type="button" @click="openProject(p, 'read')">阅读</button>
               <button type="button" @click="openProject(p, 'write')">写作</button>
+              <button v-if="educationEnabled" type="button" @click="openProject(p, 'education')">教育科研</button>
             </div>
           </article>
         </div>
@@ -158,6 +173,7 @@ import { useRouter } from 'vue-router'
 import ResearchHomeHeader from './ResearchHomeHeader.vue'
 import { useRwProjectStore } from '../stores/project'
 import { newIdempotencyKey } from '@/api/idempotency'
+import { isEnvFlagOn } from '@/utils/envFlag'
 import type { ResearchProject, WorkspaceMode } from '../api/types'
 import '../tokens/research-tokens.css'
 
@@ -171,13 +187,25 @@ const creating = ref(false)
 const error = ref('')
 
 const projects = computed(() => projectStore.list)
+/** 教育科研入口由显式环境开关控制；未开启时启动页保持「三种开始方式」。 */
+const educationEnabled = computed(() =>
+  isEnvFlagOn(import.meta.env.VITE_EDUCATION_RESEARCH_ENABLED),
+)
 const lastProject = computed(() => {
   const id = localStorage.getItem(LAST_PROJECT_KEY) || ''
   return projects.value.find((p) => p.id === id) || projects.value[0] || null
 })
-const lastWorkspace = computed<WorkspaceMode>(() =>
-  localStorage.getItem(LAST_WORKSPACE_KEY) === 'write' ? 'write' : 'read',
-)
+const lastWorkspace = computed<WorkspaceMode>(() => {
+  const stored = localStorage.getItem(LAST_WORKSPACE_KEY)
+  if (stored === 'write') return 'write'
+  if (stored === 'education' && educationEnabled.value) return 'education'
+  return 'read'
+})
+const nextStepLabel = computed(() => {
+  if (lastWorkspace.value === 'write') return '继续写作与编译'
+  if (lastWorkspace.value === 'education') return '继续教育科研'
+  return '继续阅读与摘录'
+})
 
 function countOf(p: ResearchProject, key: 'papers' | 'drafts' | 'notes'): string {
   const v = p.counts?.[key]
@@ -239,6 +267,10 @@ function startWrite() {
 function startAgent() {
   if (lastProject.value) openProject(lastProject.value, 'read')
   else void createAndOpen('read')
+}
+function startEducation() {
+  if (lastProject.value) openProject(lastProject.value, 'education')
+  else void createAndOpen('education')
 }
 
 function fmtTime(iso?: string): string {
@@ -327,6 +359,7 @@ onMounted(refresh)
 .rl-section-head h2 { margin: 4px 0 0; font-size: 22px; font-weight: 900; letter-spacing: -.02em; color: var(--rw-text); }
 .rl-section-head p { margin: 0 0 2px; font-size: 11px; color: var(--rw-text-3); }
 .rl-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.rl-paths--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .rl-path {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 200px;
   padding: 18px 18px 16px; border: 1px solid var(--rw-border); border-radius: 16px;

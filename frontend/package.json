@@ -13,7 +13,7 @@
     "test:run": "vitest run",
     "typecheck": "vue-tsc --noEmit",
     "e2e": "cross-env E2E_MOCK=0 playwright test",
-    "e2e:mock": "cross-env E2E_MOCK=1 playwright test"
+    "e2e:mock": "cross-env E2E_MOCK=1 VITE_EDUCATION_RESEARCH_ENABLED=1 playwright test"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",

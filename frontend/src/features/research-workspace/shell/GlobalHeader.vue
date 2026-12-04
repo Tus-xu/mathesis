@@ -8,11 +8,11 @@
       <span class="rw-header__role-pill">科研端</span>
     </div>
 
-    <!-- 阅读 | 写作 分段控件（2026-09-18 用户要求从**栏内**移到**顶栏**、与大标题同排：
+    <!-- 阅读 | 写作 | 教育科研 分段控件（2026-09-18 用户要求从**栏内**移到**顶栏**、与大标题同排：
          「跟大标题平齐那样，不然会极大的压缩研究者的工作空间」。黄金图的分段控件在栏内，
          本形态是用户指令驱动的**有意偏离**，详见 SegmentedWorkspace.vue 与本节注释。
-         放在左簇之后 = 大标题右侧；走与原栏内实例**完全相同**的 update:model-value →
-         Shell.onWorkspaceChange 链路，切换只改工作区，不动 Project / Agent 上下文。） -->
+         2026-12 新增第三段「教育科研」；放在左簇之后 = 大标题右侧；走与原栏内实例**完全相同**的
+         update:model-value → Shell.onWorkspaceChange 链路，切换只改工作区，不动 Project / Agent 上下文。） -->
     <SegmentedWorkspace
       class="rw-header__seg"
       variant="header"
@@ -22,9 +22,10 @@
 
     <!-- 中：按工作区形态分叉（§1.2 + 黄金图实测） -->
     <div class="rw-header__center">
-      <!-- READ：胶囊在**视口正中**（黄金图实测胶囊中心 x=836 = 1672/2），
-           故用绝对定位居中，而不是在「左簇/右簇之间的剩余空间」里居中。 -->
-      <div v-if="mode === 'read'" class="rw-header__pillwrap">
+      <!-- READ / 教育科研：胶囊在**视口正中**（黄金图实测胶囊中心 x=836 = 1672/2），
+           故用绝对定位居中，而不是在「左簇/右簇之间的剩余空间」里居中。
+           教育科研同样需要项目上下文（数据集属于项目），故复用同一选择器。 -->
+      <div v-if="mode === 'read' || mode === 'education'" class="rw-header__pillwrap">
         <ProjectSelector
           :projects="projects"
           :current="project"
@@ -132,12 +133,12 @@ import ProjectSelector from './ProjectSelector.vue'
 import SegmentedWorkspace from './SegmentedWorkspace.vue'
 import HeaderHistory from './HeaderHistory.vue'
 import HeaderNotifications from './HeaderNotifications.vue'
-import type { ResearchProject, WorkspaceMode } from '../api/types'
+import type { ResearchMode, ResearchProject } from '../api/types'
 import { useAuthStore } from '@/stores/auth'
 
 const props = withDefaults(
   defineProps<{
-    mode: WorkspaceMode
+    mode: ResearchMode
     project: ResearchProject | null
     projects: ResearchProject[]
     /** 当前项目 id（历史面板取真实历史用） */
@@ -160,8 +161,8 @@ const emit = defineEmits<{
   (e: 'select-project', id: string): void
   (e: 'user-menu'): void
   (e: 'locate-paper', payload: { paperId: string; page: number | null; title: string }): void
-  /** 顶栏 `阅读 | 写作` 分段控件切换工作区（与 READ 栏内实例同链路，只改工作区） */
-  (e: 'change-workspace', mode: WorkspaceMode): void
+  /** 顶栏 `阅读 | 写作 | 教育科研` 分段控件切换工作区（与 READ 栏内实例同链路，只改工作区） */
+  (e: 'change-workspace', mode: ResearchMode): void
 }>()
 
 const avatarChar = computed(() => {

@@ -27,6 +27,7 @@
         :paper-count="paperCount"
         :draft-file="draftFile"
         :draft-line="draftLine"
+        :education-dataset-name="education.currentDataset?.name || ''"
         @locate="onChipLocate"
       />
     </div>
@@ -57,7 +58,10 @@
         <div v-else class="rw-agent__empty">
           <div class="rw-agent__orb" aria-hidden="true">π</div>
           <h3>今天想推进什么？</h3>
-          <p>选中论文中的一句话或公式，我会在这里帮你解释、评判、找证据。</p>
+          <p v-if="mode === 'education'">
+            基于当前聚合数据，我可以解读分析、提出教学假设、检查偏差，或把发现整理成知识包。
+          </p>
+          <p v-else>选中论文中的一句话或公式，我会在这里帮你解释、评判、找证据。</p>
 
           <!-- 有选区时不再铺四张工具卡：直接围绕这段内容给三个动作 -->
           <div v-if="hasSelection" class="rw-agent__ready">
@@ -139,13 +143,21 @@ import ChatThread from './ChatThread.vue'
 import Composer from './Composer.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import { presetMeta, presetsFor, resetAgentTask, type PresetView } from './useAgentTask'
+import { educationAgentMessage } from './educationAgent'
 import { useRwAgentStore, type AgentThreadItem } from '../stores/agent'
 import { useRwPapersStore } from '../stores/papers'
 import { useRwFilesStore } from '../stores/files'
 import { useRwNotesStore } from '../stores/notes'
 import { useRwProjectStore } from '../stores/project'
+import { useEducationStore } from '../stores/education'
 import { getFile } from '../api/files'
-import type { AgentPreset, EvidenceSource as EvidenceSourceType, FileNode } from '../api/types'
+import type {
+  AgentPreset,
+  CreatePackInput,
+  EduFinding,
+  EvidenceSource as EvidenceSourceType,
+  FileNode,
+} from '../api/types'
 
 const props = defineProps<{ projectId: string }>()
 
@@ -169,6 +181,7 @@ const papers = useRwPapersStore()
 const files = useRwFilesStore()
 const notes = useRwNotesStore()
 const project = useRwProjectStore()
+const education = useEducationStore()
 const { context, preset, result, activity, running, error } = storeToRefs(agent)
 
 const applying = ref(false)
@@ -183,7 +196,14 @@ function showFeedback(msg: string) {
 }
 
 const mode = computed(() => context.value.mode)
-const hasSelection = computed(() => Boolean((context.value.selection || '').trim()))
+/**
+ * 选区是 READ/WRITE 的上下文。教育科研只读聚合数据，进入教育模式后即使上下文里
+ * 仍残留上一段论文选区，也**不渲染任何 READ 选区卡 / READ 动作**（否则「找证据」
+ * 会落到 `runPreset('citation')`，把后端 READ 预设任务带进教育科研）。
+ */
+const hasSelection = computed(
+  () => mode.value !== 'education' && Boolean((context.value.selection || '').trim()),
+)
 const caps = computed<PresetView[]>(() => presetsFor(mode.value).map((p) => presetMeta(p, mode.value)))
 
 const PROMPT_COPY: Record<string, { title: string; desc: string }> = {
@@ -194,6 +214,10 @@ const PROMPT_COPY: Record<string, { title: string; desc: string }> = {
   latex_error: { title: '解释编译错误', desc: '读取编译日志，定位并解释错误' },
   suggestion: { title: '改进建议', desc: '分析草稿结构与论证，给出可执行建议' },
   polish: { title: '语言润色', desc: '润色当前段落，改动先出 diff' },
+  education_interpret: { title: '解读分析', desc: '解读当前聚合分析，说明学情与教学含义' },
+  education_hypothesis: { title: '提出假设', desc: '基于聚合证据提出可检验的教学假设' },
+  education_bias: { title: '偏差检查', desc: '检查样本、口径与聚合方式可能带来的偏差' },
+  education_pack: { title: '整理知识包', desc: '把当前发现整理成带证据与适用范围的知识包' },
 }
 const primaryPresets = computed(() => presetsFor(mode.value).slice(0, 4))
 const promptCards = computed(() =>
@@ -262,6 +286,16 @@ async function onRun(target: string): Promise<void> {
     return
   }
   const p = target as AgentPreset
+  // 教育科研：复用现有 Research Agent 对话 / 成果 store，绝不调用后端 READ/WRITE preset 任务。
+  if (p.startsWith('education_')) {
+    await runEducationPreset(p)
+    return
+  }
+  // 防御：教育模式下任何遗留 READ/WRITE 入口（旧选区快捷动作等）都不得触发 runPreset。
+  if (mode.value === 'education') {
+    showFeedback('教育科研只提供教育科研能力；请切回「阅读 / 写作」使用该能力。')
+    return
+  }
   const extra: Record<string, unknown> = {}
   const sel = (context.value.selection || '').trim()
   if (p === 'derivation_check' && !sel) {
@@ -279,6 +313,75 @@ async function onRun(target: string): Promise<void> {
   if ((p === 'derivation_check' || p === 'formula_check') && sel) extra.statement = sel
   if (p === 'citation' && !extra.query) extra.query = activePaper.value?.title ?? ''
   await agent.runPreset(props.projectId, p, extra)
+}
+
+/** 当前可整理为知识包的发现：取最近更新的一条真实 finding。 */
+function currentEducationFinding(): EduFinding | null {
+  const sorted = [...education.findings].sort((a, b) =>
+    String(b.updated_at || '').localeCompare(String(a.updated_at || '')),
+  )
+  return sorted[0] ?? null
+}
+
+/**
+ * 教育科研预设分发（Task 11）。
+ *
+ * - 解读 / 假设 / 偏差：把**聚合-only**消息送到现有 Research Agent 对话通道
+ *   （`sendChat` → `POST /projects/{id}/agent/chat`），回复进同一条 ChatThread；
+ * - 整理知识包：直接走 `useEducationStore.createPack`（与「科研成果」按钮同一条写链路）；
+ *   没有发现时诚实提示先保存发现，不伪造知识包。
+ *
+ * 全程**不调用** `runPreset`：那是后端 READ/WRITE preset 任务，不是教育科研能力。
+ */
+async function runEducationPreset(p: AgentPreset): Promise<void> {
+  if (p === 'education_pack') {
+    // 数据集尚未成功加载（例如请求失败 loaded=false）时，绝不能调用 loadFindings：
+    // 它会清掉共享 error 却不置 loaded=true，教育视图将永久 loading 且无重试入口。
+    if (!education.loaded) {
+      showFeedback('研究数据尚未就绪，请先重试加载数据集。')
+      return
+    }
+    // 发现只在「科研成果」视图加载；Agent 这里必须先按需拉取，否则会误报“没有发现”。
+    await education.loadFindings(props.projectId)
+    const finding = currentEducationFinding()
+    if (!finding) {
+      // 本地反馈即可：不伪造用户消息、不触发 LLM 调用、不创建空知识包。
+      showFeedback('当前项目还没有可整理为知识包的发现，请先在「科研成果」中保存一个发现。')
+      return
+    }
+    const input: CreatePackInput = {
+      finding_id: finding.id,
+      title: finding.title,
+      claim: finding.claim,
+      evidence: finding.evidence,
+      applicability: finding.applicability,
+      suggestions: finding.suggestions,
+      limitations: finding.limitations,
+    }
+    const created = await education.createPack(props.projectId, input)
+    showFeedback(
+      created
+        ? '已整理为知识包，可在「科研成果」中审核与发布。'
+        : education.error?.message || '知识包创建失败，请重试。',
+    )
+    return
+  }
+
+  const edu = context.value.education
+  if (!edu?.datasetId || !edu.sampleSize) {
+    showFeedback('当前还没有可解读的教育分析数据，请先在「研究数据集」中选择一份可用快照。')
+    return
+  }
+  const latestAnalysis = [...education.analyses]
+    .filter((a) => !edu.datasetId || a.dataset_id === edu.datasetId)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0]
+  const message = educationAgentMessage({
+    kind: edu.kind || latestAnalysis?.kind || 'aggregate',
+    sampleSize: edu.sampleSize,
+    summary: edu.summary,
+    preset: p,
+  })
+  await agent.sendChat(props.projectId, message)
 }
 
 function onRetry() {

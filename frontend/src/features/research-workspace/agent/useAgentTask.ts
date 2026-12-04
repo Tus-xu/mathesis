@@ -28,6 +28,7 @@ import {
   CodeSlashOutline,
   CreateOutline,
   LanguageOutline,
+  LibraryOutline,
   LocateOutline,
   ReaderOutline,
   RefreshOutline,
@@ -68,7 +69,22 @@ export const WRITE_PRESETS: AgentPreset[] = [
   'translate',
 ]
 
+/**
+ * 教育科研能力（顺序固定）。
+ *
+ * 与 READ/WRITE 能力不同，这四项**不调用** `POST /agent/tasks`（后端 preset 任务）：
+ * 解读 / 假设 / 偏差走现有 Research Agent 对话通道，整理知识包走
+ * `useEducationStore.createPack`。详见 `ResearchAgentPanel.vue` 与 `educationAgent.ts`。
+ */
+export const EDUCATION_PRESETS: AgentPreset[] = [
+  'education_interpret',
+  'education_hypothesis',
+  'education_bias',
+  'education_pack',
+]
+
 export function presetsFor(mode: WorkspaceMode): AgentPreset[] {
+  if (mode === 'education') return EDUCATION_PRESETS
   return mode === 'write' ? WRITE_PRESETS : READ_PRESETS
 }
 
@@ -95,6 +111,7 @@ interface PresetMeta {
   activity: string
   read?: string
   write?: string
+  education?: string
 }
 
 const PRESET_META: Record<AgentPreset, PresetMeta> = {
@@ -149,6 +166,31 @@ const PRESET_META: Record<AgentPreset, PresetMeta> = {
     activity: '正在润色当前段落……',
     write: '语言润色',
   },
+  /* ── 教育科研（只面向聚合数据；不读学生原始行）── */
+  education_interpret: {
+    icon: ChatbubbleEllipsesOutline,
+    tone: 'primary',
+    activity: '正在解读当前教育分析……',
+    education: '解读分析',
+  },
+  education_hypothesis: {
+    icon: BulbOutline,
+    tone: 'warning',
+    activity: '正在提出可检验的教学假设……',
+    education: '提出假设',
+  },
+  education_bias: {
+    icon: WarningOutline,
+    tone: 'danger',
+    activity: '正在检查分析偏差与局限……',
+    education: '偏差检查',
+  },
+  education_pack: {
+    icon: LibraryOutline,
+    tone: 'success',
+    activity: '正在整理成果知识包……',
+    education: '整理知识包',
+  },
 }
 
 export interface PresetView {
@@ -161,6 +203,7 @@ export interface PresetView {
 
 export function presetLabel(preset: AgentPreset, mode: WorkspaceMode): string {
   const m = PRESET_META[preset]
+  if (mode === 'education') return m?.education ?? m?.read ?? preset
   return (mode === 'write' ? m?.write : m?.read) ?? m?.read ?? m?.write ?? preset
 }
 

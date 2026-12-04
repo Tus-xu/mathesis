@@ -25,7 +25,10 @@
 
 <script setup lang="ts">
 /**
- * `阅读 | 写作` 分段控件（两页共用同一组件）。
+ * `阅读 | 写作 | 教育科研` 分段控件（三页共用同一组件）。
+ *
+ * 2026-12 教育科研接入：在既有两段后新增第三段 `教育科研`，点击只改工作区 /
+ * 路由，不改变 READ / WRITE 的栏内布局与上下文清理规则。
  *
  * **尺寸由主理人脚本复测黄金图得出**（VISUAL-SPEC §1.3 记的「容器 h30 / 选中项 h26 / padding 18px」
  * 是目测错值，实测两页尺寸不同）：
@@ -51,15 +54,36 @@
  *  - `variant="rail"`（默认）：原栏内形态，尺寸见上表（保留以备回退）；
  *  - `variant="header"`：顶栏形态，由 `shell/GlobalHeader.vue` 使用。
  */
+import { computed } from 'vue'
+import { isEnvFlagOn } from '@/utils/envFlag'
 import type { WorkspaceMode } from '../api/types'
 
-defineProps<{ modelValue: WorkspaceMode; variant?: 'rail' | 'header' }>()
+const props = defineProps<{ modelValue: WorkspaceMode; variant?: 'rail' | 'header' }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: WorkspaceMode): void }>()
 
-const options: { value: WorkspaceMode; label: string }[] = [
+const baseOptions: { value: WorkspaceMode; label: string }[] = [
   { value: 'read', label: '阅读' },
   { value: 'write', label: '写作' },
 ]
+
+/**
+ * 教育科研入口由显式环境开关控制（与 landing 一致，I10）。
+ *
+ * flag 关闭时不渲染第三段，避免用户进入一个后端端点全部 404 的工作区；
+ * 但当前就停在 education（深链接 / 刷新）时必须保留该段，否则分段控件
+ * 没有任何选中项、用户也无法看出自己在哪个工作区。
+ */
+const educationEnabled = computed(
+  () =>
+    isEnvFlagOn(import.meta.env.VITE_EDUCATION_RESEARCH_ENABLED) ||
+    props.modelValue === 'education',
+)
+
+const options = computed<{ value: WorkspaceMode; label: string }[]>(() =>
+  educationEnabled.value
+    ? [...baseOptions, { value: 'education', label: '教育科研' }]
+    : baseOptions,
+)
 </script>
 
 <style scoped>

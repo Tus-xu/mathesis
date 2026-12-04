@@ -5,8 +5,15 @@
  * 端点不可用时由 store 渲染诚实空态（禁止造假数据）。
  */
 
-/** 工作区模式：阅读 / 写作。 */
-export type WorkspaceMode = 'read' | 'write'
+/** 工作区模式：阅读 / 写作 / 教育科研。 */
+export type WorkspaceMode = 'read' | 'write' | 'education'
+
+/**
+ * 顶栏 / Agent 使用的工作区模式（与 `WorkspaceMode` 同集）。
+ * 保留别名是为了让既有 READ/WRITE 调用点语义清晰；education 在 Task 11
+ * 补齐教育科研文案与预置能力之前，按 READ 分支兜底。
+ */
+export type ResearchMode = WorkspaceMode
 
 /* ───────────────────────── 项目 ───────────────────────── */
 
@@ -319,16 +326,37 @@ export type AgentPreset =
   | 'polish'
   | 'latex_error'
   | 'suggestion'
+  /* 教育科研（RV19）：复用同一 Research Agent 对话与成果 store，不新增第二个 Agent。 */
+  | 'education_interpret'
+  | 'education_hypothesis'
+  | 'education_bias'
+  | 'education_pack'
 
-/** Agent 上下文（READ + WRITE 共存，切换工作区**不清理**，FRONTEND-ARCH §5）。 */
+/**
+ * 教育科研上下文（**只含聚合摘要与样本量**）。
+ *
+ * 铁律：`summary` 不得包含学生姓名 / 学号 / 作答原文等 PII；`datasetId` 只指向
+ * 当前选中的匿名聚合快照。Agent 依据它理解「现在在看哪份数据」，而不是拿到原始行。
+ */
+export interface AgentEducationContext {
+  datasetId: string
+  analysisId?: string
+  /** 当前分析维度（gaps/mastery/errors/trend）；缺省时 Agent 以聚合视角解读。 */
+  kind?: string
+  sampleSize: number
+  summary: string
+}
+
+/** Agent 上下文（READ + WRITE + EDUCATION 共存，切换工作区**不清理**，FRONTEND-ARCH §5）。 */
 export interface AgentContext {
-  mode: WorkspaceMode
+  mode: ResearchMode
   paperId?: string | null
   page?: number | null
   section?: string | null
   selection?: string | null
   filePath?: string | null
   line?: number | null
+  education?: AgentEducationContext
 }
 
 export type AgentTaskState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
@@ -403,4 +431,179 @@ export interface ChatThread {
   session_id: string | null
   timeline: ChatMessage[]
   capabilities?: ChatReply['capabilities']
+}
+
+/* ───────────────────────── 教育科研（RV19）───────────────────────── */
+
+/**
+ * 教育科研域（`services/research-vnext/.../education/models.py`）。
+ *
+ * 铁律：只承载**聚合**结果，不存学生原始行 / PII；所有列表响应形如 `{items: [...]}`，
+ * 创建 / 查询 / 审核响应形如 `{dataset|analysis|finding|pack: {...}}`，
+ * 发布响应 `{knowledge_doc_id, pack_id}`。
+ */
+
+export type EduDatasetStatus = 'ready' | 'insufficient'
+export type EduAnalysisKind = 'gaps' | 'mastery' | 'errors' | 'trend'
+export type EduAnalysisStatus = 'ok' | 'insufficient'
+export type EduFindingStatus = 'draft' | 'review' | 'published'
+export type EduPackStatus = 'draft' | 'review' | 'approved' | 'published' | 'rejected'
+export type EduReviewDecision = 'approve' | 'reject'
+
+/** 变量字典条目（`variables: [{name,type,description}]`）。 */
+export interface EduVariable {
+  name: string
+  type: string
+  description: string
+}
+
+/** 匿名聚合快照（只存聚合，不存原始行）。 */
+export interface EduAggregates {
+  kps?: Array<Record<string, unknown>>
+  errors?: Array<Record<string, unknown>>
+  gaps?: Array<Record<string, unknown>>
+  trend?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+/** 数据集快照（`GET/POST /projects/{id}/edu/datasets`）。 */
+export interface EduDataset {
+  id: string
+  project_id: string
+  name: string
+  /** 数据来源：`student_learning` / `demo_fixture` 等（服务端标注）。 */
+  source: string
+  window_start: string
+  window_end: string
+  sample_size: number
+  record_count: number
+  kps_count: number
+  variables: EduVariable[]
+  aggregates: EduAggregates
+  version: string
+  status: EduDatasetStatus
+  created_at: string
+  updated_at: string
+}
+
+/** 确定性分析结果（Task 3 `run_analysis` 固定结构）。 */
+export interface EduAnalysisResult {
+  kind: string
+  status: EduAnalysisStatus
+  summary: string
+  series: Array<Record<string, unknown>>
+  findings: string[]
+  limitations: string[]
+}
+
+/** 一次确定性分析运行。 */
+export interface EduAnalysis {
+  id: string
+  project_id: string
+  dataset_id: string
+  kind: EduAnalysisKind
+  params: Record<string, unknown>
+  result: EduAnalysisResult
+  status: EduAnalysisStatus
+  created_at: string
+}
+
+/** 指向真实分析的证据引用（不伪造）。 */
+export interface EduEvidenceRef {
+  analysis_id?: string
+  metric?: string
+  value?: number | string
+  [key: string]: unknown
+}
+
+/** 分析结论沉淀成的发现。 */
+export interface EduFinding {
+  id: string
+  project_id: string
+  analysis_id: string
+  title: string
+  claim: string
+  evidence: EduEvidenceRef[]
+  applicability: string
+  suggestions: string[]
+  limitations: string[]
+  status: EduFindingStatus
+  created_at: string
+  updated_at: string
+}
+
+/** 可审核、可发布的知识包。 */
+export interface EduPack {
+  id: string
+  project_id: string
+  finding_id: string
+  title: string
+  claim: string
+  evidence: EduEvidenceRef[]
+  applicability: string
+  suggestions: string[]
+  limitations: string[]
+  /** 最近一次审核的三项布尔。 */
+  review_checks: Record<string, boolean>
+  status: EduPackStatus
+  reviewer: string
+  /** 发布后由 8000 知识库写入返回；发布前为 null。 */
+  knowledge_doc_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * 创建数据集入参。网关只采信 `name/window_start/window_end/grade`，
+ * **禁止**携带 `aggregates` / `sample_size` / `record_count` 等聚合字段
+ * （聚合由服务端快照提供）。
+ */
+export interface CreateDatasetInput {
+  name: string
+  window_start: string
+  window_end: string
+  grade?: string | null
+}
+
+export interface CreateAnalysisInput {
+  dataset_id: string
+  kind: EduAnalysisKind
+  params?: Record<string, unknown>
+}
+
+export interface CreateFindingInput {
+  analysis_id: string
+  title: string
+  claim: string
+  evidence?: EduEvidenceRef[]
+  applicability?: string
+  suggestions?: string[]
+  limitations?: string[]
+}
+
+export interface CreatePackInput {
+  finding_id: string
+  title: string
+  claim: string
+  evidence?: EduEvidenceRef[]
+  applicability?: string
+  suggestions?: string[]
+  limitations?: string[]
+}
+
+export interface ReviewPackInput {
+  /** 三项布尔必须齐全；`approve` 需全 true（后端校验）。 */
+  checks: {
+    authenticity: boolean
+    math_correctness: boolean
+    applicability: boolean
+  }
+  decision: EduReviewDecision
+  note?: string
+}
+
+/** 发布知识包返回（网关写入知识库后回调 8300）。 */
+export interface EduPackPublishResult {
+  knowledge_doc_id: string
+  pack_id?: string
 }

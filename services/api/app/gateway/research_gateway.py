@@ -44,6 +44,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import uuid
 from typing import Annotated, Any
 
@@ -112,6 +113,17 @@ router = APIRouter(tags=["research-gateway"])
 #: 双前缀（对齐 8300 `api_prefixes()`）。客户端与前端实际调用 vnext。
 _PREFIXES = ("/api/research-vnext", "/api/research-v1")
 
+#: 教育科研端点形状：`<prefix>/projects/{project_id}/edu/...`。
+#: 8300 在双前缀下都挂载了 education router，但 8000 只为 **vnext** 注册了受保护
+#: 处理器（`research_edu_router.py`）；v1 下的 education 路径若落进兜底转发，会绕过
+#: 服务端快照构造与知识库写入，直接以客户端聚合落库、以任意 doc id 标记发布。
+_EDUCATION_PATH_RE = re.compile(
+    r"^/api/research-v(?:next|1)/projects/[^/]+/edu(?:/|$)"
+)
+
+#: 教育科研的非规范前缀：只允许 `/api/research-vnext`，v1 一律拒绝。
+_CANONICAL_EDUCATION_PREFIX = "/api/research-vnext"
+
 #: 已批准研究者拥有的能力集（派生自 8000 权威角色，不采信客户端自述）。
 _RESEARCH_CAPABILITIES = ("workspace.research.enter", "research.session.write")
 
@@ -145,7 +157,7 @@ def _platform_tenant_id() -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "math-arena:research:tenant"))
 
 
-def _derive_access_context(identity: CurrentIdentity, *, trace_id: str) -> dict[str, Any]:
+def derive_access_context(identity: CurrentIdentity, *, trace_id: str) -> dict[str, Any]:
     """由 8000 权威身份派生 AccessContext。
 
     **不采信任何客户端字段**：`actor_id` 来自已校验 JWT 的 `sub`，`tenant_id`
@@ -174,7 +186,11 @@ def _sign(secret: str, payload: str) -> str:
     return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _build_signed_headers(identity: CurrentIdentity, *, trace_id: str) -> dict[str, str]:
+def build_signed_headers(identity: CurrentIdentity, trace_id: str) -> dict[str, str]:
+    """为 8300 注入 AccessContext + HMAC 签名头（公开 helper，供其它网关路由复用）。
+
+    只信任 8000 权威身份；密钥缺失时 fail closed（503），绝不伪造无签名上下文。
+    """
     secret = settings.research_gateway_hmac_secret.strip()
     if not secret:
         # fail closed：没有密钥就**不能**伪造一个无签名的 AccessContext。
@@ -183,10 +199,15 @@ def _build_signed_headers(identity: CurrentIdentity, *, trace_id: str) -> dict[s
             "ACCESS_CONTEXT_MISSING",
             "网关注入密钥未配置（RESEARCH_GATEWAY_HMAC_SECRET），科研端不可用",
         )
-    ctx = _derive_access_context(identity, trace_id=trace_id)
+    ctx = derive_access_context(identity, trace_id=trace_id)
     # 紧凑 JSON（separators）以保证 payload 稳定、可审计；签名覆盖的是这**同一串**。
     raw = _b64url_no_pad(json.dumps(ctx, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     return {ACCESS_CONTEXT_HEADER: raw, ACCESS_SIG_HEADER: _sign(secret, raw)}
+
+
+# 向后兼容：旧私有名保留为公开 helper 的别名（既有调用方/测试无需改动）。
+_derive_access_context = derive_access_context
+_build_signed_headers = build_signed_headers
 
 
 def _trace_id(request: Request) -> str:
@@ -416,6 +437,30 @@ async def _forward(request: Request, full_path: str) -> Any:
     )  # pragma: no cover
 
 
+def _education_path_guard(request: Request) -> _GatewayError | None:
+    """教育科研路径的兜底守卫（C1 / I3）。
+
+    兜底转发**不是**教育科研的合法入口：
+
+    1. v1 前缀下的任何 education 路径 → 404 `EDUCATION_V1_UNSUPPORTED`
+       （规范入口只有 vnext，且必须经过 `research_edu_router` 的快照 / 发布处理器）；
+    2. feature flag 关闭时，vnext 下未被显式路由接管的 education 路径
+       （GET 列表、分析 / 发现 / 知识包写入、审核等）→ 404，而不是透传 8300。
+    """
+    path = request.url.path
+    if not _EDUCATION_PATH_RE.match(path):
+        return None
+    if not path.startswith(_CANONICAL_EDUCATION_PREFIX):
+        return _GatewayError(
+            404,
+            "EDUCATION_V1_UNSUPPORTED",
+            "教育科研仅支持 /api/research-vnext 前缀",
+        )
+    if not getattr(settings, "education_research_enabled", False):
+        return _GatewayError(404, "NOT_FOUND", "教育科研功能未启用")
+    return None
+
+
 async def _guard(
     request: Request,
     full_path: str,
@@ -423,6 +468,9 @@ async def _guard(
 ) -> Any:
     """统一入口：先鉴权（FastAPI 依赖），再转发。"""
     request.state.research_identity = identity
+    blocked = _education_path_guard(request)
+    if blocked is not None:
+        return blocked.to_response()
     try:
         return await _forward(request, full_path)
     except _GatewayError as e:
