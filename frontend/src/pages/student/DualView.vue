@@ -19,6 +19,23 @@
 
       <div class="dcx-top-right">
         <button class="dcx-tbtn" title="返回学生端" @click="goBack">🏠 学生端</button>
+        <!-- 完整学习旅程（Task 8）：仅从旅程进入课堂时显示；完成后服务端回执再返回原对话 -->
+        <button
+          v-if="journeyId"
+          class="dcx-tbtn"
+          data-journey-back
+          title="返回发起旅程的原对话"
+          @click="returnToDialog"
+        >↩ 返回原对话</button>
+        <button
+          v-if="journeyId && view === 'player' && session?.status === 'ready'"
+          class="dcx-tbtn solid"
+          data-journey-complete
+          :disabled="completing"
+          title="完成本课后回到原对话继续变式与报告"
+          @click="completeClassroom"
+        >{{ completing ? '完成中…' : '✓ 完成本课' }}</button>
+        <span v-if="completedAt" class="dcx-tbtn" data-journey-completed-at>✓ 已完成 · {{ fmtTime(completedAt) }}</span>
         <button v-if="isTeacherDeck" class="dcx-tbtn" title="查看老师布置的课堂任务" @click="goClassTasks">📋 课堂任务</button>
         <template v-if="view === 'player'">
           <span class="dcx-timer" title="本次进入课堂后的计时，不含历史累计">⏱ 本次 {{ clockLabel }}</span>
@@ -37,19 +54,7 @@
           <div v-if="settingsOpen" class="dcx-menu" @click.stop>
             <div class="dcx-menu-row">
               <span>讲课文音色</span>
-              <select v-model="ttsVoice" class="dcx-input">
-                <option value="xiaoxiao">安娜（女·温柔）</option>
-                <option value="xiaoyi">贝拉（女·活泼）</option>
-                <option value="yunxi">本杰明（男·沉稳）</option>
-                <option value="yunyang">亚历克斯（男·播音）</option>
-              </select>
-            </div>
-            <div class="dcx-menu-row">
-              <span>朗读声音</span>
-              <select v-model="currentVoiceName" class="dcx-input" @change="onVoiceSelect">
-                <option value="">系统默认</option>
-                <option v-for="v in listChineseVoices(voices)" :key="v.voiceURI" :value="v.name">{{ v.name }}</option>
-              </select>
+              <span class="dcx-voice-fixed">晓晓（清纯女声·已固定）</span>
             </div>
             <div class="dcx-menu-row">
               <span>讲解语速</span>
@@ -425,13 +430,20 @@
                   <div v-if="sections.textbook && (sections.textbook.citations || []).length" class="dcx-textbook">
                     📚 教材关联：
                     <span v-for="(c, ci) in textbookCites" :key="ci" class="dcx-tcite">{{ c }}</span>
+                    <div v-if="textbookImages.length" class="dcx-tcite-images">
+                      <img v-for="(src, ii) in textbookImages" :key="ii" :src="src" alt="教材配图" loading="lazy" />
+                    </div>
                   </div>
                 </div>
 
                 <!-- 图形列 -->
                 <div v-if="sections.figures.length" class="dcx-lfig">
                   <template v-for="(f, fi) in sections.figures" :key="'f' + fi">
-                    <MathFigure3D v-if="f.kind === 'geometry'" :figure="f.figure" :caption="f.caption" :height="230" />
+                    <div v-if="f.kind === 'geometry' && f.figure?.conic_params" class="dcx-conic2d">
+                      <div v-if="f.caption" class="dcx-figcap">📐 {{ f.caption }}</div>
+                      <FigureConicInteractive :params="f.figure.conic_params" />
+                    </div>
+                    <MathFigure3D v-else-if="f.kind === 'geometry'" :figure="f.figure" :caption="f.caption" :height="230" />
                     <template v-else-if="f.kind === 'plot2d'">
                       <div v-if="f.caption" class="dcx-figcap">📈 {{ f.caption }}</div>
                       <GraphBlock :graph="toGraphBlock(f)" />
@@ -562,6 +574,7 @@
               v-for="m in chatAsk.messages.value"
               :key="m.key"
               :msg="m"
+              :conversation-id="journeyConversationId"
               @quiz-answered="onQAnswer"
               @socratic-choice="onAskSocraticChoice"
               @tutor-action="onAskTutorAction"
@@ -711,15 +724,17 @@ import { markChoiceUsed, markInteractionUsed } from '@/components/chat/messageMo
 import LatexText from '@/components/LatexText.vue'
 import WhiteboardCanvas from '@/components/student/WhiteboardCanvas.vue'
 import MathFigure3D from '@/components/chat/MathFigure3D.vue'
+import FigureConicInteractive from '@/components/chat/FigureConicInteractive.vue'
 import GraphBlock from '@/components/chat/GraphBlock.vue'
 import DynamicFigureViewer from '@/components/DynamicFigureViewer.vue'
 import DeckSlideStage from '@/components/dual/DeckSlideStage.vue'
 import { classroomApi, filesApi } from '@/api'
+import { journeyApi } from '@/api/journey'
 import { streamClassroomEvents } from '@/api/sse'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { SKILL_ID_BY_KEY } from '@/config/skills'
 import { useClassroomUpload, confirmClassroomPhotoParseQuality } from '@/composables/useClassroomUpload'
-import { ensureVoices, pickChineseVoice, listChineseVoices, textToSpeech, getPreferredVoice, setPreferredVoice } from '@/utils/classroomTts'
+import { ensureVoices, pickChineseVoice, textToSpeech } from '@/utils/classroomTts'
 import { buildTimeline, attachFocus, buildFocusKeys, estimateSpeakMs } from '@/utils/dualPlayback'
 import teacherAvatar from '@/assets/dual/teacher.svg'
 import tutorAvatar from '@/assets/dual/tutor.svg'
@@ -838,12 +853,24 @@ function modeLabel(m) { return MODE_LABELS[m] || m || '课堂' }
 const textbookCites = computed(() => {
   const cites = sections.value.textbook?.citations || []
   return cites.slice(0, 4).map((c) => {
-    const parts = [c.book, c.volume, c.section, c.subsection]
-      .filter(Boolean)
-      .map((x) => String(x).replace(/（人教A版2019）|人教A版2019/g, '').trim())
-      .filter(Boolean)
+    const clean = (x) => String(x || '').replace(/（人教A版2019）|人教A版2019/g, '').trim()
+    const book = clean(c.book)
+    const volume = clean(c.volume)
+    const parts = [
+      book,
+      book && volume && book.includes(volume) ? '' : volume,
+      clean(c.section),
+      clean(c.subsection),
+    ].filter(Boolean)
     return [...new Set(parts)].join(' · ') || String(c.title || '').slice(0, 24)
   })
+})
+const textbookImages = computed(() => {
+  const cites = sections.value.textbook?.citations || []
+  return cites
+    .flatMap((c) => (Array.isArray(c.images) ? c.images : []))
+    .filter((src) => typeof src === 'string' && src)
+    .slice(0, 4)
 })
 /* ==================== 原题浮层 ==================== */
 const originOpen = ref(false)
@@ -1280,7 +1307,81 @@ async function deleteSession(s) {
   } catch (e) { toast.error(e?.message || '删除失败') }
 }
 
+/* ==================== 完整学习旅程（Task 8） ====================
+ * 仅当 URL 带 journey_id（从旅程卡“进入课堂”）时启用：
+ * - “返回原对话”回到发起旅程的对话（return 参数缺省回 /dialog）；
+ * - “完成本课”调用服务端完成端点，成功后提示服务端时间并返回原对话；
+ * - 原有 goHome/goBack 完全保留，无 journey 参数时零变化。 */
+// 直接从路由派生（review-findings #17）：同一路由实例切换课堂/查询参数时
+// journey_id/return 必须随之重读，不能残留上一节课的旅程入口。
+const journeyId = computed(() => String(route.query.journey_id || ''))
+const journeyReturn = computed(() => safeReturnPath(route.query.return))
+const completing = ref(false)
+const completedAt = ref('')
+/** return 只接受站内绝对路径（防外部链接/javascript: 注入）；缺省回 /dialog。 */
+function safeReturnPath(raw) {
+  const s = String(raw || '')
+  if (s.startsWith('/') && !s.startsWith('//')) return s
+  return '/dialog'
+}
+function returnToDialog() {
+  router.push(safeReturnPath(journeyReturn.value))
+}
+// 课堂内旅程卡的“返回原对话”：优先取 URL return 的原会话（客户端的
+// return=/dialog/{id}），否则退回课堂助教会话（review-findings #23）。
+const journeyConversationId = computed(() => {
+  const m = journeyReturn.value.match(/^\/dialog\/([^/?#]+)/)
+  if (m) {
+    try { return decodeURIComponent(m[1]) } catch { return m[1] }
+  }
+  return String(chatAsk.activeConvId.value || '')
+})
+// 进入带旅程的课堂时上报一次 enter（服务端幂等）：刷新/重复进入不重复推进。
+let enteredJourneyId = ''
+async function reportJourneyEnter() {
+  const jid = journeyId.value
+  if (!jid || enteredJourneyId === jid) return
+  if (view.value !== 'player' || session.value?.status !== 'ready') return
+  enteredJourneyId = jid
+  try {
+    await journeyApi.enter(jid)
+  } catch {
+    // 409（已进入/已完成）/网络失败：不阻断课堂，卡片轮询会显示真实状态
+  }
+}
+watch(
+  [journeyId, () => view.value, () => session.value?.status],
+  () => { reportJourneyEnter() },
+)
+// 切课/换查询参数：清掉上一节课的完成回执；只有旅程被移除时才释放 enter 去重标记
+// （journey_id 变化已由上面的 watch 处理，这里再调用会被去重标记拦住，不会重复上报）。
+watch([() => route.query.journey_id, () => route.query.return], () => {
+  completedAt.value = ''
+  if (!journeyId.value) enteredJourneyId = ''
+  reportJourneyEnter()
+})
+async function completeClassroom() {
+  const sid = session.value?.session_id
+  if (!sid || completing.value) return
+  completing.value = true
+  try {
+    const res = await journeyApi.completeClassroom(sid)
+    const d = res?.data || res || {}
+    completedAt.value = String(d.classroom_completed_at || d.completed_at || '')
+    toast.success(completedAt.value ? `课堂已完成 · ${fmtTime(completedAt.value)}` : '课堂已完成')
+    returnToDialog()
+  } catch (e) {
+    // 未就绪/非本人/断网：留在课堂如实报错，不伪造完成
+    toast.error(e?.message || '完成课堂失败，请稍后重试')
+  } finally {
+    completing.value = false
+  }
+}
+
 function goHome() {
+  // 清空旅程残留：回到课堂首页后不得继续显示上一旅程的完成回执。
+  completedAt.value = ''
+  enteredJourneyId = ''
   router.push('/dual')
 }
 function goBack() { router.push('/overview') }
@@ -1394,8 +1495,8 @@ async function toggleFullscreen() {
 const speakRate = ref(1)
 const autoRead = ref(false)
 const voices = ref([])
-const currentVoiceName = ref(getPreferredVoice() || '')
-const preferredVoice = ref(getPreferredVoice())
+// 固定音色：后端 Edge 晓晓（清纯女声）。不再暴露可切换的浏览器音色，
+// 避免同一节课因系统 voice 列表变化而前后不一致。
 const ttsVoice = ref('xiaoxiao')
 
 async function loadVoices() {
@@ -1405,11 +1506,6 @@ async function loadVoices() {
     const list2 = await ensureVoices(800)
     if (list2.length > list.length) voices.value = list2
   }, 500)
-}
-function onVoiceSelect() {
-  preferredVoice.value = currentVoiceName.value
-  setPreferredVoice(currentVoiceName.value)
-  if (pb.on) { pbToken += 1; window.speechSynthesis?.cancel(); cleanupTtsAudio(); startPlayback(pb.seg) }
 }
 
 /* ==================== 播放引擎（OpenMAIC action 时间轴：逐句讲稿 + 聚光灯 + 板书节拍） ==================== */
@@ -1540,7 +1636,7 @@ function browserSpeakAsync(text, token) {
     u.lang = 'zh-CN'
     u.rate = speakRate.value
     u.pitch = 1.08
-    const v = pickChineseVoice(voices.value, preferredVoice.value)
+    const v = pickChineseVoice(voices.value, '')
     if (v) u.voice = v
     let settled = false
     const done = (ok) => { if (!settled) { settled = true; resolve(ok) } }
@@ -2036,7 +2132,7 @@ section{page-break-after:always}
 .dcx-stage-wrap { flex: 0 0 340px; min-height: 0; position: relative; }
 .dcx-slide {
   height: 100%; padding: 10px 14px; font-size: 12.5px; line-height: 1.5;
-  overflow: hidden; min-height: 0;
+  overflow-y: auto; overflow-x: hidden; min-height: 0;
 }
 .dcx-ltitle { font-size: 15px !important; margin: 0 0 4px; line-height: 1.3; }
 .dcx-ltitle small { font-size: 12px; color: #6b7280; }
@@ -2235,6 +2331,7 @@ button { font-family: inherit; }
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
   padding: 14px; display: flex; flex-direction: column; gap: 11px;
 }
+.dcx-voice-fixed { font-size: 12px; font-weight: 700; color: #4f46e5; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 7px; padding: 4px 8px; }
 .dcx-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; font-weight: 700; color: #374151; }
 .dcx-menu-row select { width: 150px; height: 32px; }
 .dcx-menu-row.check { cursor: pointer; justify-content: flex-start; gap: 8px; }
@@ -2486,7 +2583,7 @@ button { font-family: inherit; }
 /* ===== 幻灯片舞台 ===== */
 .dcx-stage-wrap { position: relative; }
 .dcx-slide {
-  background: var(--bg-white); color: #111827; border-radius: 16px; padding: 26px 28px 20px; position: relative; overflow: hidden;
+  background: var(--bg-white); color: #111827; border-radius: 16px; padding: 26px 28px 20px; position: relative; overflow-y: auto; overflow-x: hidden;
   box-shadow: 0 20px 50px rgba(0, 0, 0, .45); flex: 1 0 auto; display: flex; flex-direction: column; min-height: 200px;
 }
 .dcx-slide-no {
@@ -2507,6 +2604,8 @@ button { font-family: inherit; }
 }
 .dcx-lgrid { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); gap: 20px; align-items: start; }
 .dcx-lgrid.no-fig { grid-template-columns: minmax(0, 1fr); }
+.dcx-conic2d { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dcx-conic2d :deep(.fci-svg) { max-height: 210px; }
 .dcx-lfig { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dcx-figcap { font-size: 12.5px; font-weight: 700; color: #475569; }
 
@@ -2543,6 +2642,8 @@ button { font-family: inherit; }
   display: flex; gap: 8px; align-items: flex-start; background: #fffbeb; border: 1px solid #fde68a;
   border-radius: 10px; padding: 9px 13px; font-size: 13px; color: #78350f; line-height: 1.7; margin-bottom: 8px;
 }
+.dcx-tcite-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dcx-tcite-images img { max-height: 96px; max-width: 100%; border: 1px solid #dbeafe; border-radius: 6px; background: #fff; }
 .dcx-textbook { font-size: 12px; color: #1e40af; background: #f0f6ff; border-radius: 9px; padding: 8px 12px; line-height: 1.8; }
 .dcx-tcite { display: inline-block; background: #e3eeff; border-radius: 999px; padding: 1px 9px; margin: 2px 4px 0 0; }
 

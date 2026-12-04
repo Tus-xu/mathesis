@@ -20,6 +20,7 @@ from pathlib import Path
 
 import asyncpg
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from alembic import command
@@ -29,10 +30,15 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 ALEMBIC_DIR = Path(__file__).resolve().parents[1] / "alembic"
 
 FOUR_TABLES = ("learning_events", "exam_papers", "exam_paper_items", "ai_recommendations")
-# tel 门禁同步（同 test_teacher_grading_v2_workspace 惯例）：head 随迁移链前进
-# stu_002_learning_ledger_tables -> tel_001_two_end_link -> sgv2_kp_graph_extension
-# -> curriculum_001_topic_layer，仍为单一线性 head。
-_HEAD = "curriculum_001_topic_layer"  # kp 溯源列 + kp_resource + 课标概念层五表
+
+
+def _head_revision() -> str:
+    """当前唯一迁移 head；从 ScriptDirectory 派生，追加迁移不再需要同步常量。"""
+    script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    return heads[0]
+
 
 _scratch_url: str | None = None
 _scratch_name: str | None = None
@@ -143,9 +149,21 @@ def teardown_module(module) -> None:
 def test_clean_db_upgrade_head_creates_four_tables():
     for table in FOUR_TABLES:
         assert _table_exists(table), f"干净库缺表: {table}"
-    assert _scalar("SELECT version_num FROM alembic_version") == _HEAD
+    assert _scalar("SELECT version_num FROM alembic_version") == _head_revision()
     # 迁移链完整性的旁证：trial_001 的表也建出
     assert _table_exists("trial_feedback")
+
+
+def test_clean_db_tasks_idempotency_scoped_per_user():
+    """jrn_003：任务幂等键按用户唯一，旧的全局唯一约束必须被替换。"""
+    rows = _fetchall(
+        "SELECT conname, pg_get_constraintdef(oid) AS definition "
+        "FROM pg_constraint WHERE conrelid='tasks'::regclass AND contype='u'"
+    )
+    definitions = {row["conname"]: row["definition"] for row in rows}
+    assert "uq_tasks_user_idempotency" in definitions, definitions
+    assert "uq_tasks_idempotency_key" not in definitions, definitions
+    assert "(user_id, idempotency_key)" in definitions["uq_tasks_user_idempotency"]
 
 
 def test_clean_db_column_mirrors_model():
@@ -301,7 +319,7 @@ def test_existing_tables_noop_and_data_preserved():
     _run_alembic("stamp", "trial_001_feedback", _scratch_url)
     _run_alembic("upgrade", "head", _scratch_url)
 
-    assert _scalar("SELECT version_num FROM alembic_version") == _HEAD
+    assert _scalar("SELECT version_num FROM alembic_version") == _head_revision()
     for table in FOUR_TABLES:
         assert _table_exists(table)
     # 数据零丢失

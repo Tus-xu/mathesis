@@ -48,6 +48,7 @@ from .state import (
     new_state,
     normalize_claim,
     persist_payload,
+    record_message_fact_evidence,
     record_step_outcome,
     seed_milestones,
 )
@@ -1303,7 +1304,13 @@ async def _submitted_interaction(
     return None, False
 
 
-def _apply_finish(st: dict, message_id: str, finish: dict | None) -> tuple[dict | None, str]:
+def _apply_finish(
+    st: dict,
+    message_id: str,
+    finish: dict | None,
+    final_answer: str = "",
+    student_message: str = "",
+) -> tuple[dict | None, str]:
     """处理模型 finish 提议；返回 ``(complete_card_gate, 追加文本)``。
 
     只有 ``state.evaluate_finish`` 允许 complete 才算完成；revealed 只结束会话，
@@ -1320,9 +1327,9 @@ def _apply_finish(st: dict, message_id: str, finish: dict | None) -> tuple[dict 
         ]
         mark_revealed(st, milestone_ids, message_id)
         st["status"] = "revealed"
-        return evaluate_finish(st), ""
+        return evaluate_finish(st, final_answer=final_answer, student_message=student_message), ""
     if status == "complete":
-        gate = evaluate_finish(st)
+        gate = evaluate_finish(st, final_answer=final_answer, student_message=student_message)
         if gate.get("allowed"):
             for milestone in st.get("milestones") or []:
                 if isinstance(milestone, dict) and milestone.get("assistance") != "revealed":
@@ -1388,6 +1395,13 @@ async def _turn_events(
         if verdict:
             record_step_outcome(st, key=_step_attempt_key(st), verdict=verdict)
             attempts_recorded = True
+    if record_student and message_id:
+        try:
+            recorded = record_message_fact_evidence(st, student_message, message_id)
+            if recorded:
+                logger.info("teaching_agent.student_facts_recorded", milestones=recorded)
+        except Exception as exc:  # noqa: BLE001 - 事实记账失败不阻断教学
+            logger.warning("teaching_agent.student_facts_failed", error=str(exc)[:160])
     await _seed_milestones_before_turn(executor, ctx, st, context_plan)
     history: list[dict] = []
     history_meta: dict = {}
@@ -1646,9 +1660,16 @@ async def _turn_events(
 
     # finish 先处理：学生明确查看解答（revealed）时，后续披露守卫不应再拦截终答；
     # 完成提议被闸门拒绝时把“还差……”拼进同一条回复。
-    finish_gate, finish_text = _apply_finish(st, message_id, output.finish_proposal)
+    final_answer = _text(context_plan.get("final_answer"))
+    finish_gate, finish_text = _apply_finish(
+        st,
+        message_id,
+        output.finish_proposal,
+        final_answer=final_answer,
+        student_message=student_message,
+    )
     if finish_gate is None:
-        evidence_gate = evaluate_finish(st)
+        evidence_gate = evaluate_finish(st, final_answer=final_answer, student_message=student_message)
         if evidence_gate.get("allowed"):
             for milestone in st.get("milestones") or []:
                 if isinstance(milestone, dict) and milestone.get("assistance") != "revealed":
@@ -1719,9 +1740,13 @@ async def _turn_events(
             finish_gate,
             reason=_text((output.finish_proposal or {}).get("reason")) or "gate",
         )
-        if finish_gate.get("allowed"):
+        if finish_gate.get("allowed") or _text(finish_gate.get("status")) == "revealed":
+            # revealed 也是真实收口（学生看过答案），必须落终态，
+            # 否则 TutorSession 永远 active，旅程无法进入课堂。
             if hasattr(session, "status"):
-                session.status = "completed"
+                session.status = (
+                    "completed" if finish_gate.get("allowed") else "revealed"
+                )
             if hasattr(session, "completed_at"):
                 from datetime import UTC, datetime
 

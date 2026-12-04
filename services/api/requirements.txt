@@ -30,3 +30,4 @@ pydantic-ai-slim==2.31.1
 # M3 教师端：资源上传 multipart（FastAPI UploadFile）
 python-multipart>=0.0.9
 tencentcloud-sdk-python>=3.0.0
+edge-tts>=7.0.0

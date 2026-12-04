@@ -21,8 +21,8 @@
     "knowledge_docs": {
       "file": "snapshot/knowledge_docs.jsonl.gz",
       "rows": 6,
-      "bytes": 908,
-      "sha256": "9dce1fa325b3b10fdc9cb524fd04866c323a395c8219699a1dfd1d1b0c5a4692"
+      "bytes": 896,
+      "sha256": "c659d75f9d7ecafc788609278e171b40931f33a384c0116415892eaa4a1e3cb9"
     },
     "knowledge_points": {
       "file": "snapshot/knowledge_points.jsonl.gz",

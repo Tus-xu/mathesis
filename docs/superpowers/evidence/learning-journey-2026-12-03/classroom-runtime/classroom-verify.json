@@ -1,0 +1,48 @@
+{
+  "journeyId": "e298132d-7e72-416e-b183-17b6a8198188",
+  "tts": {
+    "requestVoice": "xiaoxiao",
+    "status": 200,
+    "contentType": "audio/mpeg",
+    "bytes": 21024,
+    "magic": "fff364"
+  },
+  "conicPages": [
+    {
+      "page": 2,
+      "paths": 2,
+      "firstXs": [
+        48.3,
+        397.7
+      ]
+    },
+    {
+      "page": 3,
+      "paths": 2,
+      "firstXs": [
+        48.3,
+        397.7
+      ]
+    },
+    {
+      "page": 4,
+      "paths": 2,
+      "firstXs": [
+        48.3,
+        397.7
+      ]
+    },
+    {
+      "page": 5,
+      "paths": 2,
+      "firstXs": [
+        48.3,
+        397.7
+      ]
+    }
+  ],
+  "consoleErrors": [],
+  "classroomId": "0f1aae42-8dcb-4e7c-a57e-954f253a36a0",
+  "voiceLabel": "晓晓（清纯女声·已固定）",
+  "voiceSelects": 1
+}

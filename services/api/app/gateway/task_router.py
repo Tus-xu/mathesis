@@ -101,8 +101,10 @@ async def create_task(
     user_id = uuid.UUID(user["sub"])
     if req.kind not in _CREATABLE_KINDS:
         return _err(40001, f"不支持的任务类型: {req.kind}")
-    idem = req.idempotency_key or f"auto:{uuid.uuid4()}"
-    idem = idem[:160]
+    # 幂等键原样落库（不按用户加前缀）：旧任务重试仍命中原始 key。
+    # A/B 同键互不复用由数据库复合唯一 (user_id, idempotency_key) + create_task
+    # 的同用户查询共同保证（review-findings #2，jrn_003 迁移）。
+    idem = (req.idempotency_key or f"auto:{uuid.uuid4()}")[:160]
     task, created = await task_runner.create_task(
         db,
         user_id=user_id,

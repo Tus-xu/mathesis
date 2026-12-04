@@ -34,6 +34,18 @@ const BRANCH_REFRESH_LIMIT = 50
  */
 const STOP_CONFIRM_TIMEOUT_MS = 3000
 
+/**
+ * 发送技能优先级（完整学习旅程 Task 7）：journey > guided > skillStore。
+ * journey 与 guided 都走 socratic_solver；journey 由调用方额外点亮
+ * `context.journey_mode=true`，后端据此创建/绑定 LearningJourney。
+ * @param {{ journeyMode?: boolean, guidedMode?: boolean, activeKeys?: string[] }} [opts]
+ * @returns {string[]}
+ */
+export function resolveSkillKeysForSend({ journeyMode = false, guidedMode = false, activeKeys = [] } = {}) {
+  if (journeyMode || guidedMode) return ['socratic']
+  return Array.isArray(activeKeys) ? [...activeKeys] : []
+}
+
 export function useChat({
   workspace = 'student',
   scene = '',
@@ -436,6 +448,8 @@ export function useChat({
     skillKeys = [],
     skills = null,
     question = null,
+    journeyMode = false,
+    journeyId = '',
   } = {}) {
     if (streaming.value) return
     const cmid = clientMsgId || uuid()
@@ -493,6 +507,10 @@ export function useChat({
         ...(skillIds.length ? { skills: skillIds } : {}),
         ...(sendThinking ? { thinking: thinkingOn.value } : {}),
         ...(optedIn ? { web_search_opt_in: true } : {}),
+        // 完整学习旅程（默认关）：开启时后端创建/绑定 journey 并下发 journey_status 卡；
+        // journey_id 供刷新/断线恢复，后端仍按会话归属复核。
+        ...(journeyMode ? { journey_mode: true } : {}),
+        ...(journeyMode && journeyId ? { journey_id: String(journeyId) } : {}),
       },
       ...(activeConvId.value ? { conversation_id: activeConvId.value } : {}),
       ...(attachments.length ? { attachments: attachments.map(({ file_id, kind }) => ({ file_id, kind })) } : {}),

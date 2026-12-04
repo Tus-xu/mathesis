@@ -32,9 +32,11 @@
             v-for="m in chat.messages.value"
             :key="m.key"
             :msg="m"
+            :conversation-id="chat.activeConvId.value"
+            @journey-action="onJourneyAction"
             @clarify="sendText"
             @socratic-choice="onSocraticChoice"
-            @regenerate="chat.regenerate"
+            @regenerate="onRegenerate"
             @feedback="onFeedback"
             @edit="onEditMessage"
             @version-switch="onVersionSwitch"
@@ -100,6 +102,25 @@
       </div>
 
       <SuggestionsGrid class="sugg" :collapsed="suggCollapsed" :personalized="personalizedSuggestions" @pick="onSuggest" />
+      <!-- 旅程卡恢复（review-findings #22 / review-findings-2 #7）：消息流没有该
+           journey 的卡但会话仍有可恢复旅程（active/paused/completed）时，在输入区
+           上方渲染同一张卡，避免刷新/重新生成/停止后旅程“消失”。 -->
+      <JourneyStatusCard
+        v-if="recoveryJourney"
+        class="journey-recovery"
+        :card="recoveryJourney"
+        :conversation-id="chat.activeConvId.value"
+        @prepare="(...a) => onJourneyAction('prepare', ...a)"
+        @enter="(...a) => onJourneyAction('enter', ...a)"
+        @complete="(...a) => onJourneyAction('complete', ...a)"
+        @variant="(...a) => onJourneyAction('variant', ...a)"
+        @submit="(...a) => onJourneyAction('submit', ...a)"
+        @report="(...a) => onJourneyAction('report', ...a)"
+        @pause="(...a) => onJourneyAction('pause', ...a)"
+        @resume="(...a) => onJourneyAction('resume', ...a)"
+        @exit="(...a) => onJourneyAction('exit', ...a)"
+        @retry-classroom="(...a) => onJourneyAction('retry-classroom', ...a)"
+      />
       <ChatInput
         ref="inputRef"
         :streaming="chat.streaming.value"
@@ -107,11 +128,12 @@
         :rate-limited-until="upload.state.rateLimitedUntil"
         :kb-docs="selectedKbDocs"
         v-model:guided="guidedMode"
+        v-model:journey="journeyMode"
         v-model:thinking="chat.thinkingOn.value"
         v-model:webSearch="chat.webSearchOn.value"
         :web-search-enabled="chat.webSearchOptInEnabled.value"
         @send="onSend"
-        @stop="chat.stopStreaming"
+        @stop="onStop"
         @pick-files="onPickFiles"
         @remove-attachment="upload.removeTask"
         @retry-attachment="upload.retry"
@@ -132,13 +154,15 @@ import { SKILL_ID_BY_KEY } from '@/config/skills'
 import { KP_ZH } from '@/components/student/labels'
 import MessageBubble from '@/components/chat/MessageBubble.vue'
 import ChatInput from '@/components/chat/ChatInput.vue'
+import JourneyStatusCard from '@/components/chat/JourneyStatusCard.vue'
 import SuggestionsGrid from '@/components/chat/SuggestionsGrid.vue'
 import HomeLearningPanel from '@/components/student/HomeLearningPanel.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
 import { useFileUpload } from '@/components/chat/useFileUpload'
-import { useChat } from '@/composables/useChat'
+import { resolveSkillKeysForSend, useChat } from '@/composables/useChat'
 import { useLearningSnapshot } from '@/composables/useLearningSnapshot'
 import { studentApi } from '@/api'
+import { journeyApi } from '@/api/journey'
 import { useConfirm } from '@/composables/useConfirm'
 import { PHASE_ZH, SCAFFOLD_LABEL_ZH, SCAFFOLD_LEVEL_ZH, markChoiceUsed, markInteractionUsed, uuid } from '@/components/chat/messageModel'
 import { openImmersive } from '@/composables/useImmersive'
@@ -155,6 +179,12 @@ const guidedMode = ref(false)
 try { guidedMode.value = localStorage.getItem('ma_guided_solving') === '1' } catch { /* 隐私模式 */ }
 watch(guidedMode, (v) => {
   try { localStorage.setItem('ma_guided_solving', v ? '1' : '0') } catch { /* 隐私模式 */ }
+})
+// 完整学习旅程开关（Task 7）：默认关，localStorage 记忆；开启时引导式解题呈受控选中。
+const journeyMode = ref(false)
+try { journeyMode.value = localStorage.getItem('ma_learning_journey') === '1' } catch { /* 隐私模式 */ }
+watch(journeyMode, (v) => {
+  try { localStorage.setItem('ma_learning_journey', v ? '1' : '0') } catch { /* 隐私模式 */ }
 })
 const conv = useConvStore()
 const { confirm } = useConfirm()
@@ -210,8 +240,127 @@ const hasSocraticMessage = computed(() =>
   ),
 )
 watch(hasSocraticMessage, (guided) => {
-  if (guided) guidedMode.value = true
+  // 旅程模式开启时，历史 socratic 卡不得把 guided 开关“误点亮”并持久化到 ma_guided_solving
+  if (guided && !journeyMode.value) guidedMode.value = true
 }, { immediate: true })
+// 关闭旅程后重新评估：当前会话若已有 socratic 引导消息，guided 必须恢复为开，
+// 不能因为旅程开关关闭而静默断开进行中的引导（review-findings #16）。
+watch(journeyMode, (on) => {
+  if (!on && hasSocraticMessage.value) guidedMode.value = true
+})
+
+/** 当前会话里最新 journey_status 卡的 journey_id（用于后续消息的恢复与归属复核）。 */
+const activeJourneyId = computed(() => {
+  const msgs = chat.messages.value
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const cards = msgs[i]?.cards || []
+    for (let j = cards.length - 1; j >= 0; j--) {
+      const c = cards[j]
+      if ((c?.card_type || c?.type) === 'journey_status' && c.journey_id) {
+        return String(c.journey_id)
+      }
+    }
+  }
+  return ''
+})
+
+/** 消息窗口里所有 journey_status 卡所属的 journey（恢复卡按 journey_id 比对）。 */
+const messageJourneyIds = computed(() => {
+  const ids = new Set()
+  for (const m of chat.messages.value) {
+    for (const c of m?.cards || []) {
+      if ((c?.card_type || c?.type) === 'journey_status' && c.journey_id) {
+        ids.add(String(c.journey_id))
+      }
+    }
+  }
+  return ids
+})
+
+/** 旅程开启时随消息透传的上下文（关闭时返回空对象，现有行为零变化）。 */
+function journeySendOpts() {
+  if (!journeyMode.value) return {}
+  return {
+    journeyMode: true,
+    ...(activeJourneyId.value ? { journeyId: activeJourneyId.value } : {}),
+  }
+}
+
+/**
+ * 统一发送解析（review-findings #15）：journey > guided > skillStore。
+ * onSend / onSuggest / sendText（澄清卡）等所有入口共用，避免建议卡或
+ * 澄清回答绕过旅程/引导，被当成普通自由对话发出去。
+ */
+function sendModeOpts(activeKeys) {
+  return {
+    skillKeys: resolveSkillKeysForSend({
+      journeyMode: journeyMode.value,
+      guidedMode: guidedMode.value,
+      activeKeys,
+    }),
+    ...journeySendOpts(),
+  }
+}
+
+/* ===== 旅程卡恢复（review-findings #22 / review-findings-2 #7） ===== */
+const recoveryJourney = ref(null)
+let recoverySeq = 0
+// 可恢复状态：active/paused 继续旅程，completed 仅用于查看报告；
+// exited 等终态不再恢复（旅程已结束，恢复卡没有可操作入口）。
+const RECOVERABLE_STATUSES = new Set(['active', 'paused', 'completed'])
+
+/**
+ * 消息流里没有该 journey 的卡时，按会话找回可恢复旅程并渲染恢复卡。
+ * 判定按 journey_id 比对：历史里其它 journey 的旧卡不得压制最新旅程；
+ * paused/completed 旅程刷新后也应可达（completed 只展示报告入口）。
+ * 触发时机：对话加载、重新生成、停止生成之后。
+ */
+async function restoreJourneyCard() {
+  const cid = String(chat.activeConvId.value || '')
+  const seq = ++recoverySeq
+  // 先清掉上一会话的恢复卡，防止旧 journey 快照在新会话下继续展示。
+  recoveryJourney.value = null
+  if (!cid) return
+  try {
+    const data = await journeyApi.byConversation(cid)
+    if (seq !== recoverySeq || String(chat.activeConvId.value || '') !== cid) return
+    const journeyId = String(data?.journey_id || '')
+    const status = String(data?.status || '')
+    // 消息窗口已有该 journey 的卡：卡自身会轮询并保持最新，恢复卡必须让位。
+    if (!journeyId || messageJourneyIds.value.has(journeyId)) return
+    recoveryJourney.value = RECOVERABLE_STATUSES.has(status) ? data : null
+  } catch {
+    // 404（无旅程）/403/网络失败：不显示恢复卡，不伪造旅程存在
+    if (seq === recoverySeq) recoveryJourney.value = null
+  }
+}
+
+// 消息流出现“该 journey”的旅程卡后，恢复卡立即退场（同一 journey 不双卡）。
+watch(messageJourneyIds, (ids) => {
+  const rj = recoveryJourney.value
+  if (rj && ids.has(String(rj.journey_id || ''))) recoveryJourney.value = null
+})
+
+async function onStop() {
+  await chat.stopStreaming()
+  await restoreJourneyCard()
+}
+
+async function onRegenerate(msg) {
+  await chat.regenerate(msg)
+  await restoreJourneyCard()
+}
+
+/** 旅程卡事件：只做视图反馈与滚动，不复算业务状态（状态以服务端公开快照为准）。 */
+function onJourneyAction(type, payload) {
+  if (type === 'prepare') {
+    toast.success('个性化课堂已开始准备，完成后卡片会自动更新')
+  } else if (type === 'variant') {
+    scrollBottom(true)
+  } else if (type === 'submit' && payload?.errorRecorded) {
+    toast.info('这道错题已收录到错题本')
+  }
+}
 
 // ===== S1 首页 hero（V2 文档：首页即对话学习） =====
 import { useAuthStore } from '@/stores/auth'
@@ -362,9 +511,18 @@ function onSseActivity(event, data) {
     nextTick(() => {
       const el = listRef.value
       if (!el) return
-      const cards = el.querySelectorAll('.soc-knowledge, .soc-ix, .soc-choices, .soc-complete')
+      const cards = el.querySelectorAll(
+        '.soc-knowledge, .soc-ix, .soc-choices, .soc-complete, .journey-card',
+      )
       const card = cards[cards.length - 1]
       if (!card) return
+      // 旅程状态卡较高且带操作按钮：滚到列表底部，保证“准备课堂/进入/变式”不被输入条挡住。
+      if (card.classList.contains('journey-card')) {
+        stickBottom = true
+        el.scrollTop = el.scrollHeight
+        hasNew.value = false
+        return
+      }
       stickBottom = false
       const top = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
       el.scrollTop = Math.max(0, top - 12)
@@ -465,8 +623,13 @@ function onSend(text) {
   })
   const kbIds = selectedKbDocs.value.map((d) => d.id)
   pendingDraftText = text
-  const skillKeys = guidedMode.value ? ['socratic'] : [...skillStore.activeKeys]
-  chat.doSend(text, { attachments: atts, displayText: text, skillKeys, kbDocIds: kbIds })
+  // 发送优先级：完整学习旅程 > 引导式解题 > 已点亮技能（journey/guided 都走 socratic）
+  chat.doSend(text, {
+    attachments: atts,
+    displayText: text,
+    kbDocIds: kbIds,
+    ...sendModeOpts(skillStore.activeKeys),
+  })
   // 不在这里清理：等后端 meta 到达再清。请求失败/断流时附件仍可重试，
   // 而不是“气泡里有图、重试却没图”。
   // 引用的知识库资料保持选中（ima 式）：后续追问继续携带，直到学生手动移除
@@ -483,9 +646,10 @@ function removeKbDoc(docId) {
   selectedKbDocs.value = selectedKbDocs.value.filter((d) => d.id !== docId)
 }
 
+/** 澄清卡回答：与主输入同一解析（journey > guided > skillStore），不得绕过旅程。 */
 function sendText(text) {
   if (!text || chat.streaming.value) return
-  chat.doSend(text, {})
+  chat.doSend(text, sendModeOpts(skillStore.activeKeys))
 }
 
 /** 引导选项卡：带上原会话/步骤，避免把选项当成一道新题。
@@ -515,6 +679,7 @@ function onSocraticChoice(payload) {
     tutorSessionId: payload?.sessionId || '',
     tutorStepNo: payload?.stepNo || null,
     skillKeys: ['socratic'],
+    ...journeySendOpts(),
   })
 }
 
@@ -528,8 +693,10 @@ function onSuggest(s) {
     return
   }
   const ask = (typeof s === 'object' && s?.ask) || text
-  if (key) chat.doSend(ask, { displayText: text, skillKeys: [SKILL_ID_BY_KEY[key]].filter(Boolean) })
-  else chat.doSend(ask, { displayText: text })
+  // 建议卡与主输入同一解析（journey > guided > 建议技能）：旅程/引导开启时，
+  // 建议不能被当成普通技能消息绕开旅程（review-findings #15）。
+  const activeKeys = key ? [SKILL_ID_BY_KEY[key]].filter(Boolean) : skillStore.activeKeys
+  chat.doSend(ask, { displayText: text, ...sendModeOpts(activeKeys) })
 }
 
 /**
@@ -554,6 +721,7 @@ function onInteractionSubmit(payload) {
       editCount: payload.editCount || 0, // sgv4 §3.5/R5：改选/编辑次数（脆弱掌握判据）
     },
     skillKeys: ['socratic'],
+    ...journeySendOpts(),
   })
 }
 
@@ -893,6 +1061,7 @@ onMounted(async () => {
     await chat.openConversation(initId)
     conv.select(initId)
     scrollBottom(true)
+    await restoreJourneyCard()
   }
 
   const safeDecode = (s) => {
@@ -972,10 +1141,12 @@ watch(
         await chat.openConversation(nid)
         conv.select(nid)
         scrollBottom(true)
+        await restoreJourneyCard()
       } else {
         chat.activeConvId.value = ''
         chat.messages.value = []
         conv.select('')
+        recoveryJourney.value = null
       }
     }
   }
@@ -1003,10 +1174,12 @@ watch(
    首页空态不套 860，.home-welcome 仍按自身 1180 双列布局。 */
 .dialog-main > .dialog-header,
 .dialog-main > .sugg,
+.dialog-main > .journey-recovery,
 .dialog-main > .chat-input {
   width: 100%; max-width: var(--dialog-column);
   margin-left: auto; margin-right: auto;
 }
+.dialog-main > .journey-recovery { padding: 0 16px; }
 .dialog-main > .dialog-messages--reading {
   width: 100%; max-width: var(--dialog-column);
   margin-left: auto; margin-right: auto;

@@ -69,17 +69,33 @@
       </div>
     </div>
 
-    <div class="ci-guide" :class="{ 'is-on': guided }">
+    <div class="ci-guide" :class="{ 'is-on': guided || journey }">
       <button
         type="button"
         class="ci-guide-switch"
         role="switch"
-        :aria-checked="guided ? 'true' : 'false'"
-        :title="guided ? '关闭引导式解题' : '开启引导式解题'"
-        @click="$emit('update:guided', !guided)"
+        :aria-checked="guided || journey ? 'true' : 'false'"
+        :disabled="journey"
+        :title="journey ? '完整学习旅程已包含引导式解题' : (guided ? '关闭引导式解题' : '开启引导式解题')"
+        @click="!journey && $emit('update:guided', !guided)"
       >
         <span class="ci-guide-track"><span class="ci-guide-thumb"></span></span>
         <span class="ci-guide-label">引导式解题</span>
+      </button>
+      <!-- 第三个开关：完整学习旅程（默认关；开启时引导式解题呈受控选中） -->
+      <button
+        type="button"
+        class="ci-journey-switch"
+        :class="{ 'is-on': journey }"
+        role="switch"
+        data-ci-journey-toggle=""
+        :aria-checked="journey ? 'true' : 'false'"
+        :title="journey ? '关闭完整学习旅程' : '开启完整学习旅程：引导 → 个性化课堂 → 变式 → 报告'"
+        @click="$emit('update:journey', !journey)"
+      >
+        <UiIcon name="map" :size="14" />
+        <span class="ci-journey-label">完整学习旅程</span>
+        <span class="ci-journey-state">{{ journey ? '开' : '关' }}</span>
       </button>
       <button
         type="button"
@@ -95,7 +111,7 @@
         <span class="ci-think-label">深度思考</span>
         <span class="ci-think-state">{{ thinking ? '开' : '关' }}</span>
       </button>
-      <span class="ci-guide-hint">{{ guided ? '一步步引导，不直接给答案' : '开启后 AI 带你逐步解题' }}</span>
+      <span class="ci-guide-hint">{{ journey ? '完整旅程：引导 → 课堂 → 变式 → 报告' : (guided ? '一步步引导，不直接给答案' : '开启后 AI 带你逐步解题') }}</span>
     </div>
   </div>
 </template>
@@ -119,6 +135,7 @@ const props = defineProps({
   webSearchEnabled: { type: Boolean, default: false },
   kbDocs: { type: Array, default: () => [] },
   guided: { type: Boolean, default: false },
+  journey: { type: Boolean, default: false },
 })
 const emit = defineEmits([
   'send',
@@ -129,6 +146,7 @@ const emit = defineEmits([
   'update:thinking',
   'update:webSearch',
   'update:guided',
+  'update:journey',
   'toggleKbDoc',
   'removeKbDoc',
 ])
@@ -427,7 +445,8 @@ defineExpose({ insertText, clearDraft, clearDraftIfUnchanged })
 .ci-guide {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 10px 4px 0;
 }
 .ci-guide-switch {
@@ -477,6 +496,51 @@ defineExpose({ insertText, clearDraft, clearDraftIfUnchanged })
   font-size: 11.5px;
   color: #98a2b3;
 }
+/* 旅程开启时 guided 为受控只读选中：保留选中视觉，不显示禁用灰 */
+.ci-guide-switch:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.ci-journey-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px 4px 7px;
+  border: 1px solid #e4e7f2;
+  border-radius: 999px;
+  background: #fff;
+  color: #667085;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.ci-journey-switch:hover {
+  border-color: rgba(6, 182, 212, 0.45);
+  color: #0e7490;
+  background: #f7fdff;
+}
+.ci-journey-switch.is-on {
+  border-color: rgba(6, 182, 212, 0.55);
+  background: linear-gradient(135deg, #eef2ff 0%, #ecfeff 100%);
+  color: #0e7490;
+  box-shadow: inset 0 0 0 1px rgba(6, 182, 212, 0.12);
+}
+.ci-journey-state {
+  min-width: 14px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #667085;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.ci-journey-switch.is-on .ci-journey-state {
+  background: linear-gradient(135deg, #4f46e5, #06b6d4);
+  color: #fff;
+}
 .ci-think-switch {
   display: inline-flex;
   align-items: center;
@@ -520,6 +584,15 @@ defineExpose({ insertText, clearDraft, clearDraftIfUnchanged })
 @media (max-width: 640px) {
   .ci-hint {
     display: none;
+  }
+  .ci-guide-hint {
+    display: none;
+  }
+  .ci-journey-label {
+    max-width: 92px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .ci-box {
     padding: 14px 14px 10px;

@@ -434,6 +434,10 @@ class ChatContext(BaseModel):
     # 联网搜索请求级授权（阶段 6A 预接线）：默认关，单条请求授权，不持久化。
     # v2 未切流期间仅做传输链预接线，不进入旧 chat 内核。
     web_search_opt_in: bool = False
+    # 完整学习旅程（2026-12-03）：默认关；开启时 socratic 新题入口创建/绑定 journey，
+    # 并在回答流中下发 journey_status 卡。journey_id 供前端刷新/断线后恢复。
+    journey_mode: bool = False
+    journey_id: str | None = Field(default=None, max_length=64)
 
 
 class ChatAttachment(BaseModel):
@@ -449,6 +453,17 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     context: ChatContext
     attachments: list[ChatAttachment] | None = Field(default=None, max_length=3)
+
+
+def _apply_journey_params(context: ChatContext, params: dict) -> None:
+    """把旅程开关透传给 socratic 状态机（2026-12-03）。
+
+    - `journey_mode` 永远是显式 bool：关闭时技能侧零变化（不创建 journey）；
+    - `journey_id` 仅在客户端携带时透传（前端恢复用，服务端仍按会话归属复核）。
+    """
+    params["journey_mode"] = bool(context.journey_mode)
+    if context.journey_id:
+        params["journey_id"] = context.journey_id
 
 
 class CreateConversationRequest(BaseModel):
@@ -1060,6 +1075,25 @@ async def _build_chat_stream(
                     ),
                 },
             )
+        elif bool(getattr(body.context, "journey_mode", False)) and any(
+            m.get("kind") in ("image", "parsed_text") for m in (attachments_meta or [])
+        ):
+            # 完整学习旅程 · 图片/文件首题：新会话没有 active tutor，意图路由会把
+            # “请分析我上传的文件 + 数学图片”判成 chat（实测），从而不创建 journey。
+            # 旅程模式下的首份题目附件必须直走 socratic，由识题/引导侧创建 journey。
+            log.info("chat.journey_attachment_bootstrap", attachments=len(attachments_meta or []))
+            _journey_image_ids = [
+                m["file_id"] for m in (attachments_meta or []) if m.get("kind") == "image"
+            ]
+            decision = RouteDecision(
+                skill_id="socratic_solver",
+                confidence=0.98,
+                params={
+                    "question": user_message,
+                    "journey_mode": True,
+                    **({"image_file_ids": _journey_image_ids} if _journey_image_ids else {}),
+                },
+            )
         else:
             # L1-1 状态机 · 预检管线（迭代15 B7）：情绪 > 考试 > 变式 确定性有序检测，
             # 统一收口到 app.kernel.precheck.run_precheck——原为两段散落代码
@@ -1189,6 +1223,7 @@ async def _build_chat_stream(
             kb_citations=kb_citations,
             question_text=body.context.question_text,
             thinking_pref=body.context.thinking,
+            journey_context=body.context,
             cancel_event=cancel_event,
             supersede_ids=[m.id for m in supersede_msgs],
             background_tasks=background_tasks,
@@ -1346,6 +1381,9 @@ async def _reply_events(
     memory_upto: str | None = None,
     kb_citations: list[dict] | None = None,
     question_text: str | None = None,
+    # 完整学习旅程（2026-12-03）：仅 /chat 主入口携带 ChatContext；
+    # regenerate/edit 无上下文时默认关闭（零变化）。
+    journey_context: ChatContext | None = None,
 ) -> AsyncIterator[str]:
     """共享回答流（⑤~⑨）：chat / regenerate / edit 三端点复用
 
@@ -1439,6 +1477,11 @@ async def _reply_events(
         if decision.skill_id == "socratic_solver":
             params["question"] = question_text or user_message
             params["student_intent"] = user_message
+            # 完整学习旅程：开关/恢复 ID 透传（默认关 → journey_mode=False 零变化）
+            if journey_context is not None:
+                _apply_journey_params(journey_context, params)
+            else:
+                params["journey_mode"] = False
         # 「讲解这道题」类请求：题干在 question_text，引用式提示不应当成题目本身
         if question_text and decision.skill_id == "socratic_solver":
             params["question"] = question_text

@@ -79,10 +79,11 @@ def test_default_m2_profile_has_no_teacher_routes():
 
 
 def test_alembic_single_head():
+    """Alembic 必须保持单一 head；head 常量从 ScriptDirectory 派生，不钉死旧 revision。"""
     code = (
         "from alembic.config import Config; from alembic.script import ScriptDirectory; "
         "sd=ScriptDirectory.from_config(Config('alembic.ini')); "
-        "heads=sd.get_heads(); assert heads==['curriculum_001_topic_layer'], heads; print(heads)"
+        "heads=sd.get_heads(); assert len(heads)==1, heads; print(heads[0])"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
@@ -92,7 +93,7 @@ def test_alembic_single_head():
         env=dict(os.environ),
     )
     assert result.returncode == 0, result.stderr
-    assert "curriculum_001_topic_layer" in result.stdout, result.stderr
+    assert result.stdout.strip(), result.stderr
 
 
 def test_model_has_m3_tables():

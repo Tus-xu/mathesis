@@ -17,6 +17,7 @@
 import asyncio
 import hashlib
 import time
+import uuid
 from dataclasses import dataclass, field
 
 import structlog
@@ -49,6 +50,24 @@ RERANK_HEALTH_TTL_S = 60.0
 _rerank_health_cache: dict = {"ok": False, "ts": 0.0}
 # 云知识库第 4 路超时上限（秒）：超时静默跳过该通道
 CLOUD_KB_TIMEOUT_S = 8.0
+
+
+def _normalize_viewer_id(viewer_id: uuid.UUID | str | None) -> uuid.UUID | None:
+    """规范化检索主体 ID。
+
+    viewer_id=None 表示旧调用点（不做主体过滤，SQL 与旧版完全一致）。
+    非法 ID 不回退为 None（那会把私有文档重新暴露给调用方），而是返回一个
+    随机 UUID：只可能命中 uploader_id IS NULL 的平台共享语料，等价于 fail-closed。
+    """
+    if viewer_id is None:
+        return None
+    if isinstance(viewer_id, uuid.UUID):
+        return viewer_id
+    try:
+        return uuid.UUID(str(viewer_id))
+    except (AttributeError, TypeError, ValueError):
+        logger.warning("rag.invalid_viewer_id", viewer_id=str(viewer_id)[:64])
+        return uuid.uuid4()
 
 
 def _embedding_config_fingerprint(cfg: EmbeddingConfig) -> str:
@@ -164,6 +183,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        viewer_id: uuid.UUID | str | None = None,
     ) -> RAGResult:
         """标准 RAG 流程：
         1. 改写：LLM 指代补全，temperature=0
@@ -184,8 +204,12 @@ class RAGPipeline:
         为 None 时 SQL/行为与旧版完全一致（既有调用点不受影响）。
         过滤后的空结果以 RAGResult.topic_filter_applied=True 标记——不得直接当作
         「教材没有」（见模块 docstring 与 RAGResult 字段注释）。
+        viewer_id 为检索主体（学生/教师本人 UUID）。非空时三路召回与降级 fallback
+        都只保留 `uploader_id IS NULL`（平台共享语料）或本人上传的文档；为 None
+        时 SQL 与旧版完全一致（旧调用点不受影响）。
         """
         log = logger.bind(request_id=request_id)
+        viewer_id = _normalize_viewer_id(viewer_id)
 
         # Step 1: 查询改写（指代补全，串行 —— 评估后决定不做并行化，详见优化文档）
         # P0-2 提速：无历史且无对话摘要时跳过改写（省一次 LLM 调用，首响应关键路径）
@@ -239,6 +263,7 @@ class RAGPipeline:
                     embedding_cfg,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    viewer_id=viewer_id,
                 )
 
         async def _run_trgm_search():
@@ -251,6 +276,7 @@ class RAGPipeline:
                     scope,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    viewer_id=viewer_id,
                 )
 
         async def _run_kp_search():
@@ -263,6 +289,7 @@ class RAGPipeline:
                     scope,
                     source_kinds=source_kinds,
                     topic_codes=topic_codes,
+                    viewer_id=viewer_id,
                 )
 
         # 云知识库第 4 路（仅 hybrid 全开模式启用；单路调试不受影响）
@@ -530,6 +557,7 @@ class RAGPipeline:
         embedding_cfg: EmbeddingConfig | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        viewer_id: uuid.UUID | str | None = None,
     ) -> list[ScoredChunk]:
         """向量路召回（pgvector cosine）
 
@@ -537,6 +565,7 @@ class RAGPipeline:
         content_type/kp_ids 元数据过滤（SSOT §5.9 先过滤再匹配）。
         embedding_cfg 由 retrieve() 串行解析后传入（阶段 5b P0 修复）。
         topic_codes：仅 approved 的 chunk_topic_links 关联切片可召回（None 不过滤）。
+        viewer_id：非空时只召回平台共享（uploader_id IS NULL）或本人上传文档。
         """
         if not await self._embedding_available(embedding_cfg):
             return []
@@ -578,6 +607,14 @@ class RAGPipeline:
                 )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+            viewer_uuid = _normalize_viewer_id(viewer_id)
+            if viewer_uuid is not None:
+                stmt = stmt.where(
+                    or_(
+                        KnowledgeDoc.uploader_id.is_(None),
+                        KnowledgeDoc.uploader_id == viewer_uuid,
+                    )
+                )
             if topic_codes is not None:
                 # 课标概念过滤：仅信任 approved 关联（candidate 由 tagger 产生，未审核）；
                 # 显式空列表 = 空集过滤（绝不退化为不过滤）
@@ -613,6 +650,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        viewer_id: uuid.UUID | str | None = None,
     ) -> list[ScoredChunk]:
         """全文路召回（pg_trgm word_similarity）
 
@@ -620,6 +658,7 @@ class RAGPipeline:
         得分量级过低，会被默认阈值全部过滤 —— M1 审查实测证实）。
         content_type/kp_ids 元数据过滤（SSOT §5.9）。
         topic_codes：仅 approved 的 chunk_topic_links 关联切片可召回（None 不过滤）。
+        viewer_id：非空时只召回平台共享（uploader_id IS NULL）或本人上传文档。
         """
         try:
             where_clauses = [
@@ -639,13 +678,16 @@ class RAGPipeline:
                 params["kp_ids"] = kp_ids
             if scope:
                 where_clauses.append(
-                    "(d.meta->>'scope' = ANY(CAST(:scope AS text[])) "
-                    "OR d.meta->>'shared' = 'true')"
+                    "(d.meta->>'scope' = ANY(CAST(:scope AS text[])) OR d.meta->>'shared' = 'true')"
                 )
                 params["scope"] = scope.split(",")
             if source_kinds:
                 where_clauses.append("c.meta->>'source_kind' = ANY(CAST(:source_kinds AS text[]))")
                 params["source_kinds"] = source_kinds.split(",")
+            viewer_uuid = _normalize_viewer_id(viewer_id)
+            if viewer_uuid is not None:
+                where_clauses.append("(d.uploader_id IS NULL OR d.uploader_id = :viewer_id)")
+                params["viewer_id"] = viewer_uuid
             if topic_codes is not None:
                 # 课标概念过滤：仅信任 approved 关联（candidate 未审核，不得当作事实）；
                 # 显式空列表 = 空集过滤（绝不退化为不过滤）
@@ -665,7 +707,7 @@ class RAGPipeline:
                                COALESCE(d.title, '教材') as doc_title
                         FROM chunks c
                         LEFT JOIN knowledge_docs d ON c.doc_id = d.id
-                        WHERE {' AND '.join(where_clauses)}
+                        WHERE {" AND ".join(where_clauses)}
                         ORDER BY wsim DESC
                         LIMIT :limit
                     """),
@@ -688,25 +730,80 @@ class RAGPipeline:
         except Exception as e:
             logger.warning("rag.trgm_error", error=str(e)[:200])
             self._record_degrade(e)  # G6：有 ILIKE 兜底，但结果可能不全，须可区分
-            # 降级：使用 ILIKE 模糊搜索
-            return await self._fallback_text_search(query, db)
+            # 降级：使用 ILIKE 模糊搜索（必须携带与 trgm 相同的全部过滤条件，
+            # 否则降级路径会成为 scope/主体 ACL/topic 过滤的旁路）
+            return await self._fallback_text_search(
+                query,
+                db,
+                content_type=content_type,
+                kp_ids=kp_ids,
+                scope=scope,
+                source_kinds=source_kinds,
+                topic_codes=topic_codes,
+                viewer_id=viewer_id,
+            )
 
-    async def _fallback_text_search(self, query: str, db: AsyncSession) -> list[ScoredChunk]:
+    async def _fallback_text_search(
+        self,
+        query: str,
+        db: AsyncSession,
+        content_type: str | None = None,
+        kp_ids: list[str] | None = None,
+        scope: str | None = None,
+        source_kinds: str | None = None,
+        topic_codes: list[str] | None = None,
+        viewer_id: uuid.UUID | str | None = None,
+    ) -> list[ScoredChunk]:
         """降级文本搜索（当 pg_trgm 不可用时）：查询前缀 ILIKE
 
         用户查询中的 %/_/反斜杠须转义，否则通配符注入导致结果失真。
+        与三路召回保持同一套过滤语义：content_type/kp_ids/scope/source_kinds/
+        topic_codes（显式空列表 = 空集）/viewer_id（平台共享或本人）。
         """
         escaped = query[:20].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        result = await db.execute(
-            select(Chunk)
+        stmt = (
+            select(Chunk, KnowledgeDoc.title)
+            .join(KnowledgeDoc, Chunk.doc_id == KnowledgeDoc.id)
             .where(
                 Chunk.deleted_at.is_(None),
                 Chunk.content.ilike(f"%{escaped}%", escape="\\"),
             )
-            .limit(RECALL_TOP_K)
         )
-        chunks = result.scalars().all()
-        return [self._to_scored_chunk(c, 0.5, raw_score=0.5) for c in chunks]
+        if content_type:
+            stmt = stmt.where(KnowledgeDoc.source_type == content_type)
+        if kp_ids:
+            stmt = stmt.where(Chunk.kp_ids.overlap(kp_ids))
+        if scope:
+            stmt = stmt.where(
+                or_(
+                    KnowledgeDoc.meta_["scope"].astext.in_(scope.split(",")),
+                    KnowledgeDoc.meta_["shared"].astext == "true",
+                )
+            )
+        if source_kinds:
+            stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+        viewer_uuid = _normalize_viewer_id(viewer_id)
+        if viewer_uuid is not None:
+            stmt = stmt.where(
+                or_(
+                    KnowledgeDoc.uploader_id.is_(None),
+                    KnowledgeDoc.uploader_id == viewer_uuid,
+                )
+            )
+        if topic_codes is not None:
+            # 显式空列表 = 空集过滤（不得退化为不过滤）
+            stmt = stmt.where(
+                Chunk.id.in_(
+                    select(ChunkTopicLink.chunk_id).where(
+                        ChunkTopicLink.topic_code.in_(topic_codes),
+                        ChunkTopicLink.status == "approved",
+                    )
+                )
+            )
+        result = await db.execute(stmt.limit(RECALL_TOP_K))
+        return [
+            self._to_scored_chunk(c, 0.5, raw_score=0.5, doc_title=t or "") for c, t in result.all()
+        ]
 
     async def _kp_tag_search(
         self,
@@ -717,6 +814,7 @@ class RAGPipeline:
         scope: str | None = None,
         source_kinds: str | None = None,
         topic_codes: list[str] | None = None,
+        viewer_id: uuid.UUID | str | None = None,
     ) -> list[ScoredChunk]:
         """知识点标签路召回：查询文本包含知识点别名即命中；支持元数据过滤（SSOT §5.9）
 
@@ -728,7 +826,7 @@ class RAGPipeline:
         """
         try:
             alias_hit = text(
-                "EXISTS (SELECT 1 FROM unnest(aliases) AS a " "WHERE :query ILIKE '%' || a || '%')"
+                "EXISTS (SELECT 1 FROM unnest(aliases) AS a WHERE :query ILIKE '%' || a || '%')"
             ).bindparams(query=query)
             kp_result = await db.execute(select(KnowledgePoint).where(alias_hit).limit(5))
             matched_kps = kp_result.scalars().all()
@@ -793,6 +891,14 @@ class RAGPipeline:
                 )
             if source_kinds:
                 stmt = stmt.where(Chunk.meta_["source_kind"].astext.in_(source_kinds.split(",")))
+            viewer_uuid = _normalize_viewer_id(viewer_id)
+            if viewer_uuid is not None:
+                stmt = stmt.where(
+                    or_(
+                        KnowledgeDoc.uploader_id.is_(None),
+                        KnowledgeDoc.uploader_id == viewer_uuid,
+                    )
+                )
             chunk_result = await db.execute(stmt.limit(RECALL_TOP_K))
             rows = chunk_result.all()
             return [

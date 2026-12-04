@@ -52,6 +52,37 @@ _VALID_CONTENT_TYPES = {
 _DATA_LEVELS = {"L0", "L1", "L2", "L3"}
 _COPYRIGHT_LIGHTS = {"green", "yellow", "red"}
 
+# 角色允许的检索 scope 上限（客户端只能收窄，不能放宽）。
+_ROLE_ALLOWED_SCOPES: dict[str, tuple[str, ...]] = {
+    "student": ("student",),
+    "teacher": ("student", "teacher"),
+    "researcher": ("student", "teacher", "research"),
+    "admin": ("student", "teacher", "research"),
+}
+
+
+def intersect_scopes(role: str, requested: list[str] | tuple[str, ...]) -> list[str]:
+    """客户端请求 scope 与角色允许集取交集（保持稳定顺序）。
+
+    `intersect_scopes("student", ["student","teacher","research"]) == ["student"]`。
+    交集为空表示客户端请求了角色完全无权访问的 scope，调用方应回退到该角色
+    默认允许集，绝不能把空字符串传给 RAG（空 scope = 不过滤 = 越权）。
+    """
+    allowed = _ROLE_ALLOWED_SCOPES.get(role, _ROLE_ALLOWED_SCOPES["student"])
+    wanted = {s.strip() for s in requested if s and s.strip()}
+    return [s for s in allowed if s in wanted]
+
+
+def _allowed_scopes_for_user(user: dict) -> tuple[list[str], str]:
+    """按用户角色计算允许 scope 与用于交集的有效角色（取最宽角色）。"""
+    roles = set(user.get("roles") or []) | {user.get("active_role") or ""}
+    if roles & {"researcher", "admin"}:
+        return list(_ROLE_ALLOWED_SCOPES["researcher"]), "researcher"
+    if "teacher" in roles:
+        return list(_ROLE_ALLOWED_SCOPES["teacher"]), "teacher"
+    return list(_ROLE_ALLOWED_SCOPES["student"]), "student"
+
+
 # LaTeX 配对校验（f4 §5 红线 / ADR-024 入库纪律）
 _DOLLAR_PAIR_RE = re.compile(r"(?<!\$)\$(?!\$)")
 
@@ -401,23 +432,24 @@ async def kb_retrieve(
 ):
     """试点检索台（API 文档 §5.4；响应对齐 /tools/retrieve）
 
-    端隔离（scope）：请求方显式传 scope 时用之；未传时按角色默认——
-    student → student；teacher → student,teacher；researcher/admin → 全量。
+    端隔离（scope）：按角色允许集计算默认值——student → student；
+    teacher → student,teacher；researcher/admin → 全量。请求方显式传 scope
+    时只能在其角色允许集内收窄（取交集），学生不能放宽到 teacher/research。
     """
     if req.content_type and req.content_type not in _VALID_CONTENT_TYPES:
         return {"code": 40001, "message": f"content_type 非法: {req.content_type}"}
     try:
         from app.kernel.rag import get_rag_pipeline
 
-        roles = (user.get("roles") or []) + [user.get("active_role") or ""]
-        scope = req.scope
-        if not scope:
-            if "researcher" in roles or "admin" in roles:
-                scope = "student,teacher,research"
-            elif "teacher" in roles:
-                scope = "student,teacher"
-            else:
-                scope = "student"
+        allowed, effective_role = _allowed_scopes_for_user(user)
+        if req.scope:
+            requested = [s.strip() for s in req.scope.split(",") if s.strip()]
+            scoped = intersect_scopes(effective_role, requested)
+            # 交集为空 = 请求了角色无权访问的 scope：回退到角色默认允许集，
+            # 绝不能传空字符串（空 scope 在 RAG 中意味着“不过滤”）。
+            scope = ",".join(scoped or allowed)
+        else:
+            scope = ",".join(allowed)
 
         result = await get_rag_pipeline().retrieve(
             req.query,
@@ -425,6 +457,7 @@ async def kb_retrieve(
             content_type=req.content_type,
             kp_codes=req.kp_codes,
             scope=scope,
+            viewer_id=uuid.UUID(user["sub"]),
         )
         chunks = [
             {

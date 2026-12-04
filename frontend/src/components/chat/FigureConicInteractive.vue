@@ -118,11 +118,24 @@ function initialT() {
     if (axis === 'x') return (Math.atan2(dy / p.b, dx / p.a) * 180) / Math.PI
     return (Math.atan2(dy / p.a, dx / p.b) * 180) / Math.PI
   }
+  if (curve === 'hyperbola' && Number.isFinite(px) && Number.isFinite(py)) {
+    const cross = axis === 'x' ? py - cy : px - cx
+    return (Math.asinh(Math.abs(cross) / p.b) * 180) / Math.PI
+  }
   return 55
 }
 const t = ref(initialT())
 const u = ref(firstPt && firstPt._u != null ? firstPt._u : 2 * (p.p || 1))
-const branch = ref(firstPt && firstPt.branch === -1 ? -1 : 1)
+function initialBranch() {
+  if (!firstPt) return 1
+  if (firstPt.branch === -1 || firstPt.branch === 1) return firstPt.branch
+  const px = Number(firstPt.x)
+  const py = Number(firstPt.y)
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return 1
+  const main = axis === 'x' ? px - cx : py - cy
+  return main < 0 ? -1 : 1
+}
+const branch = ref(initialBranch())
 
 function worldOfGlider() {
   const rad = (t.value * Math.PI) / 180
@@ -131,10 +144,12 @@ function worldOfGlider() {
     return { x: cx + p.b * Math.cos(rad), y: cy + p.a * Math.sin(rad) }
   }
   if (curve === 'hyperbola') {
+    // 双曲线两支由 branch 决定：x 轴型 x=±a·cosh t，y 轴型 y=±a·cosh t；
+    // sinh 项负责沿另一轴的展开，不能再叠 branch（否则只是上下镜像，左支永远画不出来）。
     const uu = p.a * Math.cosh(rad)
-    const vv = p.b * Math.sinh(rad) * branch.value
-    if (axis === 'x') return { x: cx + uu, y: cy + vv }
-    return { x: cx + vv, y: cy + uu }
+    const vv = p.b * Math.sinh(rad)
+    if (axis === 'x') return { x: cx + branch.value * uu, y: cy + vv }
+    return { x: cx + vv, y: cy + branch.value * uu }
   }
   const sgn = p.opening === 'down' || p.opening === 'left' ? -1 : 1
   const horiz = p.opening === 'up' || p.opening === 'down'
@@ -347,9 +362,9 @@ const curvePath = computed(() => {
     for (let i = 0; i <= 90; i++) {
       const tt = -tMax + (2 * tMax * i) / 90
       const uu = p.a * Math.cosh(tt)
-      const vv = p.b * Math.sinh(tt) * branch.value
-      if (axis === 'x') pts.push([cx + uu, cy + vv])
-      else pts.push([cx + vv, cy + uu])
+      const vv = p.b * Math.sinh(tt)
+      if (axis === 'x') pts.push([cx + branch.value * uu, cy + vv])
+      else pts.push([cx + vv, cy + branch.value * uu])
     }
   } else {
     const sgn = p.opening === 'down' || p.opening === 'left' ? -1 : 1
@@ -368,12 +383,13 @@ const curvePath2 = computed(() => {
   if (curve !== 'hyperbola') return ''
   const tMax = 1.7
   const pts = []
+  const other = -branch.value
   for (let i = 0; i <= 90; i++) {
     const tt = -tMax + (2 * tMax * i) / 90
     const uu = p.a * Math.cosh(tt)
-    const vv = p.b * Math.sinh(tt) * -branch.value
-    if (axis === 'x') pts.push([cx + uu, cy + vv])
-    else pts.push([cx + vv, cy + uu])
+    const vv = p.b * Math.sinh(tt)
+    if (axis === 'x') pts.push([cx + other * uu, cy + vv])
+    else pts.push([cx + vv, cy + other * uu])
   }
   return pts.map((q, i) => `${i ? 'L' : 'M'}${sx(q[0]).toFixed(1)},${sy(q[1]).toFixed(1)}`).join('')
 })
@@ -455,10 +471,11 @@ function onMove(ev) {
     if (axis === 'x') t.value = (Math.atan2((w.y - cy) / p.b, (w.x - cx) / p.a) * 180) / Math.PI
     else t.value = (Math.atan2((w.y - cy) / p.a, (w.x - cx) / p.b) * 180) / Math.PI
   } else if (curve === 'hyperbola') {
-    const ux = axis === 'x' ? w.x - cx : w.y - cy
-    const arg = Math.max(1, Math.abs(ux) / p.a)
-    t.value = (Math.acosh(arg) * 180) / Math.PI
-    branch.value = ux >= 0 ? 1 : -1
+    // branch 由主轴方向决定（x 轴型看 x，y 轴型看 y）；t 由另一轴的 sinh 反推。
+    const axisOffset = axis === 'x' ? w.x - cx : w.y - cy
+    const crossOffset = axis === 'x' ? w.y - cy : w.x - cx
+    t.value = (Math.asinh(Math.abs(crossOffset) / p.b) * 180) / Math.PI
+    branch.value = axisOffset >= 0 ? 1 : -1
   } else {
     const horiz = p.opening === 'up' || p.opening === 'down'
     u.value = horiz ? w.x - cx : w.y - cy

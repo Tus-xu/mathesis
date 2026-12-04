@@ -27,6 +27,7 @@ from typing import Any
 
 import structlog
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.database import background_session_factory
@@ -94,11 +95,18 @@ async def create_task(
     payload: dict,
     idempotency_key: str,
 ) -> tuple[Task, bool]:
-    """业务事务内创建任务行（随业务一起 commit）。幂等：同 key 返回已有行。
+    """业务事务内创建任务行（随业务一起 commit）。幂等：同用户同 key 返回已有行。
 
-    返回 (task, created)。
+    返回 (task, created)。幂等查询必须带 user_id：同键不同用户不得复用他人任务。
+    唯一约束为 (user_id, idempotency_key)（jrn_003）。并发同键插入时由 savepoint
+    兜底，IntegrityError 后回查同用户同键的既有行（先到者的任务），而不是 500。
     """
-    existing = await db.execute(select(Task).where(Task.idempotency_key == idempotency_key))
+    existing = await db.execute(
+        select(Task).where(
+            Task.idempotency_key == idempotency_key,
+            Task.user_id == user_id,
+        )
+    )
     task = existing.scalar_one_or_none()
     if task is not None:
         return task, False
@@ -109,8 +117,25 @@ async def create_task(
         payload=payload or {},
         idempotency_key=idempotency_key,
     )
-    db.add(task)
+    # 先把调用方已有的 pending 变更落出 savepoint 范围：并发同键冲突回滚时
+    # 只撤销本次 task 插入，不连带撤销同事务内的 AgentRun 等业务写入。
     await db.flush()
+    try:
+        async with db.begin_nested():
+            db.add(task)
+            await db.flush()
+    except IntegrityError:
+        # 并发创建同键任务：唯一索引兜底后回查先到者（同用户同键）。
+        existing = await db.execute(
+            select(Task).where(
+                Task.idempotency_key == idempotency_key,
+                Task.user_id == user_id,
+            )
+        )
+        found = existing.scalar_one_or_none()
+        if found is not None:
+            return found, False
+        raise
     logger.info("task.created", task_id=str(task.id), kind=kind, user_id=str(user_id))
     return task, True
 

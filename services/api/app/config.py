@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     teaching_agent_context_min_user_messages: int = 8
     # 首回合等待后台参考解的上限；到点仍未就绪则如实进入 solving 状态继续引导。
     teaching_agent_first_turn_solve_wait_s: float = 6.0
+    # 完整学习旅程（AI 对话学习全链路）总开关：默认开；关闭时 journey 路由 503，
+    # 未开启旅程（前端开关默认关）的现有对话/引导行为零变化。
+    learning_journey_enabled: bool = True
     # 题目 → 课标概念标注（kb-problem-linking）：旧 V4 后台标注 + 检索/回溯消费 tags。
     # 默认关 = 旧检索/回溯行为逐字节不变；灰度时通过 CURRICULUM_TOPIC_LINKING=1 开启。
     # 注意：Teaching Agent v1 的知识卡会直接调用 tag_problem 获取课程图谱 chips，

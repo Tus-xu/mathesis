@@ -265,9 +265,17 @@ def build_classroom_retrieval_plan(
 
 
 async def retrieve_classroom_evidence(
-    plan: ClassroomRetrievalPlan, *, db: Any, rag: Any | None = None
+    plan: ClassroomRetrievalPlan,
+    *,
+    db: Any,
+    rag: Any | None = None,
+    viewer_id: uuid.UUID | str | None = None,
 ) -> dict[str, Any]:
-    """按计划调用既有 RAG，并为课堂附加可审计的计划信息。"""
+    """按计划调用既有 RAG，并为课堂附加可审计的计划信息。
+
+    viewer_id 为检索主体（课堂属主）：非空时只召回平台共享或本人上传的文档，
+    防止同 scope 的其他学生私有上传被课堂引用；None 保持旧调用行为。
+    """
     if plan.blocked:
         return {
             "status": "blocked",
@@ -288,6 +296,7 @@ async def retrieve_classroom_evidence(
             scope=plan.scope,
             content_type=plan.content_type,
             request_id="classroom-agentic-rag",
+            viewer_id=viewer_id,
         )
     except Exception:
         return {
@@ -311,13 +320,18 @@ async def retrieve_classroom_evidence(
         ids = [uuid.UUID(str(item["id"])) for item in evidence["citations"] if item.get("id")]
         if ids:
             rows = await db.execute(
-                select(Chunk.id, Chunk.meta_, KnowledgeDoc.meta_)
+                select(Chunk.id, Chunk.meta_, KnowledgeDoc.meta_, Chunk.content)
                 .join(KnowledgeDoc, KnowledgeDoc.id == Chunk.doc_id)
                 .where(Chunk.id.in_(ids))
             )
-            meta_by_id = {str(row[0]): {**(row[2] or {}), **(row[1] or {})} for row in rows.all()}
+            meta_by_id = {
+                str(row[0]): ({**(row[2] or {}), **(row[1] or {})}, row[3])
+                for row in rows.all()
+            }
+            from app.services.textbook_assets import resolve_chunk_images
+
             for citation in evidence["citations"]:
-                meta = meta_by_id.get(str(citation.get("id")), {})
+                meta, content = meta_by_id.get(str(citation.get("id")), ({}, None))
                 citation.update(
                     {
                         key: str(meta[key])
@@ -331,6 +345,9 @@ async def retrieve_classroom_evidence(
                         if meta.get(key)
                     }
                 )
+                images = resolve_chunk_images(content, meta.get("batch_id"))
+                if images:
+                    citation["images"] = images
                 if citation.get("book_name"):
                     citation["book"] = citation["book_name"]
     except Exception:

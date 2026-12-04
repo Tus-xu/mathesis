@@ -66,6 +66,78 @@ def test_new_state_has_one_placeholder_milestone_per_sub_question():
     assert evaluate_finish(single)["allowed"] is False
 
 
+def test_final_answer_closes_single_remaining_equation_mismatch():
+    st = _state(1)
+    set_milestones(
+        st,
+        [
+            {"id": "m1", "label": "几何关系", "required_facts": ["|FA|=a+c"]},
+            {"id": "m2", "label": "代入求 e", "required_facts": ["3e^2-4e=0"]},
+        ],
+    )
+    add_evidence(
+        st,
+        message_id="msg-1",
+        milestone_id="m1",
+        claim="|FA|=a+c",
+        kind="fact",
+        status="valid",
+        verification="student_text",
+        assistance="independent",
+    )
+    add_evidence(
+        st,
+        message_id="msg-2",
+        milestone_id="m2",
+        claim="e=4/3",
+        kind="fact",
+        status="valid",
+        verification="student_text",
+        assistance="independent",
+    )
+
+    # 没有权威最终答案时仍拒绝（不能凭猜测收口）。
+    assert evaluate_finish(st)["allowed"] is False
+    # 学生写出权威最终答案，只剩一个中间等式未逐字命中：允许收口。
+    gate = evaluate_finish(st, final_answer=r"\frac{4}{3}")
+    assert gate == {"allowed": True, "status": "complete", "missing": []}
+
+    # 证据未记到 e=4/3，但学生消息本身写了权威答案，同样允许收口。
+    st2 = _state(1)
+    set_milestones(
+        st2,
+        [
+            {"id": "m1", "label": "几何关系", "required_facts": ["|FA|=a+c"]},
+            {"id": "m2", "label": "代入求 e", "required_facts": ["3e^2-4e=0"]},
+            {"id": "m3", "label": "最终答案", "required_facts": ["e=4/3"]},
+        ],
+    )
+    add_evidence(
+        st2,
+        message_id="msg-1",
+        milestone_id="m1",
+        claim="|FA|=a+c",
+        kind="fact",
+        status="valid",
+        verification="student_text",
+        assistance="independent",
+    )
+    gate2 = evaluate_finish(
+        st2,
+        final_answer=r"\frac{4}{3}",
+        student_message="完整结论：代入得 3e^3+2e^2-5e-4=0，由 e>1 得 e=4/3。",
+    )
+    assert gate2 == {"allowed": True, "status": "complete", "missing": []}
+
+    # 模型常把 \frac{4}{3} 写成 \frac43；也必须识别为同一答案。
+    gate3 = evaluate_finish(
+        st2,
+        final_answer=r"\frac43",
+        student_message="完整结论：F(-c,0)，A(a,0)，|FA|=a+c，|AP|=√3(a+c)，代入得 3e^3+2e^2-5e-4=0，由 e>1 得 e=4/3。",
+    )
+    assert gate3 == {"allowed": True, "status": "complete", "missing": []}
+
+
 def test_add_evidence_requires_existing_milestone_and_real_message_id():
     st = _state(1)
     with pytest.raises(ValueError):

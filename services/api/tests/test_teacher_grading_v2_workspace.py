@@ -48,11 +48,11 @@ def test_grading_v2_migration_keeps_single_linear_head():
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    # 门禁同步（沿用迭代20 先例）：head 随迁移链前进（trial_001_feedback ->
-    # stu_002_learning_ledger_tables -> tel_001_two_end_link ->
-    # sgv2_kp_graph_extension -> curriculum_001_topic_layer），仍为单一线性 head，
-    # 契约不变；追加迁移时需同步本常量
-    assert script.get_heads() == ["curriculum_001_topic_layer"]
+    # 门禁同步：head 从 ScriptDirectory 派生，只断言“仍为单一线性 head”，
+    # 追加迁移（如 jrn_002_textbook_shared_meta）不再打断本测试。
+    heads = script.get_heads()
+    assert len(heads) == 1, heads
+    assert script.get_revision(heads[0]) is not None
     workspace = script.get_revision("m3_003_grading_v2_workspace")
     assert workspace is not None
     assert workspace.down_revision == "om2_openmaic_document"

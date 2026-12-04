@@ -55,6 +55,8 @@ from app.gateway.figures_router import router as figures_router
 from app.gateway.growth_router import agent_ext_router as growth_agent_ext_router
 from app.gateway.growth_router import router as growth_router
 from app.gateway.integration_router import router as integration_router
+from app.gateway.journey_practice_router import router as journey_practice_router
+from app.gateway.journey_router import router as journey_router
 from app.gateway.kb_router import router as kb_router
 from app.gateway.ops_ext_router import router as ops_ext_router
 from app.gateway.redis import close_redis
@@ -268,6 +270,10 @@ app.include_router(identity_auth_router, prefix="/api/auth", tags=["认证"])
 app.include_router(identity_profile_router, prefix="/api/identity", tags=["身份"])
 app.include_router(identity_admin_router, prefix="/api/admin/identity", tags=["身份审核"])
 app.include_router(agent_router, prefix="/api/agent", tags=["智能体"])
+# /api/journeys/*（完整学习旅程：快照恢复 + 暂停/退出；开关 LEARNING_JOURNEY_ENABLED）
+app.include_router(journey_router)
+# /api/journeys/{id}/variant|attempts|report（旅程变式、服务端判答、学习报告）
+app.include_router(journey_practice_router)
 app.include_router(classroom_router, prefix="/api/classes", tags=["班级"])
 app.include_router(course_router)  # /api/courses/*（迭代05 阶段4：F9 双师课堂预处理管线）
 app.include_router(

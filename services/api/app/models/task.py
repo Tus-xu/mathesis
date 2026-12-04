@@ -8,7 +8,7 @@ notifications 以 dedup_key 唯一约束实现「同任务同终态只推一条�
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,6 +20,9 @@ class Task(Base):
 
     __tablename__ = "tasks"
     __table_args__ = (
+        # 幂等键按用户隔离：A/B 同 key 各自独立；旧任务仍按原始 key 命中
+        # （review-findings #2，jrn_003 迁移同步）。
+        UniqueConstraint("user_id", "idempotency_key", name="uq_tasks_user_idempotency"),
         Index("ix_tasks_user_status", "user_id", "status"),
         Index("ix_tasks_status_updated", "status", "updated_at"),
     )
