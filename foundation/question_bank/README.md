@@ -27,6 +27,8 @@ cd services/api
 .venv/Scripts/python.exe scripts/import_gaokao_bench.py
 .venv/Scripts/python.exe scripts/import_gaokao_multichoice.py
 .venv/Scripts/python.exe scripts/import_gaokao_mm.py
+# 练题中心 kp_codes 回填（确定性关键词，可重跑）
+.venv/Scripts/python.exe scripts/backfill_question_bank_kp.py --reset-keyword-backfill
 ```
 
 - `fetch_gaokao_datasets.py` 默认克隆到 `D:/知识库/` 与 `D:/AI对话/_math_question_banks/`，与导入脚本路径一致；已存在则跳过。
@@ -42,6 +44,8 @@ cd services/api
 | `scope=pending_qa`（带图，待质检） | 79 |
 | 选择题 / 填空题 / 解答题 | 589 / 164 / 227 |
 | 带图题（`jsonb_array_length(image) > 0`） | 79（全部 pending_qa） |
+| 已回填 `kp_codes`（`keyword_backfill_v1`） | 532 / 901 |
+| 练题中心可选章节（`practice/kp-catalog`） | 36 个有真题的章节 |
 
 `pending_qa` 是质量闸门：GAOKAO-MM 带图题只有抽样答案正确率 ≥97%、且图片题干/选项与答案一致后，才允许批量放行 `scope=student`。当前学生端「举一反三」只从 `scope=student` 的选择题中检索，因此不会命中未质检图片题。
 
@@ -51,9 +55,12 @@ cd services/api
 - 策略：先按当前题目知识点/题干关键词检索题库；命中则直接作为变式（真实真题 + 官方答案 + 解析 + 图片），未命中才调用生成式变式。
 - 返回字段：`question_text`、`options`、`answer`、`answer_analysis`、`source_label`、`image`、`verified`。
 - 判分只认题库官方答案；生成式变式必须通过答案校验门禁后才允许展示。
+- 练题中心 `/practice`：`practice/start` 的 special 模式先按 `kp_codes` 取真题，缺口才 AI 生成；实测「双曲线及其标准方程」`count=5` 返回 5 道真题、0 道 AI 题。
+- `kp_codes` 由 `backfill_question_bank_kp.py` 按章节主题词确定性回填（`kp_source=keyword_backfill_v1`），不是 LLM 精标；用于让题库进入练题检索，不冒充细粒度诊断。
 
 ## 5. 已知边界
 
 - `pending_qa` 图片题尚未人工/抽样质检，学生端不可见。
-- 题库知识点标注（`kp_source`）仍为 `pending`，检索依赖题干关键词与知识点名称匹配；批量打标属于后续工作。
+- 369 道题未被关键词命中，`kp_codes` 仍为空；它们只能靠题干 ILIKE 类检索，不会出现在按章节的练题目录中。
+- 关键词回填是章节级粗标，可能把同一道题映射到 1–5 个相近章节；未做人工抽样精标。
 - 题库不含 2025 及以后真题；新增年份按同一导入管线扩展。
