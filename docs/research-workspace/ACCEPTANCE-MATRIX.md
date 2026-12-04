@@ -104,7 +104,7 @@
 | E2 | 分析运行 | `edu-analysis.png` + `POST /api/research-vnext/projects/{id}/edu/analyses` 200 + 结果 JSON | 选快照 → 运行 → 真实计算与图表；分阶段进度可见；非固定图/固定文案；AI 解读带局限说明 |
 | E3 | 发现保存 | `edu-finding-saved.png` + 刷新后仍在 + DB `research_education_finding` 行 + `POST /api/research-vnext/projects/{id}/edu/findings` | 分析结果保存为发现（`draft`）；挂当前 project/tenant；刷新/重登仍在 |
 | E4 | 审核门 | `edu-review-gate.png` + `POST /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}/review` / `.../publish` 的 4xx 响应 | 真实性/数学正确性/教学适用性三项任一 false 不可发布；审核记录落库；重复提交幂等；不可绕过 |
-| E5 | 发布来源 | `edu-publish.png` + `GET /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}/consumption-preview` + 8000 知识库写入 | 发布写入 8000 知识库；`source_kind=RESEARCH_OUTPUT`，非 textbook；带 evidence 与审核记录可回溯；无教材字段；幂等 |
+| E5 | 发布来源 | `edu-publish.png` + `POST /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}/publish` 响应 `{knowledge_doc_id, pack_id}` + 紧随其后 `GET /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}` 返回 `status="published"` 与同一 `knowledge_doc_id` + 8000 知识库写入 | 发布写入 8000 知识库；`source_kind=RESEARCH_OUTPUT`，非 textbook；带 evidence 与审核记录可回溯；无教材字段；幂等 |
 | E6 | 诚实空态 | `edu-empty.png` | 真实库 `mastery/error/submission` 为空时显示 `insufficient` 空态与下一步；不伪造数字、不把注入数据当真实证据 |
 
 ---
