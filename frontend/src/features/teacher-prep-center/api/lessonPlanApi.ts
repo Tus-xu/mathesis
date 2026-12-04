@@ -69,6 +69,20 @@ export interface PlanBoardDesign {
   formulas?: PlanItem[]
 }
 
+/** 教案图带单元：按教学环节锚定，渲染在过程表之外。 */
+export interface PlanFigure {
+  asset_id: string
+  object_key: string
+  sha256: string
+  width: number
+  height: number
+  caption?: string | null
+  anchor_stage: string
+  order?: number
+  source_slide_id?: string | null
+  source_page_no?: number | null
+}
+
 export interface PlanMetadata {
   title: string
   grade?: string | null
@@ -92,6 +106,8 @@ export interface LessonPlanBody {
   lesson_flow?: PlanStage[]
   /** §F.1 新增 */
   board_design?: PlanBoardDesign | null
+  /** 图带（可选）：PPT 图复制为教案图，按教学环节锚定。 */
+  figures?: PlanFigure[]
   /** §F.1 新增 */
   homework?: PlanItem[]
   /** §F.1 新增（可为空 → 渲染层给可点击编辑虚线框） */

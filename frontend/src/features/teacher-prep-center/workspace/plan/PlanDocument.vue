@@ -8,7 +8,7 @@
  * - 教学反思为自由文本块，编辑经父组件走块级 patch 持久化（真实落库）；
  * - 工具条格式命令作用于当前编辑块（无编辑态时自动激活反思块），无假按钮。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import PlanProcessTable from './PlanProcessTable.vue'
 import PlanBoardDesign from './PlanBoardDesign.vue'
@@ -20,7 +20,8 @@ import {
   type ChapterDef,
   type ChapterKey,
 } from './usePlanEditor'
-import type { LessonPlanBody, PlanBoardDesign as BoardDesign, PlanStage } from '@/features/teacher-prep-center/api/lessonPlanApi'
+import type { LessonPlanBody, PlanBoardDesign as BoardDesign, PlanFigure, PlanStage } from '@/features/teacher-prep-center/api/lessonPlanApi'
+import { getLessonPlanFigureUrl } from '@/features/teacher-prep-center/api/prepCenterApi'
 
 const props = defineProps<{
   spec: LessonPlanBody | null
@@ -33,6 +34,8 @@ const props = defineProps<{
   lessonTag: string | null
   saving: boolean
   saveError: string | null
+  /** 教案图带 presign 读取需要当前会话。 */
+  sessionId?: string
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +49,32 @@ const reflectChapter = PLAN_CHAPTERS[5]
 
 const rootEl = ref<HTMLElement | null>(null)
 const editorEl = ref<HTMLElement | null>(null)
+const figureUrls = ref<Record<string, string>>({})
+const figureErrors = ref<Record<string, boolean>>({})
+
+const figures = computed<PlanFigure[]>(() =>
+  [...(props.spec?.figures ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+)
+
+async function loadFigureUrls(list: PlanFigure[]) {
+  const sid = props.sessionId
+  if (!sid) return
+  for (const fig of list) {
+    if (figureUrls.value[fig.asset_id]) continue
+    try {
+      const r = await getLessonPlanFigureUrl(sid, fig.asset_id)
+      figureUrls.value = { ...figureUrls.value, [fig.asset_id]: r.url }
+    } catch {
+      figureErrors.value = { ...figureErrors.value, [fig.asset_id]: true }
+    }
+  }
+}
+
+watch(
+  () => [props.sessionId, props.spec?.figures] as const,
+  () => void loadFigureUrls(figures.value),
+  { immediate: true, deep: true },
+)
 
 /* ── 派生内容（全部防御性剔除占位片段） ─────────────────────────────── */
 const displayTitle = computed(() => {
@@ -255,6 +284,29 @@ defineExpose({ applyFormat, scrollToSection, finishEdit, isEditing: editing })
         <template v-else-if="c.key === 'board'">
           <PlanBoardDesign :board="board" />
         </template>
+      </div>
+    </section>
+
+    <!-- 图带：图片不进教学过程表单元格，按教学环节锚定在表外 -->
+    <section v-if="figures.length" class="pc-sec pc-doc__figures" data-section="figures">
+      <div class="pc-sec__head">
+        <span class="pc-sec__badge">图</span>
+        <h2 class="pc-sec__title">教学图示</h2>
+      </div>
+      <div class="pc-doc__figures">
+        <figure v-for="fig in figures" :key="fig.asset_id" class="pc-doc__figure">
+          <img
+            v-if="figureUrls[fig.asset_id]"
+            :src="figureUrls[fig.asset_id]"
+            :alt="fig.caption || '教学图示'"
+            :style="{ aspectRatio: `${fig.width} / ${fig.height}` }"
+            loading="lazy"
+          >
+          <div v-else class="pc-doc__figure-empty">
+            {{ figureErrors[fig.asset_id] ? '图片暂时无法加载' : '图片加载中…' }}
+          </div>
+          <figcaption>{{ fig.caption || `教学图示（${fig.anchor_stage}）` }}</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -541,5 +593,41 @@ defineExpose({ applyFormat, scrollToSection, finishEdit, isEditing: editing })
   margin: 6px 0 0;
   font-size: 12px;
   color: var(--pc-danger);
+}
+.pc-doc__figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.pc-doc__figure {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--pc-line);
+  border-radius: 12px;
+  background: #fbfcff;
+}
+.pc-doc__figure img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+.pc-doc__figure-empty {
+  display: flex;
+  min-height: 120px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #f5f7fb;
+  color: var(--pc-text-muted);
+  font-size: 12px;
+}
+.pc-doc__figure figcaption {
+  margin-top: 6px;
+  color: var(--pc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 </style>

@@ -381,6 +381,9 @@ def _document_lines(
     headers, rows = _flow_table_payload(spec)
     body: list[_Line] = [_Line("table", payload=(headers, rows))] if rows else [_Line("body", "（无）")]
     lines += _section(3, "教学环节", body)
+    # 图带：与 PPT 同源，但独立成节，绝不嵌入教学过程五列表单元格。
+    if spec.figures:
+        lines += [_Line("h1", "教学图示"), _Line("figures", payload=spec.figures)]
     # ④ 板书设计（三栏含图）
     lines += _section(4, "板书设计", [_Line("board", payload=(spec.board_design, _board_png(spec)))])
     # ⑤ 作业布置（编号条目；Golden 编号 3 条口径）
@@ -761,6 +764,25 @@ def render_lesson_plan_pdf(
             table.setStyle(_table_style())
             story.append(table)
             story.append(Spacer(1, 4))
+        elif line.kind == "figures":
+            from PIL import Image as PILImage
+
+            figure_bytes = (meta or {}).get("figure_bytes") or {}
+            for fig in line.payload or []:
+                data = figure_bytes.get(fig.object_key)
+                if not data:
+                    continue
+                im = PILImage.open(io.BytesIO(data))
+                width = 150 * mm
+                height = width * im.height / im.width
+                max_height = 95 * mm
+                if height > max_height:
+                    height = max_height
+                    width = height * im.width / im.height
+                img = RLImage(io.BytesIO(data), width=width, height=height)
+                img.hAlign = "CENTER"
+                caption = _para(fig.caption or "教学图示", styles["note"])
+                story.append(KeepTogether([img, Spacer(1, 3), caption, Spacer(1, 8)]))
         elif line.kind == "board":
             design, png = line.payload
             text_cell: list[Any] = []
@@ -947,6 +969,21 @@ def render_lesson_plan_docx(
                         p = cell.paragraphs[0] if first else cell.add_paragraph()
                         first = False
                         _apply(p.add_run(seg), size=9.5)
+        elif kind == "figures":
+            figure_bytes = (meta or {}).get("figure_bytes") or {}
+            for fig in line.payload or []:
+                data = figure_bytes.get(fig.object_key)
+                if not data:
+                    continue
+                try:
+                    p = doc.add_paragraph()
+                    p.alignment = 1
+                    p.add_run().add_picture(io.BytesIO(data), width=Cm(15))
+                    cap = doc.add_paragraph()
+                    _apply(cap.add_run(fig.caption or "教学图示"), size=9, color="5A6672")
+                    cap.paragraph_format.keep_with_next = True
+                except Exception:  # noqa: BLE001 - 单图失败不破坏文档
+                    continue
         elif kind == "board":
             design, png = line.payload
             t = doc.add_table(rows=2, cols=3)

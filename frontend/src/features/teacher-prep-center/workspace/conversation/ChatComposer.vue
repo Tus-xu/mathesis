@@ -25,6 +25,7 @@ import {
   removeAttachment,
   retryAttachment,
   submitDraft,
+  submitDrawingDraft,
   useConversation,
 } from './useConversation'
 
@@ -149,6 +150,13 @@ async function send(): Promise<void> {
     const instruction = state.draft.trim()
     const ok = await deck.aiModifyCurrentPage(instruction)
     if (ok) state.draft = ''
+    await nextTick()
+    resize()
+    return
+  }
+  // Studio：绘图附件走确定性 drawing-insert，不进入普通续备/蓝图链路。
+  if (state.attachments.some((a) => a.kind === 'drawing')) {
+    await submitDrawingDraft()
     await nextTick()
     resize()
     return

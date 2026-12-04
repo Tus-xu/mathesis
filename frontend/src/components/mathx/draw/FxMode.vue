@@ -90,7 +90,17 @@ function onInsert() {
   if (!canInsert.value) return
   const params: Record<string, { value: number; min: number; max: number; step: number }> = {}
   for (const k of paramKeys.value) params[k] = { value: paramVals.value[k] ?? 1, min: -5, max: 5, step: 0.1 }
-  emit('insert', { type: 'functionPlot', expr: expr.value, params, domain: [domain.value[0], domain.value[1]] })
+  const src = thumb()
+  const box = host.value?.getBoundingClientRect()
+  const aspect = box && box.height > 0 ? box.width / box.height : 16 / 9
+  emit('insert', {
+    type: 'functionPlot',
+    expr: expr.value,
+    params,
+    domain: [domain.value[0], domain.value[1]],
+    src: src || undefined,
+    aspect,
+  })
 }
 
 function buildBoard() {

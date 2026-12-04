@@ -28,22 +28,27 @@ import { isStudioTabKey, type StudioTabKey } from '@/features/teacher-prep-cente
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
 import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEditor'
 import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
-import { useDrawingInsert } from './useDrawingInsert'
+import { toPngFile, useDrawingInsert } from './useDrawingInsert'
+import { useToastStore } from '@/stores/toast'
 import { openPrepEventStream, type PrepEventStream } from '@/features/teacher-prep-center/api/eventsClient'
 import ChatComposer from '@/features/teacher-prep-center/workspace/conversation/ChatComposer.vue'
 import ConversationStream from '@/features/teacher-prep-center/workspace/conversation/ConversationStream.vue'
 import TextbookEvidencePanel from '@/features/teacher-prep-center/workspace/conversation/TextbookEvidencePanel.vue'
 import {
+  addFiles,
   bootstrapConversation,
   disposeConversation,
   onConversationEvent,
   reloadMessages,
   setStreamStatus,
+  useConversation,
 } from '@/features/teacher-prep-center/workspace/conversation/useConversation'
 
 const route = useRoute()
 const store = usePrepSessionStore()
 const deckStore = useDeckEditorStore()
+const toast = useToastStore()
+const chat = useConversation()
 const { insert: insertDrawing } = useDrawingInsert()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
@@ -302,13 +307,31 @@ watch(sessionId, () => {
   stopWaitPoll()
 })
 
-function onCompanionInsert(ev: Event) {
+async function onCompanionInsert(ev: Event) {
   const d = (ev as CustomEvent).detail as { reqId?: string; kind?: string; draw?: V3DrawInsert } | undefined
   if (!d?.draw || d.kind !== 'figure') return
-  if (!(activeTab.value === 'ppt' || activeTab.value === 'pptedit')) return
-  void insertDrawing(d.draw).then((ok) => {
-    window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: ok } }))
-  })
+  if (activeTab.value !== 'ppt' && activeTab.value !== 'pptedit') return
+  if (activeTab.value === 'ppt') {
+    // Studio：不直接改 deck；先把绘图/公式快照挂到输入框附件，由教师描述页后发送给 Agent。
+    try {
+      const file = await toPngFile(d.draw)
+      if (!file) {
+        toast.info('当前画布没有可导出的图像，请先在画布中生成图形')
+        window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: false } }))
+        return
+      }
+      await addFiles([file], 'drawing')
+      chat.state.draft = '请把这张图插入到第几页？（例如：插入到第 3 页例题下方）'
+      toast.success('绘图已加入对话附件，请描述要插入的页面')
+      window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: true } }))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '绘图导出失败')
+      window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: false } }))
+    }
+    return
+  }
+  const ok = await insertDrawing(d.draw)
+  window.dispatchEvent(new CustomEvent('tv3-companion-inserted', { detail: { reqId: d.reqId, handled: ok } }))
 }
 onMounted(() => window.addEventListener('tv3-companion-insert', onCompanionInsert as EventListener))
 onBeforeUnmount(() => {

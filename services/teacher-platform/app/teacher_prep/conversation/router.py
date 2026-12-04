@@ -14,7 +14,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import uuid
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
@@ -31,6 +32,8 @@ from app.teacher_prep_v2.adapters.api8000 import Api8000Adapter, HttpxApiTranspo
 from app.teacher_prep_v2.adapters.mapping import InMemoryMappingRegistry
 
 from . import background, node_ops
+from .attachments import validate_attachment_items
+from .drawing_insert import insert_drawing_message
 from .handler import ensure_conversation_worker
 from .orchestrator import ConversationService
 from .schema import WorkspaceSnapshot
@@ -82,6 +85,8 @@ class AttachmentIn(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     content_type: str | None = Field(default=None, max_length=100)
     size: int | None = Field(default=None, ge=0)
+    # Studio 绘图附件：仅作为确定性 drawing-insert 的输入标记，普通消息不受影响。
+    kind: Literal["image", "drawing"] = "image"
 
 
 class CreateConversationRequest(_Idem):
@@ -116,6 +121,12 @@ class SendMessageRequest(_Idem):
     attachments: list[AttachmentIn] | None = Field(default=None, max_length=4)
     # R3 AI 定向修改：lesson_flow 节点下标（十进制字符串；存在即走节点修订链路）
     target_node_id: str | None = Field(default=None, pattern=r"^\d{1,3}$")
+
+
+class DrawingInsertRequest(_Idem):
+    expected_revision: int = Field(ge=1)
+    message: str = Field(min_length=1, max_length=4000)
+    attachment: AttachmentIn
 
 
 class NodeItemIn(BaseModel):
@@ -384,6 +395,84 @@ async def send_message(
     return await _accepted_response(
         request, svc, session, adapter=adapter, token=token, teacher_id=user.id, receipt=receipt
     )
+
+
+@router.post("/prep/conversations/{session_id}/drawing-insert")
+async def drawing_insert(
+    session_id: str,
+    request: Request,
+    body: DrawingInsertRequest,
+    user: CurrentUser,
+    session: DbSession,
+) -> dict:
+    """绘图附件 → 指定页追加资产；确定性解析，不触发蓝图重投影。"""
+    await ensure_conversation_worker()
+    svc = _service()
+    props = validate_attachment_items(user.id, [body.attachment.model_dump()])
+    if not props:
+        raise ApiError(ErrorCode.VALIDATION, "缺少绘图附件")
+    result = await insert_drawing_message(
+        svc,
+        session,
+        actor_id=user.id,
+        session_id=session_id,
+        message=body.message,
+        attachment=props[0],
+        expected_revision=body.expected_revision,
+        adapter=_adapter(),
+        token=_bearer_token(request),
+    )
+    return ok(result, request_id=request.state.request_id)
+
+
+@router.post("/prep/conversations/{session_id}/lesson-plan/sync-figures")
+async def sync_lesson_plan_figures(
+    session_id: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
+) -> dict:
+    """把当前 deck 的图片资幂等同步到教案 figures（只读 deck + 写 plan revision）。"""
+    svc = _service()
+    srow = await svc._lock_session(session, session_id)  # noqa: SLF001
+    from ..specs.lesson_plan_figures import sync_deck_figures_to_plan
+
+    result = await sync_deck_figures_to_plan(session, session_id=srow.id, actor_id=user.id)
+    await session.commit()
+    return ok(result, request_id=request.state.request_id)
+
+
+@router.get("/prep/conversations/{session_id}/lesson-plan/figures/{asset_id}/url")
+async def lesson_plan_figure_url(
+    session_id: str,
+    asset_id: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
+) -> dict:
+    """教案图带读取：只返回短时效 presign URL，不暴露 object key。"""
+    from sqlalchemy import select as _select
+
+    from app.storage.minio import get_storage
+    from ..specs.lesson_plan_schema import LessonPlanSpec
+    from ..specs.models import LessonPlanSpecRow
+
+    row = (
+        await session.execute(
+            _select(LessonPlanSpecRow)
+            .where(LessonPlanSpecRow.session_id == uuid.UUID(session_id))
+            .order_by(LessonPlanSpecRow.revision.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "教案不存在")
+    spec = LessonPlanSpec.model_validate(row.body)
+    figure = next((f for f in spec.figures if f.asset_id == asset_id), None)
+    if figure is None:
+        raise ApiError(ErrorCode.NOT_FOUND, "教案图片不存在")
+    url = get_storage().presign_get("teacher-assets", figure.object_key, expires_seconds=600)
+    return ok({"url": url, "expires_in": 600}, request_id=request.state.request_id)
 
 
 @router.post("/prep/conversations/{session_id}/actions")

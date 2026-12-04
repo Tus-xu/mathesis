@@ -201,6 +201,8 @@ export interface PrepSendAttachmentPayload {
   name?: string
   content_type?: string
   size?: number
+  /** 绘图工作台附件：服务端走确定性 drawing-insert，不触发续备意图解析。 */
+  kind?: 'image' | 'drawing'
 }
 
 /** 会话消息（timeline 单元）。component 为服务端投影的 UI 组件。 */
@@ -456,6 +458,46 @@ export function sendMessage(
  * - `idempotencyKey` 必填：网络重试不得产生第二次命令；
  * - 返回完整工作区快照（与 GET 同结构），调用方直接替换 store.current。
  */
+/** 绘图附件定向插入：服务端解析“第 N 页”并追加 deck asset；不触发蓝图重投影。 */
+export function syncLessonPlanFigures(sessionId: string, signal?: AbortSignal) {
+  return request<{ added: number; skipped: number; revision: number }>(
+    `/conversations/${encodeURIComponent(sessionId)}/lesson-plan/sync-figures`,
+    { method: 'POST', body: '{}', signal },
+  )
+}
+
+export function getLessonPlanFigureUrl(sessionId: string, assetId: string, signal?: AbortSignal) {
+  return request<{ url: string; expires_in: number }>(
+    `/conversations/${encodeURIComponent(sessionId)}/lesson-plan/figures/${encodeURIComponent(assetId)}/url`,
+    { method: 'GET', signal },
+  )
+}
+
+export function insertDrawingMessage(
+  sessionId: string,
+  payload: {
+    idempotencyKey: string
+    expectedRevision: number
+    message: string
+    attachmentKey: string
+  },
+  signal?: AbortSignal,
+) {
+  return request<PrepWorkspaceSnapshot>(
+    `/conversations/${encodeURIComponent(sessionId)}/drawing-insert`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        idempotency_key: payload.idempotencyKey,
+        expected_revision: payload.expectedRevision,
+        message: payload.message,
+        attachment_key: payload.attachmentKey,
+      }),
+      signal,
+    },
+  )
+}
+
 export function runPrepAction(
   sessionId: string,
   payload: {

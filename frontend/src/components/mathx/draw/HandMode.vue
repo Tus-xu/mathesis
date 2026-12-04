@@ -29,7 +29,7 @@
         @pointerup="onUp"
         @pointercancel="onUp"
       >
-        <svg class="mxd-hand__svg">
+        <svg ref="svgRef" class="mxd-hand__svg">
           <path v-for="(s, i) in strokes" :key="i" :d="pathD(s)" class="mxd-hand__stroke" :style="{ strokeWidth: penW + 0.5 }" />
           <path v-if="cur.length" :d="pathD(cur)" class="mxd-hand__stroke mxd-hand__stroke--cur" :style="{ strokeWidth: penW + 0.5 }" />
         </svg>
@@ -56,6 +56,7 @@
         <div class="mxd-hand__acts">
           <button class="tv3-btn tv3-btn--sm" type="button" @click="recognize">重新识别</button>
           <div class="tv3-card__spacer" />
+          <button class="tv3-btn tv3-btn--sm" type="button" data-testid="mxd-hand-insert-image" @click="onInsertImage">插入笔迹图片</button>
           <button class="tv3-btn tv3-btn--primary" type="button" data-testid="mxd-hand-insert" @click="onInsert">插入到课件</button>
         </div>
       </template>
@@ -88,7 +89,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import MathField from '../MathField.vue'
 import { v3Api } from '@/api/teacherV3'
 import { cleanPlaceholder } from '../latex'
-import type { V3DrawInsert } from './drawCore'
+import { boardSvgToDataUrl, type V3DrawInsert } from './drawCore'
 
 const emit = defineEmits<{ (e: 'insert', payload: V3DrawInsert): void }>()
 
@@ -99,6 +100,7 @@ const WIDTHS = [
 ]
 
 const penW = ref(4)
+const svgRef = ref<SVGSVGElement | null>(null)
 const strokes = ref<[number, number][][]>([])
 const cur = ref<[number, number][]>([])
 const stage = ref('')
@@ -171,10 +173,27 @@ async function recognize() {
   }
 }
 
+function snapshot(): { src: string; aspect: number } | null {
+  const svg = svgRef.value
+  if (!svg) return null
+  const src = boardSvgToDataUrl(svg).src
+  if (!src) return null
+  const box = svg.getBoundingClientRect()
+  return { src, aspect: box.height > 0 ? box.width / box.height : 16 / 9 }
+}
+
 function onInsert() {
   const latex = cleanPlaceholder(resultLatex.value || '')
   if (!latex) return
-  emit('insert', { type: 'formula', latex })
+  const shot = snapshot()
+  emit('insert', { type: 'formula', latex, src: shot?.src, aspect: shot?.aspect })
+}
+
+function onInsertImage() {
+  const shot = snapshot()
+  if (!shot) return
+  const payload: V3DrawInsert = { type: 'image', src: shot.src, records: [], aspect: shot.aspect }
+  emit('insert', payload)
 }
 
 onBeforeUnmount(() => sseCtrl?.abort())

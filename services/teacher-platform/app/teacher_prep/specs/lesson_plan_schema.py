@@ -137,6 +137,21 @@ class BoardDesign(_LessonPlanModel):
     formulas: list[PlanItem] = Field(default_factory=list, max_length=20)
 
 
+class LessonPlanFigure(_LessonPlanModel):
+    """教案图带单元：按教学环节锚定，渲染在过程表之外，绝不塞进五列表单元格。"""
+
+    asset_id: str = Field(min_length=1, max_length=64)
+    object_key: str = Field(min_length=1, max_length=512)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    width: int = Field(ge=1, le=100_000)
+    height: int = Field(ge=1, le=100_000)
+    caption: str | None = Field(default=None, max_length=200)
+    anchor_stage: StageKind  # type: ignore[valid-type]
+    order: int = Field(default=0, ge=0)
+    source_slide_id: str | None = Field(default=None, max_length=64)
+    source_page_no: int | None = Field(default=None, ge=1)
+
+
 class ChangeLogEntry(_LessonPlanModel):
     revision: int = Field(ge=1)
     ts: datetime
@@ -157,6 +172,8 @@ class LessonPlanSpec(_LessonPlanModel):
     objectives: list[PlanItem] = Field(default_factory=list, max_length=12)
     key_difficult_points: list[PlanItem] = Field(default_factory=list, max_length=12)
     lesson_flow: list[LessonPlanStage] = Field(default_factory=list, max_length=20)
+    # 图片带（additive 可选；旧 body 仍可解析）。图片不放进教学过程表单元格。
+    figures: list[LessonPlanFigure] = Field(default_factory=list, max_length=30)
     # §F.1 六章扩展（additive 可选默认空）：④板书设计 / ⑤作业布置 / ⑥教学反思。
     # 反幻觉：无依据时留空（渲染层给诚实空态），禁止编造；见 specs/projector.py。
     board_design: BoardDesign = Field(default_factory=BoardDesign)
@@ -179,6 +196,7 @@ __all__ = [
     "LessonPlanSpec",
     "LessonPlanMetadata",
     "LessonPlanStage",
+    "LessonPlanFigure",
     "StageColumns",
     "BoardDesign",
     "PlanItem",
