@@ -186,6 +186,8 @@ class SseEvent:
 def parse_sse_text(text: str) -> list[SseEvent]:
     """把 SSE 文本流解析为事件列表（与前端 v3MockContract.parseSse 同语义 + id/retry 捕获）。"""
     events: list[SseEvent] = []
+    # sse-starlette 在部分版本用 CRLF 分行；先归一化，否则 \r\n\r\n 不会切块。
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     for block in text.split("\n\n"):
         if not block.strip():
             continue

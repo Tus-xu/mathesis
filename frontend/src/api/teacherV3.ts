@@ -339,7 +339,7 @@ export const v3Api = {
      * 识别结果必须载入 MathField 审查修改后才可入课件（R2：识别不直接定稿）
      */
     handRecognize: (
-      body: { strokes: number; hint?: string },
+      body: { strokes: number | number[][][]; hint?: string },
       onEvent: (event: string, data: any) => void,
       signal?: AbortSignal,
     ) => v3Sse('POST', '/teacher-v3/draw/hand-recognize', body, onEvent, signal),

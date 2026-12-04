@@ -30,7 +30,7 @@
         <div class="tv3-seg">
           <button v-for="w in WIDTHS" :key="w.v" class="tv3-seg__btn" :class="{ 'is-active': penW === w.v }" type="button" @click="penW = w.v">{{ w.label }}</button>
         </div>
-        <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" data-testid="mx-kbd-undo" @click="strokes.pop()">↶ 撤销</button>
+        <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" data-testid="mx-kbd-undo" @click="undoStroke">↶ 撤销</button>
         <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" @click="clearStrokes">清空</button>
         <button
           class="tv3-btn tv3-btn--sm tv3-btn--ghost-ai" type="button"
@@ -40,14 +40,14 @@
       </div>
       <div v-if="resultLatex !== null" class="mx-kbd__result" data-testid="mx-kbd-result">
         <span class="mx-kbd__result-chip" draggable="true" data-testid="mx-kbd-result-chip"
-          title="识别演示（固定样例，未接入真实识别服务） · 也可拖入公式框"
+          :title="`视觉模型识别${modelName ? `（${modelName}）` : ''}，结果需人工核验 · 也可拖入公式框`"
           @dragstart="onResultDrag"
           v-html="renderLatex(resultLatex)"
         />
-        <span class="mx-kbd__result-conf" title="原型为固定样例演示，未接入真实识别服务">识别演示</span>
+        <span class="mx-kbd__result-conf" :title="`视觉模型识别${modelName ? `（${modelName}）` : ''}，结果需人工核验`">视觉模型识别</span>
         <span class="mx-kbd__result-tip">识别结果可改（点框编辑）：</span>
         <MathField v-model="resultLatex" :font-size="17" testid="mx-kbd-result-field" />
-        <button class="tv3-btn tv3-btn--sm tv3-btn--gold" type="button" data-testid="mx-kbd-insert" @click="insertResult">插入</button>
+        <button class="tv3-btn tv3-btn--sm tv3-btn--gold" type="button" :disabled="recognizing" data-testid="mx-kbd-insert" @click="insertResult">插入</button>
       </div>
       <span v-else-if="canvasStage" class="mx-kbd__stage" data-testid="mx-kbd-stage">{{ canvasStage }}</span>
     </div>
@@ -196,7 +196,10 @@ const recognizing = ref(false)
 const resultLatex = ref<string | null>(null)
 const confidence = ref(0)
 const canvasStage = ref('')
-let handCtrl: { abort: () => void } | null = null
+const modelName = ref('')
+let handCtrl: { abort: () => void; finished?: Promise<unknown> } | null = null
+let recognizeSeq = 0
+let activePointer: number | null = null
 
 function pathD(s: [number, number][]): string {
   if (!s.length) return ''
@@ -207,47 +210,103 @@ function padPoint(e: PointerEvent): [number, number] {
   return [e.clientX - rect.left, e.clientY - rect.top]
 }
 function onDown(e: PointerEvent) {
-  if (e.button !== 0) return
+  if (e.button !== 0 || activePointer !== null) return
+  activePointer = e.pointerId
   cur.value = [padPoint(e)]
   ;(e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId)
 }
 function onMove(e: PointerEvent) {
-  if (!cur.value.length) return
+  if (activePointer !== e.pointerId || !cur.value.length) return
   const p = padPoint(e)
   const last = cur.value[cur.value.length - 1]
   if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 1.2) cur.value.push(p)
 }
-function onUp() {
-  if (cur.value.length > 1) strokes.value.push(cur.value.slice())
+function invalidateRecognition() {
+  recognizeSeq += 1
+  handCtrl?.abort()
+  handCtrl = null
+  recognizing.value = false
+}
+function onUp(e: PointerEvent) {
+  if (activePointer !== e.pointerId) return
+  activePointer = null
+  // 单点点按只在没有已审查结果时当小数点提交；有结果时视为误触，不销毁结果。
+  const committed = cur.value.length >= 2 || (cur.value.length === 1 && resultLatex.value === null)
+  if (committed) strokes.value.push(cur.value.slice())
   cur.value = []
+  if (!committed) return
   resultLatex.value = null
+  canvasStage.value = '' 
+  invalidateRecognition()
+}
+function undoStroke() {
+  if (!strokes.value.length) return
+  strokes.value.pop()
+  resultLatex.value = null
+  canvasStage.value = ''
+  invalidateRecognition()
 }
 function clearStrokes() {
   strokes.value = []
   resultLatex.value = null
   canvasStage.value = ''
+  invalidateRecognition()
 }
 async function recognize() {
   if (!strokes.value.length || recognizing.value) return
   recognizing.value = true
   canvasStage.value = '提交笔迹…'
-  resultLatex.value = null
+  modelName.value = ''
+  const previousLatex = resultLatex.value
+  let gotResult = false
+  let sawError = false
+  const seq = ++recognizeSeq
   try {
-    handCtrl = v3Api.draw.handRecognize({ strokes: strokes.value.length }, (event, data) => {
-      if (event === 'meta') canvasStage.value = `已提交 ${data.strokes} 笔笔迹`
-      else if (event === 'recognizing') canvasStage.value = `${data.stage}…`
-      else if (event === 'result') { resultLatex.value = cleanPlaceholder(String(data.latex || '')); confidence.value = Number(data.confidence) || 0 }
-      else if (event === 'error') {
-        /* 后端诚实失败（识别 sidecar 未部署）——如实呈现，绝不返回猜测结果 */
+    const ctrl = v3Api.draw.handRecognize({ strokes: strokes.value }, (event, data) => {
+      if (seq !== recognizeSeq) return
+      if (event === 'meta') {
+        modelName.value = String(data?.model || '')
+        canvasStage.value = `已提交 ${data.strokes} 笔笔迹${modelName.value ? ` · ${modelName.value}` : ''}`
+      } else if (event === 'recognizing') canvasStage.value = `${data.stage}…`
+      else if (event === 'result') {
+        const cleaned = cleanPlaceholder(String(data.latex || ''))
+        if (!cleaned) {
+          sawError = true
+          canvasStage.value = '没有识别出可用公式，请调整笔迹后重试或改用公式键盘'
+          recognizing.value = false
+          return
+        }
+        resultLatex.value = cleaned
+        confidence.value = Number(data.confidence) || 0
+        if (data?.model) modelName.value = String(data.model)
+        gotResult = true
+        recognizing.value = false
+      } else if (event === 'error') {
+        /* 后端诚实失败（额度/超时/模型不可用）——如实呈现，绝不返回猜测结果 */
+        sawError = true
         canvasStage.value = data?.message || '识别失败，请改用公式键盘点按输入'
-      }
-      else if (event === 'done') {
-        canvasStage.value = data?.finish_reason && data.finish_reason !== 'stop'
-          ? data?.finish_reason === 'dependency_missing' ? '识别服务未就绪——请改用公式键盘' : `识别未完成（${data.finish_reason}）`
-          : ''
+        recognizing.value = false
+      } else if (event === 'done') {
+        recognizing.value = false
+        if (!gotResult && !sawError) {
+          canvasStage.value = '识别未完成，请调整笔迹后重试或改用公式键盘'
+          if (previousLatex !== null) resultLatex.value = previousLatex
+        }
       }
     })
-  } catch (e: any) { canvasStage.value = e?.message || '识别失败，请检查后端服务' } finally { recognizing.value = false }
+    handCtrl = ctrl
+    void ctrl.finished?.catch(() => {
+      if (seq !== recognizeSeq) return
+      sawError = true
+      recognizing.value = false
+      canvasStage.value = '识别连接失败，请稍后重试或改用公式键盘'
+      if (previousLatex !== null) resultLatex.value = previousLatex
+    })
+  } catch (e: any) {
+    canvasStage.value = e?.message || '识别失败，请检查后端服务'
+    recognizing.value = false
+    if (previousLatex !== null) resultLatex.value = previousLatex
+  }
 }
 function insertResult() {
   const latex = cleanPlaceholder(resultLatex.value || '')
@@ -262,7 +321,10 @@ function onResultDrag(ev: DragEvent) {
   ev.dataTransfer?.setData('mx/latex', latex)
   ev.dataTransfer?.setData('text/plain', '手写公式')
 }
-onBeforeUnmount(() => handCtrl?.abort())
+onBeforeUnmount(() => {
+  recognizeSeq += 1
+  handCtrl?.abort()
+})
 </script>
 
 <style scoped>

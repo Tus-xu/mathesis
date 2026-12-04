@@ -143,8 +143,8 @@
 
 | 检查 | 结果 |
 |---|---|
-| 后端全量单测 `pytest tests/unit -q` | **1418 passed, 18 skipped**（含新增同图重复上传幂等回归） |
-| 前端全量单测 `pnpm test` | **129 files / 1296 tests passed** |
+| 后端全量单测 `pytest tests/unit -q` | **1428 passed, 18 skipped**（含手写识别/同图上传幂等回归） |
+| 前端全量单测 `pnpm test` | **129 files / 1302 tests passed** |
 | `pnpm typecheck` | 通过 |
 | `pnpm build` | 通过 |
 | 真实浏览器链路（Playwright/msedge，1440×900） | 通过；acceptance 1 次导出 409（revision 过期）由 UI 刷新后重试成功；修复后定向复测 sync 200 / export 200，无 409 |
@@ -168,7 +168,7 @@ GitHub CI：Frontend Typecheck/Test/Build 与 Protocol Consistency 通过；`Bac
 
 ## 13. Round2 已知限制
 
-1. 手写公式“识别为公式”仍是固定样例池演示，未接真实 OCR；可用路径是“插入笔迹图片”。
+1. 手写公式“识别为公式”已接统一视觉网关（deepseek profile → deepseek-flash），真实浏览器识别验证通过：手写 × → `	imes`，MathField 可审查后插入；服务失败时 UI 显示产品化错误，不返回假 LaTeX。
 2. 课件渲染层每页只展示 1 张资产（既有不变量）。本轮改为“确认后替换”，不再追加不可见图层；旧资产记录保留但不显示。
 3. 教案 figures 同步会移除“源页仍存在但图片已被替换”的旧图；源页被删除时保留（复制字节、防 deck 删除失联的设计取舍）。
 4. 真题解析来自上游题库原文，个别公式定界符不完整时按 KaTeX 容错渲染；未清洗上游文本。
@@ -178,4 +178,15 @@ GitHub CI：Frontend Typecheck/Test/Build 与 Protocol Consistency 通过；`Bac
 
 本轮三项用户点名改造——绘图工作台的立体几何/手写公式/构图导演可用、绘图以图片附件进入会话并由 Agent 真实插入、题库接入学生端高考真题底座——全部完成真实链路验收。导出旧错误与重复绘图 500 也已修复。
 
-仍不宣布 `FINAL COMPLETE`：手写 OCR 是演示池、教案历史图不去重、旧会话 deck 仍有重复页；这些已明确记录为非阻塞限制。
+仍不宣布 `FINAL COMPLETE`：旧会话 deck 仍有重复页；这些已明确记录为非阻塞限制。
+
+## 15. 手写公式真实识别接入（2026-12-04 追加）
+
+- 复用 `LlmGateway.vision`；`active_profile=deepseek` 时解析到 `deepseek-flash`，未新建第二套 OCR/RAG/模型网关。
+- 前端把原始笔迹坐标 `[[[x,y],...],...]` 发给 `POST /api/teacher-v3/draw/hand-recognize`；后端栅格化为白底黑线 PNG（960×480），再调用视觉模型。
+- SSE 序列：`meta` → `recognizing` → `result {latex, confidence, model}` → `done`；失败返回产品化 `error`，绝不返回假 LaTeX。
+- 识别结果只进 MathField 审查（标签「视觉模型识别 · deepseek-flash · 请核验」），不直接落库/入课件。
+- 测试：`tests/unit/domains/test_hand_recognize.py` 10 passed；`tests/contract/test_sse_sequences.py` 手写识别 3 passed（成功/供应商失败/非法笔迹）；前端 `v3Draw.test.ts` 38 passed。
+- 真实调用（本机 8100，DeepSeek 额度恢复后）：`meta → recognizing → result {latex:"\times", confidence:0.95, model:"deepseek-flash"} → done`；浏览器截图 `r2-24-hand-ocr-real-success.png`，`hand-ocr.json`。
+- 真实失败态仍保留证据：`r2-24-hand-ocr-real-402.png`（额度不足时 UI 显示产品化提示，无假结果）。
+- 边界：当前真实调用验证的是简单手写 ×；复杂多符号公式仍需教师逐项核验。

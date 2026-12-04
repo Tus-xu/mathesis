@@ -11,7 +11,7 @@
           >{{ w.label }}</button>
         </div>
         <div class="tv3-card__spacer" />
-        <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" data-testid="mxd-hand-undo" @click="strokes.pop()">↶ 撤销一笔</button>
+        <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" data-testid="mxd-hand-undo" @click="undoStroke">↶ 撤销一笔</button>
         <button class="tv3-btn tv3-btn--sm" type="button" :disabled="!strokes.length" data-testid="mxd-hand-clear" @click="clearAll">清空</button>
         <button
           class="tv3-btn tv3-btn--sm tv3-btn--ghost-ai" type="button"
@@ -54,8 +54,10 @@
       <template v-if="resultLatex !== null">
         <div class="mxd-hand__rhead">
           <span class="tv3-tag tv3-tag--gold">识别结果</span>
-          <!-- B0 诚实化：当前为固定样例池演示，不显示伪造的精确置信度 -->
-          <span class="mxd-hand__conf" title="原型为固定样例演示，未接入真实识别服务">识别演示（未接入真实识别服务）</span>
+          <!-- 视觉模型输出只作候选，必须人工核验；不展示未校准的精确置信度 -->
+          <span class="mxd-hand__conf" :title="modelName ? `由 ${modelName} 识别，结果需人工核验` : '视觉模型识别，结果需人工核验'">
+            视觉模型识别{{ modelName ? ` · ${modelName}` : '' }} · 请核验
+          </span>
         </div>
         <div class="tv3-form-label">在编辑器中审查修改（红线：识别不定稿）</div>
         <MathField v-model="resultLatex" :font-size="26" testid="mxd-hand-result-field" />
@@ -63,7 +65,7 @@
         <div class="mxd-hand__acts">
           <button class="tv3-btn tv3-btn--sm" type="button" @click="recognize">重新识别</button>
           <div class="tv3-card__spacer" />
-          <button class="tv3-btn tv3-btn--primary" type="button" data-testid="mxd-hand-insert" @click="onInsert">插入到课件</button>
+          <button class="tv3-btn tv3-btn--primary" type="button" :disabled="recognizing" data-testid="mxd-hand-insert" @click="onInsert">插入到课件</button>
         </div>
       </template>
       <template v-else>
@@ -88,8 +90,9 @@
 <script setup lang="ts">
 /**
  * HandMode —— 绘图工作台·手写公式识别模式（SPEC §5.5 红线）
- * 手写板收集多笔笔迹 → SSE 识别（笔迹分割 → 符号分类 → LaTeX 组装）
+ * 手写板收集多笔笔迹 → SSE 交给统一视觉网关（deepseek profile → deepseek-flash）
  * → 结果载入 MathField 审查修改（不直接定稿）→ 原笔迹保留对照 → 插入。
+ * 识别失败时只呈现产品化错误，不伪造 LaTeX。
  */
 import { onBeforeUnmount, ref } from 'vue'
 import MathField from '../MathField.vue'
@@ -113,7 +116,10 @@ const stage = ref('')
 const recognizing = ref(false)
 const resultLatex = ref<string | null>(null)
 const confidence = ref(0)
-let sseCtrl: { abort: () => void } | null = null
+const modelName = ref('')
+let sseCtrl: { abort: () => void; finished?: Promise<unknown> } | null = null
+let recognizeSeq = 0
+let activePointer: number | null = null
 
 function pathD(s: [number, number][]): string {
   if (!s.length) return ''
@@ -126,56 +132,111 @@ function ptOf(e: PointerEvent): [number, number] {
 }
 
 function onDown(e: PointerEvent) {
-  if (e.button !== 0) return
+  if (e.button !== 0 || activePointer !== null) return
+  activePointer = e.pointerId
   cur.value = [ptOf(e)]
   ;(e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId)
 }
 
 function onMove(e: PointerEvent) {
-  if (!cur.value.length) return
+  if (activePointer !== e.pointerId || !cur.value.length) return
   const p = ptOf(e)
   const last = cur.value[cur.value.length - 1]
   if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 1.2) cur.value.push(p)
 }
 
-function onUp() {
-  if (cur.value.length > 1) strokes.value.push(cur.value.slice())
+function invalidateRecognition() {
+  recognizeSeq += 1
+  sseCtrl?.abort()
+  sseCtrl = null
+  recognizing.value = false
+}
+
+function onUp(e: PointerEvent) {
+  if (activePointer !== e.pointerId) return
+  activePointer = null
+  // 单点点按只在没有已审查结果时当小数点提交；有结果时视为误触，不销毁结果。
+  const committed = cur.value.length >= 2 || (cur.value.length === 1 && resultLatex.value === null)
+  if (committed) strokes.value.push(cur.value.slice())
   cur.value = []
+  if (!committed) return
   resultLatex.value = null
+  stage.value = ''
+  // 新笔迹使上一笔的识别结果/在途请求失效，避免旧结果覆盖新笔迹。
+  invalidateRecognition()
+}
+
+function undoStroke() {
+  if (!strokes.value.length) return
+  strokes.value.pop()
+  resultLatex.value = null
+  stage.value = ''
+  invalidateRecognition()
 }
 
 function clearAll() {
   strokes.value = []
   resultLatex.value = null
   stage.value = ''
+  invalidateRecognition()
 }
 
 async function recognize() {
   if (!strokes.value.length || recognizing.value) return
   recognizing.value = true
   stage.value = '提交笔迹…'
-  resultLatex.value = null
+  modelName.value = ''
+  const previousLatex = resultLatex.value
+  let gotResult = false
+  let sawError = false
+  const seq = ++recognizeSeq
   try {
-    sseCtrl = v3Api.draw.handRecognize({ strokes: strokes.value.length }, (event, data) => {
-      if (event === 'meta') stage.value = `已提交 ${data.strokes} 笔笔迹（${data.note || ''}）`
-      else if (event === 'recognizing') stage.value = `${data.stage}…`
-      else if (event === 'result') { resultLatex.value = cleanPlaceholder(String(data.latex || '')); confidence.value = Number(data.confidence) || 0 }
-      else if (event === 'error') {
-        /* 后端诚实失败（识别 sidecar 未部署）——如实呈现，绝不返回猜测结果 */
+    const ctrl = v3Api.draw.handRecognize({ strokes: strokes.value }, (event, data) => {
+      if (seq !== recognizeSeq) return
+      if (event === 'meta') {
+        modelName.value = String(data?.model || '')
+        stage.value = `已提交 ${data.strokes} 笔笔迹${modelName.value ? ` · ${modelName.value}` : ''}`
+      } else if (event === 'recognizing') stage.value = `${data.stage}…`
+      else if (event === 'result') {
+        const cleaned = cleanPlaceholder(String(data.latex || ''))
+        if (!cleaned) {
+          sawError = true
+          stage.value = '没有识别出可用公式，请调整笔迹后重试或改用公式键盘'
+          recognizing.value = false
+          return
+        }
+        resultLatex.value = cleaned
+        confidence.value = Number(data.confidence) || 0
+        if (data?.model) modelName.value = String(data.model)
+        gotResult = true
+        stage.value = '识别完成，请在右侧审查'
+        recognizing.value = false
+      } else if (event === 'error') {
+        /* 后端诚实失败（额度/超时/模型不可用）——如实呈现，绝不返回猜测结果 */
+        sawError = true
         stage.value = data?.message || '识别失败，请稍后重试或改用公式键盘'
+        recognizing.value = false
+      } else if (event === 'done') {
+        recognizing.value = false
+        if (!gotResult && !sawError) {
+          stage.value = '识别未完成，请调整笔迹后重试或改用公式键盘'
+          if (previousLatex !== null) resultLatex.value = previousLatex
+        }
       }
-      else if (event === 'done') {
-        stage.value = data?.finish_reason && data.finish_reason !== 'stop'
-          ? data?.finish_reason === 'dependency_missing'
-            ? '识别服务未就绪（后端如实返回）——可改用语音公式或公式键盘'
-            : `识别未完成（${data.finish_reason}）`
-          : '识别完成，请在右侧审查'
-      }
+    })
+    sseCtrl = ctrl
+    // v3Sse 的同步返回不代表流成功；HTTP/连接错误只在 finished 上体现。
+    void ctrl.finished?.catch(() => {
+      if (seq !== recognizeSeq) return
+      sawError = true
+      recognizing.value = false
+      stage.value = '识别连接失败，请稍后重试或改用公式键盘'
+      if (previousLatex !== null) resultLatex.value = previousLatex
     })
   } catch (e: any) {
     stage.value = e?.message || '识别失败，请检查后端服务'
-  } finally {
     recognizing.value = false
+    if (previousLatex !== null) resultLatex.value = previousLatex
   }
 }
 

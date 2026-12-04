@@ -132,11 +132,12 @@
       "round2/r2-23-plan-figures-view.png"
     ],
     "tests": {
-      "backend": "1418 passed, 18 skipped",
-      "frontend": "129 files / 1296 tests passed",
+      "backend": "1428 passed, 18 skipped",
+      "frontend": "129 files / 1302 tests passed",
       "typecheck": "passed",
       "build": "passed",
-      "browser": "acceptance: 1 expected 409 export revision conflict retried by UI; after sync revision refresh fix, focused sync -> 200, export -> 200, no 409"
+      "browser": "acceptance: 1 expected 409 export revision conflict retried by UI; after sync revision refresh fix, focused sync -> 200, export -> 200, no 409",
+      "hand_ocr": "unit 10 passed; contract 3 passed; frontend v3Draw 38 passed"
     },
     "session_facts": {
       "deck_revision": 23,
@@ -155,6 +156,17 @@
       "教案图带在同步时会移除“源页仍存在但图片已被替换”的旧图；源页被删除时保留（防 deck 删除失联）。"
     ],
     "visual_review": "round2/VISUAL-REVIEW-ROUND2.md",
-    "demo_path": "round2/DEMO-PATH.md"
+    "demo_path": "round2/DEMO-PATH.md",
+    "hand_recognize": {
+      "implementation": "LlmGateway.vision -> deepseek-flash (active_profile=deepseek)",
+      "tests": "unit 10 passed; contract hand-recognize 3 passed; frontend v3Draw 38 passed",
+      "real_call": "real browser: strokes of × -> latex \"\times\", confidence 0.95, model deepseek-flash, done stop",
+      "failure_state": "quota/connection errors return productized error, no fake LaTeX",
+      "screenshots": [
+        "round2/r2-24-hand-ocr-real-success.png",
+        "round2/r2-24-hand-ocr-real-402.png"
+      ],
+      "evidence": "round2/hand-ocr.json"
+    }
   }
 }

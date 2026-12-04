@@ -139,17 +139,64 @@ async def test_ai_element_strict_sequence(client, teacher_token):
 # ---------------- 通道⑤：hand-recognize ----------------
 
 
-async def test_hand_recognize_sequence(client, teacher_token):
+async def test_hand_recognize_sequence(client, teacher_token, monkeypatch):
     """MC 母本无独立 SSE 用例，序列定案 02-ARCH §7.4 — meta → recognizing → result → done。"""
+    import app.domains.draw.router as draw_router
+
+    class _FakeVisionGateway:
+        async def vision(self, image: str, prompt: str, **_kw):
+            assert image.startswith("data:image/png;base64,")
+            assert "手写公式识别器" in prompt
+            return '{"latex":"\\\\frac{x^{2}}{a^{2}}+\\\\frac{y^{2}}{b^{2}}=1","confidence":0.92}'
+
+    monkeypatch.setattr(draw_router, "_build_gateway", lambda: _FakeVisionGateway())
     evs = await _post_sse(
-        client, teacher_token, "/teacher-v3/draw/hand-recognize", {"strokes": 3, "hint": "椭圆标准方程"}
+        client,
+        teacher_token,
+        "/teacher-v3/draw/hand-recognize",
+        {"strokes": [[[10, 10], [80, 80], [120, 40]]], "hint": "椭圆标准方程"},
     )
     seq = seq_of(evs)
     assert seq[0] == "meta"
     assert "recognizing" in seq
     result = next(e for e in evs if e.event == "result")
-    assert result.data["latex"] and 0 < result.data["confidence"] <= 1
+    assert result.data["latex"] == r"\frac{x^{2}}{a^{2}}+\frac{y^{2}}{b^{2}}=1"
+    assert result.data["confidence"] == 0.92
     assert seq[-1] == "done"
+    assert evs[-1].data["finish_reason"] == "stop"
+
+
+async def test_hand_recognize_provider_failure_never_returns_fake_latex(client, teacher_token, monkeypatch):
+    import app.domains.draw.router as draw_router
+
+    class _FailingGateway:
+        async def vision(self, image: str, prompt: str, **_kw):
+            raise RuntimeError("Error code: 402 - Insufficient Balance")
+
+    monkeypatch.setattr(draw_router, "_build_gateway", lambda: _FailingGateway())
+    evs = await _post_sse(
+        client,
+        teacher_token,
+        "/teacher-v3/draw/hand-recognize",
+        {"strokes": [[[10, 10], [80, 80], [120, 40]]]},
+    )
+    seq = seq_of(evs)
+    assert seq == ["meta", "recognizing", "error", "done"]
+    assert not [e for e in evs if e.event == "result"]
+    error = next(e for e in evs if e.event == "error")
+    assert "额度不足" in error.data["message"]
+    assert evs[-1].data["finish_reason"] == "error"
+
+
+async def test_hand_recognize_invalid_strokes_returns_error_stream(client, teacher_token):
+    evs = await _post_sse(
+        client,
+        teacher_token,
+        "/teacher-v3/draw/hand-recognize",
+        {"strokes": "abc"},
+    )
+    assert seq_of(evs) == ["meta", "recognizing", "error", "done"]
+    assert not [e for e in evs if e.event == "result"]
 
 
 # ---------------- 通道⑥：review-pack ----------------

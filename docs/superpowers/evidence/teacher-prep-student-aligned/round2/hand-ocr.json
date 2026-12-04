@@ -1,0 +1,13 @@
+{
+  "real_stage": "识别完成，请在右侧审查",
+  "real_latex": "\\times",
+  "result_ui_label": "视觉模型识别 · deepseek-flash · 请核验",
+  "api": [
+    {
+      "status": 200,
+      "method": "POST",
+      "url": "/api/teacher-v3/draw/hand-recognize"
+    }
+  ],
+  "console_errors": []
+}

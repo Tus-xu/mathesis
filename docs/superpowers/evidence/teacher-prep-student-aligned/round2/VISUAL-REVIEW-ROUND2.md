@@ -49,4 +49,11 @@
 - 响应式：`r2-16` ~ `r2-19`
 - 题库详情：`r2-20` ~ `r2-22`
 - 教案图带：`r2-23`
-- 数据：`round2-acceptance.json`、`round2-visual.json`
+- 手写识别：`r2-24`
+- 数据：`round2-acceptance.json`、`round2-visual.json`、`hand-ocr.json`
+
+## 6. 手写公式识别（追加）
+
+- 真实链路成功：手写 × → 右侧显示「识别结果 · 视觉模型识别 · deepseek-flash · 请核验」，MathField 载入 `\times`，原笔迹保留在左侧（`r2-24-hand-ocr-real-success.png`）；底部阶段条「识别完成，请在右侧审查」。
+- 真实失败态（额度不足历史证据）：底部显示产品化额度提示，右侧不出现 MathField、不出现假 LaTeX（`r2-24-hand-ocr-real-402.png`）。
+- 结论：成功态与失败态均符合“识别不定稿、必须人工核验、失败不造假”的红线。
