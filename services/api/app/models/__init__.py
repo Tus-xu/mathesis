@@ -152,7 +152,7 @@ __all__ = [
     "ErrorRecord",
     # M2 引导式解题
     "TutorSession",
-    # 完整学习旅程（单题学习闭环）
+    # 知识点精学（单题学习闭环）
     "LearningJourney",
     "JourneyAttempt",
     # 体验测试留痕（作品验收：试用反馈 + 身份标注）

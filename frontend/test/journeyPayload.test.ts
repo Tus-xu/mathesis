@@ -146,7 +146,7 @@ describe('完整学习旅程：ChatInput 第三个开关', () => {
     const guided = w.find('.ci-guide-switch')
     expect(guided.attributes('aria-checked')).toBe('true')
     expect(guided.attributes('disabled')).toBeDefined()
-    expect(w.text()).toContain('完整学习旅程')
+    expect(w.text()).toContain('知识点精学')
     w.unmount()
   })
 

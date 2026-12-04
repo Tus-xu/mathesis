@@ -434,7 +434,7 @@ class ChatContext(BaseModel):
     # 联网搜索请求级授权（阶段 6A 预接线）：默认关，单条请求授权，不持久化。
     # v2 未切流期间仅做传输链预接线，不进入旧 chat 内核。
     web_search_opt_in: bool = False
-    # 完整学习旅程（2026-12-03）：默认关；开启时 socratic 新题入口创建/绑定 journey，
+    # 知识点精学（2026-12-03）：默认关；开启时 socratic 新题入口创建/绑定 journey，
     # 并在回答流中下发 journey_status 卡。journey_id 供前端刷新/断线后恢复。
     journey_mode: bool = False
     journey_id: str | None = Field(default=None, max_length=64)
@@ -1078,7 +1078,7 @@ async def _build_chat_stream(
         elif bool(getattr(body.context, "journey_mode", False)) and any(
             m.get("kind") in ("image", "parsed_text") for m in (attachments_meta or [])
         ):
-            # 完整学习旅程 · 图片/文件首题：新会话没有 active tutor，意图路由会把
+            # 知识点精学 · 图片/文件首题：新会话没有 active tutor，意图路由会把
             # “请分析我上传的文件 + 数学图片”判成 chat（实测），从而不创建 journey。
             # 旅程模式下的首份题目附件必须直走 socratic，由识题/引导侧创建 journey。
             log.info("chat.journey_attachment_bootstrap", attachments=len(attachments_meta or []))
@@ -1381,7 +1381,7 @@ async def _reply_events(
     memory_upto: str | None = None,
     kb_citations: list[dict] | None = None,
     question_text: str | None = None,
-    # 完整学习旅程（2026-12-03）：仅 /chat 主入口携带 ChatContext；
+    # 知识点精学（2026-12-03）：仅 /chat 主入口携带 ChatContext；
     # regenerate/edit 无上下文时默认关闭（零变化）。
     journey_context: ChatContext | None = None,
 ) -> AsyncIterator[str]:
@@ -1477,7 +1477,7 @@ async def _reply_events(
         if decision.skill_id == "socratic_solver":
             params["question"] = question_text or user_message
             params["student_intent"] = user_message
-            # 完整学习旅程：开关/恢复 ID 透传（默认关 → journey_mode=False 零变化）
+            # 知识点精学：开关/恢复 ID 透传（默认关 → journey_mode=False 零变化）
             if journey_context is not None:
                 _apply_journey_params(journey_context, params)
             else:

@@ -133,6 +133,16 @@ describe('AgentKnowledgeCard 内容与来源徽标', () => {
     expect(w.text()).toContain('正弦函数的单调区间')
   })
 
+  it('服务端自动知识卡默认折叠，避免把作答卡推出首屏', async () => {
+    const w = track(mount(AgentKnowledgeCard, {
+      props: { card: knowledgeCard({ auto: true }) },
+    }))
+    expect((w.find('.sk-body').element as HTMLElement).style.display).toBe('none')
+    expect(w.find('.sk-toggle').text()).toContain('展开')
+    await w.find('.sk-toggle').trigger('click')
+    expect((w.find('.sk-body').element as HTMLElement).style.display).not.toBe('none')
+  })
+
   it('展开/收起切换正文；「回到题目」emit dismiss 并本地收起', async () => {
     const w = track(mount(AgentKnowledgeCard, { props: { card: knowledgeCard() } }))
     expect(w.find('.sk-body').exists()).toBe(true)

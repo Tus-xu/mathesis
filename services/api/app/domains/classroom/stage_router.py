@@ -170,6 +170,7 @@ ${solution_context}
 
 【题目一致性硬纪律】
 - 所有例题、求导、表格、图像、结论必须围绕上述唯一题目；禁止把其他函数/其他题目作为本课主例。
+- 若本课题目不含函数/导数，禁止出现 f(x)、f'(x)、导数、临界点、极值等无关内容。
 - 若给出了权威解答，必须沿用其关键步骤和最终答案；禁止另起解法或给出不同答案。
 - 只有标题含“易错/辨析”的页面可以引用其他函数作为反例，且必须明确标注“反例”，不得替换本课主例。
 - 若“本课唯一题目”为空，则按本页大纲主题独立讲解。
@@ -623,10 +624,6 @@ def _norm_color(value: object, default: str) -> str:
     return str(value or default) if _COLOR_RE.match(str(value or "")) else default
 
 
-
-
-
-
 def _conic_params_from_claims(conic: dict, coordinates: dict | None = None) -> dict | None:
     """geometry_claims.conic → FigureConicInteractive 的 2D 参数。"""
     if not isinstance(conic, dict):
@@ -710,11 +707,7 @@ def _ensure_conic_curves(figure: dict, conic: dict) -> None:
     b = max(b, 0.2)
     latex = str(conic.get("latex") or "")
     compact = latex.replace(r"\dfrac", "").replace(r"\frac", "").replace(" ", "")
-    axis_y = (
-        "y^2" in compact
-        and "x^2" in compact
-        and compact.find("y^2") < compact.find("x^2")
-    )
+    axis_y = "y^2" in compact and "x^2" in compact and compact.find("y^2") < compact.find("x^2")
     is_ellipse = "+" in compact and "-" not in compact.split("=")[0]
     curves: list[dict] = []
     if is_ellipse:
@@ -746,7 +739,9 @@ def _ensure_conic_curves(figure: dict, conic: dict) -> None:
                     if abs(point[0]) <= 10 and abs(point[1]) <= 10:
                         pts.append(point)
                 if len(pts) >= 2:
-                    curves.append({"kind": "polyline", "points": pts, "closed": False, "color": "#ef4444"})
+                    curves.append(
+                        {"kind": "polyline", "points": pts, "closed": False, "color": "#ef4444"}
+                    )
     if curves:
         figure["curves"] = curves
 
@@ -1281,16 +1276,12 @@ class SessionCreateRequest(BaseModel):
     source_ref: dict | None = (
         None  # 原件留存 {filename, page, region, raw_meta, status, retry_reason}
     )
-    # 完整学习旅程：绑定 journey 时以 journey.problem_text 作为生成主题
+    # 知识点精学：绑定 journey 时以 journey.problem_text 作为生成主题
     journey_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _need_source(self) -> SessionCreateRequest:
-        if (
-            self.course_id is None
-            and self.journey_id is None
-            and not (self.topic or "").strip()
-        ):
+        if self.course_id is None and self.journey_id is None and not (self.topic or "").strip():
             raise ValueError(
                 "course_id、journey_id 与 topic 至少提供一个（OpenMAIC 语义：输入主题即可生成）"
             )
@@ -1627,12 +1618,10 @@ async def _gen_slide_content(
             "outline_json": outline,
             "knowledge_cards": knowledge_cards[:1500],
             "problem_context": (
-                problem_text.strip()[:2000]
-                or "（无固定题目：按本页大纲主题独立讲解）"
+                problem_text.strip()[:2000] or "（无固定题目：按本页大纲主题独立讲解）"
             ),
             "solution_context": (
-                solution_context.strip()[:2000]
-                or "（无权威解答：按本课题目独立推导）"
+                solution_context.strip()[:2000] or "（无权威解答：按本课题目独立推导）"
             ),
         }
         if extra_instruction:
@@ -2725,7 +2714,18 @@ def _normalize_math_expr(text: str) -> str:
     s = s.replace("\\cdot", "*").replace("\\times", "*")
     s = s.replace("−", "-").replace("–", "-").replace("—", "-")
     s = s.replace("⅓", "1/3").replace("⅔", "2/3").replace("⅕", "1/5")
-    sup = {"⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9"}
+    sup = {
+        "⁰": "0",
+        "¹": "1",
+        "²": "2",
+        "³": "3",
+        "⁴": "4",
+        "⁵": "5",
+        "⁶": "6",
+        "⁷": "7",
+        "⁸": "8",
+        "⁹": "9",
+    }
     s = "".join(sup.get(ch, ch) for ch in s)
     s = s.replace("^", "")
     s = _re.sub(r"[${}\s]", "", s)
@@ -2788,7 +2788,7 @@ def journey_problem_drift(slide: dict | Any, problem_text: str) -> str | None:
 def evaluate_journey_classroom_gate(
     session: ClassroomSession | Any,
 ) -> tuple[bool, str | None]:
-    """学习旅程金标就绪门（独立于旧 ``ready``）。
+    """知识点精学金标就绪门（独立于旧 ``ready``）。
 
     只有同时满足以下条件，课堂才可作为旅程的可交付课堂：
     - 会话状态为 ready；
@@ -2851,8 +2851,7 @@ def evaluate_journey_classroom_gate(
         # 分式/坐标的规范形会保留括号：不能只拿去掉括号的期望值去比带括号的
         # 课堂文本（\frac{4}{3} → ((4)/(3))），否则合法的 e=4/3 永远误判漂移。
         matched = bool(expected) and (
-            expected in slide_text
-            or (bool(expected_loose) and expected_loose in slide_loose)
+            expected in slide_text or (bool(expected_loose) and expected_loose in slide_loose)
         )
         if not matched:
             return False, f"solution_mismatch:{final_answer[:60]}"
@@ -2980,10 +2979,9 @@ async def _run_generation_inner(session_id: str) -> None:
             source_ref = dict(session.source_ref or {})
             parsed_source_text = await _load_parsed_source_text(source_ref, db)
             # 旅程课堂：用完整原题（不截断）作为生成主题；description 为补充要求
-            generation_topic = (
-                str(source_ref.get("journey_problem_text") or "").strip()
-                or resolve_generation_topic(session.title, parsed_source_text)
-            )
+            generation_topic = str(
+                source_ref.get("journey_problem_text") or ""
+            ).strip() or resolve_generation_topic(session.title, parsed_source_text)
             # 旅程课堂：把完整原题下发给每一页内容生成，禁止页间换题/换函数
             page_problem_text = (
                 str(source_ref.get("journey_problem_text") or "").strip()
@@ -3002,7 +3000,9 @@ async def _run_generation_inner(session_id: str) -> None:
                     assertion = str(step.get("assertion") or "").strip()
                     reason = str(step.get("reason") or "").strip()
                     if assertion:
-                        solution_lines.append(f"{idx}. {assertion}" + (f"（{reason}）" if reason else ""))
+                        solution_lines.append(
+                            f"{idx}. {assertion}" + (f"（{reason}）" if reason else "")
+                        )
             page_solution_text = "\n".join(solution_lines)[:3000]
             generation_description = str(source_ref.get("description") or "").strip()
             if page_solution_text:
@@ -3341,9 +3341,7 @@ async def _run_generation_inner(session_id: str) -> None:
                         "status": vstatus,
                         "detail": vdetail,
                     }
-                has_failed = any(
-                    v and v.get("status") == "failed" for v in per_slide_verification
-                )
+                has_failed = any(v and v.get("status") == "failed" for v in per_slide_verification)
                 session.slides = [s for s in slides if s is not None]
                 session.verification = {
                     "overall": (
@@ -3352,9 +3350,7 @@ async def _run_generation_inner(session_id: str) -> None:
                         else (
                             "needs_review"
                             if any(
-                                v["status"] == "needs_review"
-                                for v in per_slide_verification
-                                if v
+                                v["status"] == "needs_review" for v in per_slide_verification if v
                             )
                             else "verified"
                         )
@@ -3542,7 +3538,7 @@ async def create_session(
 ):
     """创建 AI 数学课堂会话（OpenMAIC 语义：topic 即可；course_id 可选增强）
 
-    完整学习旅程扩展：携带 journey_id 时校验归属，以 journey.problem_text 作为
+    知识点精学扩展：携带 journey_id 时校验归属，以 journey.problem_text 作为
     生成主题（完整原题，不截断），description 写入 source_ref 供生成使用；
     会话 commit 后绑定旅程，旅程进入 classroom_pending（等金标就绪门）。
     """
@@ -3659,7 +3655,7 @@ async def complete_session(
     - `LEARNING_JOURNEY_ENABLED=0` 时直接拒绝，绝不写完成事实（review-findings #8）。
     """
     if not settings.learning_journey_enabled:
-        return ApiResponse(code=50300, message="学习旅程功能未启用", data=None)
+        return ApiResponse(code=50300, message="知识点精学功能未启用", data=None)
     user_id = uuid.UUID(user["sub"])
     session = await db.get(ClassroomSession, session_id)
     if session is None or session.user_id != user_id or session.deleted_at is not None:
@@ -3680,12 +3676,10 @@ async def complete_session(
         )
     ).scalar_one_or_none()
     if journey is None:
-        return ApiResponse(code=40400, message="课堂未绑定学习旅程", data=None)
+        return ApiResponse(code=40400, message="课堂未绑定知识点精学", data=None)
 
     try:
-        updated = await journey_service.complete_classroom(
-            db, journey, at=datetime.now(UTC)
-        )
+        updated = await journey_service.complete_classroom(db, journey, at=datetime.now(UTC))
     except JourneyConflict as exc:
         await db.rollback()
         return ApiResponse(code=40901, message=str(exc), data=None)
@@ -4216,7 +4210,9 @@ async def _regen_single_slide_task(session_id: str, order: int, user_id: str) ->
             solution_lines: list[str] = []
             if isinstance(solution_ctx, dict):
                 if str(solution_ctx.get("final_answer") or "").strip():
-                    solution_lines.append(f"最终答案：{str(solution_ctx.get('final_answer')).strip()}")
+                    solution_lines.append(
+                        f"最终答案：{str(solution_ctx.get('final_answer')).strip()}"
+                    )
                 for idx, step in enumerate(solution_ctx.get("steps") or [], start=1):
                     if isinstance(step, dict) and str(step.get("assertion") or "").strip():
                         solution_lines.append(f"{idx}. {str(step.get('assertion')).strip()}")

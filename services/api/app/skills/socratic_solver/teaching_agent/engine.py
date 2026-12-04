@@ -155,6 +155,16 @@ _CARD_INTENT_RE = re.compile(
     r"知识卡|卡片|知识回顾|补一补|放一张|来一张|给你一张|展示一下|讲一讲|解释一下"
 )
 _QUESTION_RE = re.compile(r"[?？]|写出来|是多少|是什么|求什么|告诉我|试着|定一下|算一下")
+# 导师常用“请判断/化简/证明/填入/画出…”等祈使句，而不是问号。
+# 设计器失败时若不识别这些动作，就会出现“有任务但没有作答卡”的断点。
+_REPLY_ACTION_RE = re.compile(
+    r"写出|写下|求出|求值|计算|算一算|判断|选择|填入|填空|补全|化简|证明|比较|"
+    r"画出|列出|说出|指出|找出|完成|推导|验证|说明|表示|表达|代入|展开|分解|"
+    r"作图|试|定一下|是多少|是什么|求什么|求"
+)
+_CLOSE_OR_DEMO_RE = re.compile(
+    r"完整示范|以上是完整|先看一张知识卡|本题到这里|已经收口|本次引导完成"
+)
 
 
 _DESIGN_FORMS = frozenset({"choice", "binary", "expr_input", "cloze"})
@@ -224,19 +234,24 @@ def _parse_design_json(raw: str | None) -> dict | None:
     for candidate in candidates:
         if not candidate:
             continue
-        try:
-            value = g4long.parse_json_object(candidate)
-            if isinstance(value, dict):
-                return value
-        except ValueError:
-            start, end = candidate.find("{"), candidate.rfind("}")
-            if 0 <= start < end:
-                try:
-                    value = g4long.parse_json_object(candidate[start : end + 1])
-                    if isinstance(value, dict):
-                        return value
-                except ValueError:
-                    pass
+        # 交互设计器 prompt 里常直接写 LaTeX（\sin、\frac、\sqrt）；
+        # 未转义反斜杠会让 json.loads 失败或把 \frac 变成换页符 + rac。
+        # 与主回合 contracts._extract_object 使用同一修复，不能另起解析器。
+        variants = (candidate, contracts._repair_latex_json(candidate))
+        for value_text in variants:
+            try:
+                value = g4long.parse_json_object(value_text)
+                if isinstance(value, dict):
+                    return value
+            except ValueError:
+                start, end = value_text.find("{"), value_text.rfind("}")
+                if 0 <= start < end:
+                    try:
+                        value = g4long.parse_json_object(value_text[start : end + 1])
+                        if isinstance(value, dict):
+                            return value
+                    except ValueError:
+                        pass
     return None
 
 
@@ -521,18 +536,80 @@ async def _verify_student_evidence(
 
 
 def _should_emit_knowledge(
-    output: contracts.TurnOutput, student_message: str, record_student: bool, st: dict
+    output: contracts.TurnOutput,
+    student_message: str,
+    record_student: bool,
+    st: dict,
+    *,
+    allow_auto: bool = False,
 ) -> bool:
     """知识卡是否下发由模型决定（knowledge_request），这里只做会话级预算闸门。
 
     不在服务端用关键词猜测“学生是不是想要知识卡”：主模型或结构化决策器已经
     看过完整上下文并给出 knowledge_request；关键词匹配只应作为模型失败后的
-    最后兜底，不能覆盖模型明确选择的“不需要卡”。
+    最后兜底，不能覆盖模型明确选择的“不需要卡”。``allow_auto`` 仅用于首回合
+    由服务端发起的一次真实教材回溯（仍由 build_card 决定有无内容）。
     """
-    if not record_student:
+    if not record_student and not allow_auto:
         return False
     budget = st.get("budget") if isinstance(st.get("budget"), dict) else {}
     return int(budget.get("knowledge_cards") or 0) < 2
+
+
+_AUTO_TOPIC_TERMS = (
+    "双曲线",
+    "椭圆",
+    "抛物线",
+    "离心率",
+    "导数",
+    "单调",
+    "极值",
+    "数列",
+    "概率",
+    "三角函数",
+    "向量",
+    "立体几何",
+    "解析几何",
+    "函数",
+)
+
+
+def _auto_knowledge_request(st: dict, record_student: bool) -> dict | None:
+    """首回合尝试一次真实知识卡；只给 query，内容仍由教材/RAG 决定。
+
+    不是每轮都发，也不关键词猜测：仅 journey 开场一次；没有教材命中时
+    build_card 返回 None，引擎不发空壳。标记 ``knowledge_auto_tried`` 防止
+    同一会话反复消耗模型/检索。query 优先知识点词，避免把整道题丢给检索后
+    命中相邻主题（实测双曲线题曾召回“抛物线的定义”）。
+    """
+    if record_student or st.get("knowledge_auto_tried"):
+        return None
+    problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+    problem_text = _text(problem.get("text"))
+    focus = _text(st.get("focus"))
+    terms = [term for term in _AUTO_TOPIC_TERMS if term in problem_text]
+    if terms:
+        query = " ".join(terms[:3]) + " 定义"
+    elif len(focus) >= 4:
+        query = focus
+    else:
+        query = problem_text
+    if len(query) < 4:
+        return None
+    st["knowledge_auto_tried"] = True
+    return {"query": query[:300], "reason": "journey_open_knowledge"}
+
+
+def _knowledge_relevant_to_problem(card: dict, problem_text: str) -> bool:
+    """自动知识卡相关性闸门：题目有明确主题词时，卡片正文必须至少命中一个。
+
+    只约束服务端自动发起的卡；学生主动问别的概念（例如三角题里问椭圆）不受限。
+    """
+    terms = [term for term in _AUTO_TOPIC_TERMS if term in (problem_text or "")]
+    if not terms:
+        return True
+    blob = json.dumps(card or {}, ensure_ascii=False)
+    return any(term in blob for term in terms)
 
 
 def _infer_knowledge_request(output: contracts.TurnOutput, student_message: str, st: dict) -> None:
@@ -558,26 +635,42 @@ def _infer_knowledge_request(output: contracts.TurnOutput, student_message: str,
     logger.info("teaching_agent.knowledge_request_inferred", query=query[:80])
 
 
-def _fallback_interaction(output: contracts.TurnOutput) -> contracts.InteractionProposal | None:
+def _fallback_interaction(
+    output: contracts.TurnOutput, st: dict | None = None
+) -> contracts.InteractionProposal | None:
     """交互设计器失败时保证仍有一个可作答组件（通用式子输入卡）。
 
     这是失败兜底，不是教学内容生成：优先取导师回复中最后一个问句作为 prompt；
     没有明显问句则不硬塞卡。提交后由既有 expr_input 判答链处理（unknown 也诚实返回）。
     """
     text = _text(output.reply_md)
-    if not text or not _QUESTION_RE.search(text):
+    if not text or not (_QUESTION_RE.search(text) or _REPLY_ACTION_RE.search(text)):
+        return None
+    if _CLOSE_OR_DEMO_RE.search(text) and not _QUESTION_RE.search(text):
         return None
     sentences = [item.strip() for item in re.split(r"(?<=[。！？!?])", text) if item.strip()]
     prompt = next(
-        (item for item in reversed(sentences) if _QUESTION_RE.search(item)),
+        (
+            item
+            for item in reversed(sentences)
+            if _QUESTION_RE.search(item) or _REPLY_ACTION_RE.search(item)
+        ),
         sentences[-1] if sentences else "",
     )
     if len(prompt) < 6:
         return None
+    spec: dict = {"prompt": prompt[:300]}
+    if isinstance(st, dict):
+        milestone = _focus_milestone(st) or {}
+        facts = [_text(fact) for fact in (milestone.get("required_facts") or []) if _text(fact)]
+        if facts:
+            # 私有期望值只进 private spec，卡片公开快照会剥离；用于交互判答，
+            # 不把答案提前发给学生。
+            spec["expected"] = facts[0][:300]
     return contracts.InteractionProposal(
         form="expr_input",
         prompt=prompt[:300],
-        spec={"prompt": prompt[:300]},
+        spec=spec,
         allow_text_fallback=True,
     )
 
@@ -897,15 +990,19 @@ async def _generate_two_call(
 
     data: dict | None = None
     if isinstance(raw, str) and raw.strip():
-        try:
-            data = g4long.parse_json_object(raw.strip())
-        except ValueError:
-            start, end = raw.find("{"), raw.rfind("}")
-            if 0 <= start < end:
-                try:
-                    data = g4long.parse_json_object(raw[start : end + 1])
-                except ValueError:
-                    data = None
+        raw_text = raw.strip()
+        for variant in (raw_text, contracts._repair_latex_json(raw_text)):
+            try:
+                data = g4long.parse_json_object(variant)
+                break
+            except ValueError:
+                start, end = variant.find("{"), variant.rfind("}")
+                if 0 <= start < end:
+                    try:
+                        data = g4long.parse_json_object(variant[start : end + 1])
+                        break
+                    except ValueError:
+                        data = None
     if isinstance(data, dict):
         data["reply_md"] = reply_text
         candidate = contracts.parse_turn_output(json.dumps(data, ensure_ascii=False))
@@ -1135,6 +1232,24 @@ def _choice_texts(spec: dict) -> list[str]:
     return texts
 
 
+def _choice_matches_text(spec: dict, message: str) -> bool:
+    """学生文本是否精确点中已有选项（用于“已提交但判答 unknown”的场景）。"""
+    target = normalize_claim(_text(message))
+    if not target:
+        return False
+    options = spec.get("options")
+    if isinstance(options, list):
+        for option in options:
+            if isinstance(option, dict):
+                values = (option.get("id"), option.get("text"), option.get("label"))
+            else:
+                values = (option,)
+            for value in values:
+                if _text(value) and normalize_claim(_text(value)) == target:
+                    return True
+    return False
+
+
 def _pending_from(interaction: contracts.InteractionProposal) -> dict:
     form = _text(interaction.form)
     spec = dict(interaction.spec or {})
@@ -1298,7 +1413,9 @@ async def _submitted_interaction(
     if pending and _text(pending.get("form")) == "choice" and message:
         private = pending.get("private") if isinstance(pending.get("private"), dict) else {}
         candidate = judge_interaction("choice", private, {"text": message})
-        if candidate.get("verdict") != "unknown":
+        if candidate.get("verdict") != "unknown" or _choice_matches_text(private, message):
+            # 精确点中选项时，即使判答器返回 unknown，也已发生“提交”这一事实；
+            # 必须允许替换旧卡，否则下一步会变成无卡文本回合。
             candidate["source"] = "interaction"
             return candidate, True
     return None, False
@@ -1373,6 +1490,35 @@ async def _seed_milestones_before_turn(executor: Any, ctx: Any, st: dict, plan: 
         )
 
 
+async def _ensure_profile_text(ctx: Any, st: dict) -> str:
+    """懒加载真实学情画像（每会话一次，失败静默为空）。
+
+    复用 ``learning_profile`` 聚合服务（mastery/error_records/streak），不新建
+    画像内核；没有数据时返回空串，模型按普通题目教学，不伪造学情。
+    """
+    cached = _text(st.get("learning_profile_text"))
+    if cached:
+        return cached
+    if st.get("learning_profile_loaded"):
+        return ""
+    try:
+        from app.services.learning_profile import get_learning_profile_service  # noqa: PLC0415
+
+        text = await get_learning_profile_service().build_profile_card_text(
+            getattr(ctx, "db", None),
+            getattr(ctx, "user_id", ""),
+            role=_text(getattr(ctx, "user_role", "")) or "student",
+        )
+    except Exception as exc:  # noqa: BLE001 - 画像失败不阻断教学
+        logger.info("teaching_agent.learning_profile_failed", error=str(exc)[:160])
+        text = ""
+    text = _text(text)
+    st["learning_profile_loaded"] = True
+    if text:
+        st["learning_profile_text"] = text[:2000]
+    return text
+
+
 async def _turn_events(
     executor: Any,
     session: Any,
@@ -1425,6 +1571,7 @@ async def _turn_events(
             logger.warning("teaching_agent.history_load_failed", error=str(exc)[:200])
             history, history_meta = [], {"loaded": 0, "reason": "exception"}
         logger.info("teaching_agent.context_history", **history_meta)
+    profile_text = await _ensure_profile_text(ctx, st)
     messages = build_messages(
         st,
         context_plan,
@@ -1432,6 +1579,7 @@ async def _turn_events(
         judge_result=judge_result,
         history=history,
         history_meta=history_meta,
+        profile_text=profile_text,
     )
     output = await _generate_turn(
         executor,
@@ -1483,7 +1631,7 @@ async def _turn_events(
             and record_student
             and _retry_failures(st) < RETRY_DEMO_AT
         ):
-            fallback_interaction = _fallback_interaction(fallback_output)
+            fallback_interaction = _fallback_interaction(fallback_output, st)
             if fallback_interaction is not None:
                 fallback_output.interaction = fallback_interaction
                 logger.warning(
@@ -1513,6 +1661,7 @@ async def _turn_events(
             yield _card(fallback_card)
         return
 
+    previous_pending = st.get("pending_interaction")
     output = await _design_interaction(
         executor,
         ctx,
@@ -1524,16 +1673,43 @@ async def _turn_events(
             st, judge_result, output, record_student=record_student
         ),
     )
-
-    # 硬性收口：连续失败 3 次后不再允许新微步骤卡。模型仍应示范/收口；
-    # 这里只阻断“继续拆小步骤”的结构性循环，不替模型编造示范内容。
-    if _retry_failures(st) >= RETRY_DEMO_AT and output.interaction is not None:
-        logger.warning(
-            "teaching_agent.retry_budget_suppress_card",
-            failures=_retry_failures(st),
-            prompt=_text(output.interaction.prompt)[:120],
-        )
+    # free_text 不是卡片；assemble/cloze 缺 spec 也不可用。设计器失败时这些
+    # 半成品会残留成 output.interaction，让后续兜底误以为“已有卡”。先归一为 None。
+    if output.interaction is not None and not _interaction_usable(output.interaction):
         output.interaction = None
+    # 设计器失败/返回不可用 JSON 时，正常回复路径也必须留下可作答入口；
+    # 否则学生只能看到一段文字（实测点选卡提交后下一回合直接无卡）。
+    finish_status = _text((output.finish_proposal or {}).get("status")).lower()
+    if (
+        output.interaction is None
+        and not isinstance(st.get("pending_interaction"), dict)
+        and _text(st.get("status")) not in {"complete", "revealed"}
+        and finish_status not in {"complete", "revealed"}
+        and (record_student or int((st.get("budget") or {}).get("turns") or 0) == 0)
+    ):
+        fallback_interaction = _fallback_interaction(output, st)
+        if fallback_interaction is not None:
+            output.interaction = fallback_interaction
+            logger.warning(
+                "teaching_agent.interaction_fallback",
+                form="expr_input",
+                prompt=_text(fallback_interaction.prompt)[:120],
+                source="design_unavailable",
+            )
+    # 设计器失败且没有可生成的新卡时，恢复学生原来待作答的卡，不能把
+    # “提问/插话”变成“卡消失”。已完成/已揭示时按收口语义清空，不恢复。
+    if (
+        output.interaction is None
+        and isinstance(previous_pending, dict)
+        and not isinstance(st.get("pending_interaction"), dict)
+        and _text(st.get("status")) not in {"complete", "revealed"}
+        and finish_status not in {"complete", "revealed"}
+    ):
+        st["pending_interaction"] = previous_pending
+
+    # 连续失败 3 次后不再“只发卡不示范”；但学生仍需一个可作答入口。
+    # 旧逻辑在这里把卡直接清空，实测造成“导师问‘写出来’但页面无卡”。
+    # 现在保留设计器/兜底卡，由 retry_directive 约束导师先示范/升级提示。
 
     # 服务端判答：
     # - 交互提交已由 judge_interaction 判定；
@@ -1669,7 +1845,9 @@ async def _turn_events(
         student_message=student_message,
     )
     if finish_gate is None:
-        evidence_gate = evaluate_finish(st, final_answer=final_answer, student_message=student_message)
+        evidence_gate = evaluate_finish(
+            st, final_answer=final_answer, student_message=student_message
+        )
         if evidence_gate.get("allowed"):
             for milestone in st.get("milestones") or []:
                 if isinstance(milestone, dict) and milestone.get("assistance") != "revealed":
@@ -1701,7 +1879,7 @@ async def _turn_events(
             not isinstance(pending_now, dict) or _text(output.assessment.status) == "attempt"
         )
         if can_replace:
-            fallback_interaction = _fallback_interaction(output)
+            fallback_interaction = _fallback_interaction(output, st)
             if fallback_interaction is not None:
                 output.interaction = fallback_interaction
                 logger.warning(
@@ -1744,9 +1922,7 @@ async def _turn_events(
             # revealed 也是真实收口（学生看过答案），必须落终态，
             # 否则 TutorSession 永远 active，旅程无法进入课堂。
             if hasattr(session, "status"):
-                session.status = (
-                    "completed" if finish_gate.get("allowed") else "revealed"
-                )
+                session.status = "completed" if finish_gate.get("allowed") else "revealed"
             if hasattr(session, "completed_at"):
                 from datetime import UTC, datetime
 
@@ -1794,11 +1970,19 @@ async def _turn_events(
         and _text(output.assessment.observed) == "natural_language_fallback"
     ):
         _infer_knowledge_request(output, student_message, st)
+    auto_knowledge = False
+    if not output.knowledge_request:
+        auto_request = _auto_knowledge_request(st, record_student)
+        if auto_request is not None:
+            output.knowledge_request = auto_request
+            auto_knowledge = True
     knowledge_request = output.knowledge_request
     if (
         isinstance(knowledge_request, dict)
         and knowledge_request
-        and _should_emit_knowledge(output, student_message, record_student, st)
+        and _should_emit_knowledge(
+            output, student_message, record_student, st, allow_auto=auto_knowledge
+        )
     ):
         try:
             card = await build_knowledge_card(
@@ -1808,10 +1992,21 @@ async def _turn_events(
             logger.warning("teaching_agent.knowledge_card_failed", error=str(exc)[:200])
             card = None
         if isinstance(card, dict) and _text(card.get("body_md")):
-            card.setdefault("card_type", "socratic_knowledge")
-            card["session_id"] = str(session.id)
-            st["budget"]["knowledge_cards"] = int(st["budget"].get("knowledge_cards") or 0) + 1
-            knowledge_card = card
+            problem = st.get("problem") if isinstance(st.get("problem"), dict) else {}
+            if auto_knowledge and not _knowledge_relevant_to_problem(
+                card, _text(problem.get("text"))
+            ):
+                logger.info(
+                    "teaching_agent.knowledge_auto_irrelevant",
+                    query=_text(knowledge_request.get("query"))[:120],
+                )
+                card = None
+            if isinstance(card, dict):
+                card.setdefault("card_type", "socratic_knowledge")
+                card["auto"] = bool(auto_knowledge)
+                card["session_id"] = str(session.id)
+                st["budget"]["knowledge_cards"] = int(st["budget"].get("knowledge_cards") or 0) + 1
+                knowledge_card = card
 
     knowledge_figure_types = set()
     if knowledge_card is not None:

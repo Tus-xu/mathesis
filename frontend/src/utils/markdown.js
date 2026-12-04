@@ -7,7 +7,7 @@ import { marked } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
-import { mergeNestedMath } from '@/utils/latex'
+import { mergeNestedMath, normalizeCompactLatex } from '@/utils/latex'
 // 常用语言子集（控制包体）
 import javascript from 'highlight.js/lib/languages/javascript'
 import typescript from 'highlight.js/lib/languages/typescript'
@@ -128,7 +128,7 @@ function normalizeOcrArtifacts(s) {
 
 /** 渲染单段 markdown → 消毒后 HTML（失败回退源码转义，绝不白屏） */
 export function renderMarkdown(src, { streamingTail = false, imgMode = 'question' } = {}) {
-  let s = normalizeOcrArtifacts(src || '') // OCR 答案空位/转义美元先归一
+  let s = normalizeCompactLatex(normalizeOcrArtifacts(src || '')) // 紧凑/非法 TeX 先归一
     .replace(/\\{2,}([a-zA-Z])/g, '\\$1') // P1：\\lg、\\sin 等双反斜杠+字母 → 单反斜杠（KaTeX 中 \\ 是换行命令，否则渲染乱码）
   s = normalizeDisplayMath(s) // \[...\] / latex 围栏 / 高置信裸数学围栏 → $$...$$
   s = s

@@ -1,4 +1,4 @@
-"""完整学习旅程 · 变式 / 服务端判答 / 学习报告 API（Task 5）
+"""知识点精学 · 变式 / 服务端判答 / 学习报告 API（Task 5）
 
 端点：
 - POST /api/journeys/{journey_id}/variant    基于原题生成 1 道针对性变式
@@ -55,6 +55,7 @@ from app.services import learning_journey as journey_service
 from app.services.learning_journey import JourneyConflict
 from app.skills.base import SkillContext
 from app.skills.registry import get_skill_registry
+from app.skills.socratic_solver.teaching_agent.state import display_milestone_label
 
 logger = structlog.get_logger(__name__)
 
@@ -86,14 +87,14 @@ def _ensure_enabled() -> None:
             detail={
                 "code": 50300,
                 "error_key": "LEARNING_JOURNEY_DISABLED",
-                "message": "学习旅程功能未启用",
+                "message": "知识点精学功能未启用",
             },
         )
 
 
 router = APIRouter(
     prefix="/api/journeys",
-    tags=["学习旅程"],
+    tags=["知识点精学"],
     dependencies=[Depends(_ensure_enabled)],
 )
 
@@ -191,7 +192,6 @@ def _build_context_block(journey: LearningJourney, classroom: ClassroomSession |
     return "\n\n".join(parts) + "\n"
 
 
-
 _BANK_KEYWORD_FALLBACK = (
     "双曲线",
     "椭圆",
@@ -268,7 +268,9 @@ async def _find_real_exam_variant(db: AsyncSession, problem_text: str) -> dict[s
         answer = str(row.answer or "").strip().upper()
         if answer not in options:
             continue
-        ordered = [str(options[key]).strip() for key in sorted(options) if str(options[key]).strip()]
+        ordered = [
+            str(options[key]).strip() for key in sorted(options) if str(options[key]).strip()
+        ]
         if len(ordered) < 2:
             continue
         images = row.image if isinstance(row.image, list) else []
@@ -754,6 +756,33 @@ async def journey_report(
             )
         ).scalar_one_or_none()
     guided_done = tutor_session is not None and tutor_session.status == TUTOR_STATUS_COMPLETED
+    tutor_plan = (
+        tutor_session.plan
+        if tutor_session is not None and isinstance(tutor_session.plan, dict)
+        else {}
+    )
+    ta_state = tutor_plan.get("ta") if isinstance(tutor_plan.get("ta"), dict) else {}
+    milestone_labels = [
+        {
+            "label": display_milestone_label(item.get("label"), f"第{index + 1}步"),
+            "status": str(item.get("status") or "open"),
+        }
+        for index, item in enumerate(ta_state.get("milestones") or [])
+        if isinstance(item, dict)
+    ]
+    knowledge_points = [
+        str(item.get("kp_name") or item.get("kp_code") or "")
+        for item in ((tutor_plan.get("knowledge_pack") or {}).get("kg_path") or [])[:6]
+        if isinstance(item, dict) and (item.get("kp_name") or item.get("kp_code"))
+    ]
+    question_summary = {
+        "problem_text": str(journey.problem_text or "")[:1200],
+        "method": str(ta_state.get("active_method") or ""),
+        "milestones": milestone_labels,
+        # 只有真正 completed 才回放最终答案；revealed 只说明看过答案，不能冒充满分。
+        "final_answer": str(tutor_plan.get("final_answer") or "") if guided_done else "",
+        "knowledge_points": list(dict.fromkeys(knowledge_points)),
+    }
 
     attempt = journey.attempt if isinstance(journey.attempt, dict) else None
     stages = [
@@ -801,6 +830,7 @@ async def journey_report(
         "title": journey.title,
         "status": journey.status,
         "milestone": journey.milestone,
+        "question_summary": question_summary,
         "stages": stages,
         "evidence": evidence,
         "classroom": {

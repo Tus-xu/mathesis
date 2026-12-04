@@ -7,7 +7,7 @@
 import { computed } from 'vue'
 import katex from 'katex'
 import DOMPurify from 'dompurify'
-import { mergeNestedMath } from '@/utils/latex'
+import { mergeNestedMath, normalizeCompactLatex } from '@/utils/latex'
 
 const props = defineProps({
   text: { type: String, default: '' },
@@ -59,7 +59,7 @@ function renderPlainText(value) {
  * 任何失败都回退为转义源码，绝不白屏。
  */
 function renderLatex(src) {
-  const s = mergeNestedMath(String(src ?? ''))
+  const s = mergeNestedMath(normalizeCompactLatex(String(src ?? '')))
   let out = ''
   let i = 0
   const n = s.length

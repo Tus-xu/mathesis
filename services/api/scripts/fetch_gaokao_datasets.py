@@ -42,8 +42,10 @@ REPOS = {
         "https://github.com/OpenLMLab/GAOKAO-Bench-Updates.git",
         "GAOKAO-Bench-Updates-main",
         "a606c88ab6039f9282d5135c767e13bc0ec99079",
-        ["Data/GAOKAO-Bench-2023/2023_Math_MCQs.json",
-         "Data/GAOKAO-Bench-2024/2024_Math_MCQs.json"],
+        [
+            "Data/GAOKAO-Bench-2023/2023_Math_MCQs.json",
+            "Data/GAOKAO-Bench-2024/2024_Math_MCQs.json",
+        ],
     ),
     "mm": (
         "https://github.com/OpenMOSS/GAOKAO-MM.git",
@@ -71,7 +73,9 @@ def clone(name: str, dest_root: Path, force: bool) -> Path:
     )
     head = subprocess.run(
         ["git", "-C", str(dest), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     if head != commit:
         print(f"[warn] HEAD {head} != 记录 commit {commit}；数据集已更新，导入前请复核格式")
@@ -85,7 +89,9 @@ def clone(name: str, dest_root: Path, force: bool) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=r"D:/知识库", help="Bench / Updates 克隆根目录")
-    ap.add_argument("--mm-base", default=r"D:/AI对话/_math_question_banks", help="GAOKAO-MM 克隆根目录")
+    ap.add_argument(
+        "--mm-base", default=r"D:/AI对话/_math_question_banks", help="GAOKAO-MM 克隆根目录"
+    )
     ap.add_argument("--force", action="store_true", help="删除已存在目录后重新克隆")
     ap.add_argument("--only", choices=["bench", "updates", "mm"], help="只拉取一个数据集")
     args = ap.parse_args()

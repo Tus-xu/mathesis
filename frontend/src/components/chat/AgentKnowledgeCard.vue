@@ -145,7 +145,9 @@ const props = defineProps({
 // dismiss：底部「回到题目」— 视图层可接真实恢复动作；卡本身只做收起。
 const emit = defineEmits(['dismiss'])
 
-const expanded = ref(true)
+// 服务端自动发起的知识卡默认折叠：标题+来源可见，正文/大图按需展开，
+// 避免把本步作答卡推到首屏之外；学生主动要卡时仍默认展开。
+const expanded = ref(!props.card?.auto)
 const activeLayer = ref(0)
 
 /* ===== 防御性字段读取（历史/旧 payload 缺字段或类型异常不得崩、不得空白卡） ===== */

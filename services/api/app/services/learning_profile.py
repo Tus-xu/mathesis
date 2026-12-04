@@ -328,6 +328,38 @@ class LearningProfileService:
             "domain": domain,
         }
 
+    @staticmethod
+    def public_summary(card: dict | None) -> dict:
+        """画像卡 → 前端可展示的安全摘要（不含完整错题原文以外的隐私字段）。"""
+        if not isinstance(card, dict):
+            return {"available": False, "reason": "no_profile_data"}
+        weak = [
+            {
+                "name": str(item.get("name") or item.get("code") or ""),
+                "mastery": item.get("mastery"),
+                "error_count": item.get("error_count"),
+            }
+            for item in (card.get("weak_top3") or [])[:3]
+            if isinstance(item, dict)
+        ]
+        return {
+            "available": True,
+            "mastery_avg": card.get("mastery_avg"),
+            "mastery_delta_7d": card.get("mastery_delta_7d"),
+            "weak_top3": weak,
+            "error_total": int(card.get("error_total") or 0),
+            "error_recent": int(card.get("error_recent") or 0),
+            "streak_current": int(card.get("streak_current") or 0),
+            "error_items": [
+                {
+                    "brief": str(item.get("brief") or "")[:80],
+                    "wrong": int(item.get("wrong") or 1),
+                }
+                for item in (card.get("error_items") or [])[:3]
+                if isinstance(item, dict) and item.get("brief")
+            ],
+        }
+
     def _format_card(self, card: dict) -> str:
         """画像卡 dict → 注入文本（中文，紧凑）"""
         _ETYPE_ZH = {

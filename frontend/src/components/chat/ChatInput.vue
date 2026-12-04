@@ -76,13 +76,13 @@
         role="switch"
         :aria-checked="guided || journey ? 'true' : 'false'"
         :disabled="journey"
-        :title="journey ? '完整学习旅程已包含引导式解题' : (guided ? '关闭引导式解题' : '开启引导式解题')"
+        :title="journey ? '知识点精学已包含引导式解题' : (guided ? '关闭引导式解题' : '开启引导式解题')"
         @click="!journey && $emit('update:guided', !guided)"
       >
         <span class="ci-guide-track"><span class="ci-guide-thumb"></span></span>
         <span class="ci-guide-label">引导式解题</span>
       </button>
-      <!-- 第三个开关：完整学习旅程（默认关；开启时引导式解题呈受控选中） -->
+      <!-- 第三个开关：知识点精学（默认关；开启时引导式解题呈受控选中） -->
       <button
         type="button"
         class="ci-journey-switch"
@@ -90,11 +90,11 @@
         role="switch"
         data-ci-journey-toggle=""
         :aria-checked="journey ? 'true' : 'false'"
-        :title="journey ? '关闭完整学习旅程' : '开启完整学习旅程：引导 → 个性化课堂 → 变式 → 报告'"
+        :title="journey ? '关闭知识点精学' : '开启知识点精学：引导 → 个性化课堂 → 变式 → 报告'"
         @click="$emit('update:journey', !journey)"
       >
         <UiIcon name="map" :size="14" />
-        <span class="ci-journey-label">完整学习旅程</span>
+        <span class="ci-journey-label">知识点精学</span>
         <span class="ci-journey-state">{{ journey ? '开' : '关' }}</span>
       </button>
       <button
@@ -111,7 +111,7 @@
         <span class="ci-think-label">深度思考</span>
         <span class="ci-think-state">{{ thinking ? '开' : '关' }}</span>
       </button>
-      <span class="ci-guide-hint">{{ journey ? '完整旅程：引导 → 课堂 → 变式 → 报告' : (guided ? '一步步引导，不直接给答案' : '开启后 AI 带你逐步解题') }}</span>
+      <span class="ci-guide-hint">{{ journey ? '知识点精学：引导 → 课堂 → 变式 → 报告' : (guided ? '一步步引导，不直接给答案' : '开启后 AI 带你逐步解题') }}</span>
     </div>
   </div>
 </template>
