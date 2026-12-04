@@ -4,8 +4,26 @@
       <div class="brand-mark">π</div>
       <p class="eyebrow">智学数研</p>
       <h1>一个账号，连接学习、教学与科研</h1>
-      <p>完成手机号验证后，直接进入你选择的学习、教学或科研端口。</p>
-      <ul><li>学生个性化学习与成长画像</li><li>教师备课、课堂与评价闭环</li><li>科研推导验证与知识协作</li></ul>
+      <div class="portal-previews">
+        <div class="portal-item">
+          <p class="portal-label">学生个性化学习与成长画像</p>
+          <div class="portal-shot">
+            <img :src="studentPreview" alt="学生端首页展示" />
+          </div>
+        </div>
+        <div class="portal-item">
+          <p class="portal-label">教师备课、课堂与评价闭环</p>
+          <div class="portal-shot">
+            <img :src="teacherPreview" alt="教师端首页展示" />
+          </div>
+        </div>
+        <div class="portal-item">
+          <p class="portal-label">科研推导验证与知识协作</p>
+          <div class="portal-shot">
+            <img :src="researchPreview" alt="科研端首页展示" />
+          </div>
+        </div>
+      </div>
     </section>
     <section class="auth-card" aria-labelledby="login-title">
       <p class="eyebrow">统一身份认证</p>
@@ -44,6 +62,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import studentPreview from '@/assets/login/student-home.jpg'
+import teacherPreview from '@/assets/login/teacher-home.jpg'
+import researchPreview from '@/assets/login/research-home.jpg'
 import OtpField from '@/components/auth/OtpField.vue'
 import PasswordField from '@/components/auth/PasswordField.vue'
 import PhoneField from '@/components/auth/PhoneField.vue'
@@ -120,14 +141,17 @@ async function submit() {
 </script>
 
 <style scoped>
-.auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(320px, 1fr) minmax(380px, 500px); gap: 72px; align-items: center; padding: 64px max(6vw, 32px); background: radial-gradient(circle at 12% 12%, #fef3c7, transparent 36%), linear-gradient(145deg, #f8fafc, #fff7ed); }
-.auth-intro { max-width: 650px; }
-.brand-mark { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 17px; color: white; font: 900 28px Georgia; background: linear-gradient(135deg, var(--brand), var(--brand2)); box-shadow: var(--shadow-lg); margin-bottom: 24px; }
+.auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(320px, 1fr) minmax(380px, 470px); gap: 56px; align-content: center; align-items: stretch; padding: 48px max(4.5vw, 28px); background: radial-gradient(circle at 12% 12%, #fef3c7, transparent 36%), linear-gradient(145deg, #f8fafc, #fff7ed); }
+.auth-intro { width: 100%; max-width: 960px; display: flex; flex-direction: column; padding-top: clamp(72px, 11vh, 112px); }
+.brand-mark { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 17px; color: white; font: 900 28px Georgia; background: linear-gradient(135deg, var(--brand), var(--brand2)); box-shadow: var(--shadow-lg); margin-bottom: 22px; flex-shrink: 0; }
 .eyebrow { color: var(--brand-deep); font-weight: 800; letter-spacing: .08em; font-size: 12px; text-transform: uppercase; }
-.auth-intro h1 { font-size: clamp(34px, 4vw, 58px); line-height: 1.12; letter-spacing: -.04em; margin: 10px 0 18px; }
-.auth-intro > p { color: var(--ink2); font-size: 17px; max-width: 580px; }
-.auth-intro ul { list-style: none; display: grid; gap: 10px; margin-top: 30px; color: var(--ink2); }
-.auth-intro li::before { content: '✓'; color: var(--ok); font-weight: 900; margin-right: 10px; }
+.auth-intro h1 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.16; letter-spacing: -.03em; margin: 12px 0 0; flex-shrink: 0; }
+.portal-previews { margin-top: auto; padding-top: 28px; border-top: 1px solid rgba(15, 23, 42, 0.08); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.portal-item { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.portal-label { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink2); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.portal-label::before { content: '✓'; color: var(--ok); font-weight: 900; flex-shrink: 0; }
+.portal-shot { width: 100%; aspect-ratio: 16 / 10; background: #ffffff; border: 1px solid rgba(226, 232, 240, .95); border-radius: 14px; padding: 5px; box-shadow: 0 12px 28px rgba(15, 23, 42, .08); overflow: hidden; }
+.portal-shot img { width: 100%; height: 100%; object-fit: contain; border-radius: 9px; display: block; }
 .auth-card { background: rgba(255,255,255,.94); border: 1px solid rgba(226,232,240,.9); border-radius: 26px; padding: 36px; box-shadow: 0 24px 70px rgba(15,23,42,.12); backdrop-filter: blur(18px); }
 .auth-card h2 { font-size: 28px; margin: 4px 0 22px; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; background: var(--bg2); border-radius: 12px; margin-bottom: 24px; }
@@ -141,5 +165,5 @@ async function submit() {
 .submit { width: 100%; height: 46px; font-weight: 700; }
 .error { padding: 9px 12px; background: var(--err-bg); color: var(--err-deep); border-radius: 9px; margin-bottom: 12px; font-size: 13px; }
 .register { text-align: center; margin-top: 20px; color: var(--ink2); }.register a { color: var(--brand-deep); font-weight: 700; }.terms { text-align: center; color: var(--ink3); font-size: 11px; margin-top: 10px; }
-@media (max-width: 820px) { .auth-page { grid-template-columns: 1fr; padding: 28px 18px; gap: 28px; }.auth-intro ul { display: none; }.auth-intro h1 { font-size: 32px; }.auth-card { padding: 26px 22px; } }
+@media (max-width: 960px) { .auth-page { grid-template-columns: 1fr; padding: 28px 18px; gap: 28px; }.auth-intro { align-self: auto; padding-top: 0; }.portal-previews { display: none; }.auth-intro h1 { font-size: 32px; }.auth-card { padding: 26px 22px; } }
 </style>
