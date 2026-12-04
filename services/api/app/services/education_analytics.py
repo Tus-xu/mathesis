@@ -35,6 +35,16 @@ from app.models.student_profile import StudentProfile
 
 SOURCE_STUDENT_LEARNING = "student_learning"
 
+#: `error_records.error_type` 不是数据库枚举，可能混入 LLM 自由文本；
+#: 只允许这五类权威错因进入聚合与 suppressed。
+ERROR_TYPES: tuple[str, ...] = (
+    "concept",
+    "formula",
+    "calculation",
+    "logic",
+    "reading",
+)
+
 #: 数据字典：只描述聚合所用的变量，不含任何学生标识或自由文本。
 VARIABLE_DICTIONARY: list[dict] = [
     {
@@ -206,7 +216,7 @@ async def build_snapshot(
         )
     snapshot_total = int((await db.scalar(snapshot_count_stmt)) or 0)
 
-    # ---------- error_records：只取类型/知识点/学生，不读自由文本 ----------
+    # ---------- error_records：只取白名单错因，不读自由文本 ----------
     error_stmt = select(
         ErrorRecord.user_id,
         ErrorRecord.kp_code,
@@ -215,21 +225,26 @@ async def build_snapshot(
         ErrorRecord.created_at >= start,
         ErrorRecord.created_at < end,
         ErrorRecord.deleted_at.is_(None),
+        ErrorRecord.error_type.in_(ERROR_TYPES),
     )
     if grade_user_ids is not None:
         error_stmt = error_stmt.where(ErrorRecord.user_id.in_(grade_user_ids))
     error_rows = (await db.execute(error_stmt)).all()
 
-    # ---------- 知识点掌握度（快照优先，整体按知识点回退） ----------
+    # ---------- 知识点掌握度（快照优先，整体按知识点回退；NULL mastery 跳过） ----------
     mastery_by_kp: dict[str, dict] = {}
     for user_id, code, name, mastery in mastery_rows:
+        if mastery is None:
+            continue
         entry = mastery_by_kp.setdefault(code, {"name": name, "users": {}})
-        entry["users"][user_id] = float(mastery or 0)
+        entry["users"][user_id] = float(mastery)
 
     snapshot_by_kp: dict[str, dict] = {}
     for user_id, code, mastery, name in latest_snapshots:
+        if mastery is None:
+            continue
         entry = snapshot_by_kp.setdefault(code, {"name": name, "users": {}})
-        entry["users"][user_id] = float(mastery or 0)
+        entry["users"][user_id] = float(mastery)
 
     kp_sources = {**mastery_by_kp, **snapshot_by_kp}
 
@@ -251,14 +266,13 @@ async def build_snapshot(
             }
         )
 
-    # ---------- 错因分布 ----------
-    error_counts: dict[str, int] = {}
-    for _user_id, _kp_code, error_type in error_rows:
-        if error_type:
-            error_counts[error_type] = error_counts.get(error_type, 0) + 1
+    # ---------- 错因分布（按去重学生数，不按事件数） ----------
+    error_users_by_type: dict[str, set[uuid.UUID]] = {}
+    for user_id, _kp_code, error_type in error_rows:
+        error_users_by_type.setdefault(error_type, set()).add(user_id)
     errors: list[dict] = []
-    for error_type in sorted(error_counts):
-        count = error_counts[error_type]
+    for error_type in sorted(error_users_by_type):
+        count = len(error_users_by_type[error_type])
         if count < min_sample:
             suppressed.add(f"error:{error_type}")
             continue
@@ -296,6 +310,10 @@ async def build_snapshot(
             if user_id in prereq_users and prereq_users[user_id] < 0.4
         )
         if not target_users or not prereq_users or count < min_sample:
+            suppressed.add(f"gap:{prereq_code}->{target_code}")
+            continue
+        # 两侧均值都必须达到最小样本量，避免用极少学生的均值计算缺口。
+        if len(target_users) < min_sample or len(prereq_users) < min_sample:
             suppressed.add(f"gap:{prereq_code}->{target_code}")
             continue
         target_avg = sum(target_users.values()) / len(target_users)
@@ -340,11 +358,13 @@ async def build_snapshot(
         by_kp: dict[str, dict[str, float]] = {}
         labels: set[str] = set()
         for code, week_start, avg_mastery, user_count in weekly_rows:
+            if avg_mastery is None:
+                continue
             label = week_start.date().isoformat()
             if int(user_count) < min_sample:
                 suppressed.add(f"trend:{code}:{label}")
                 continue
-            by_kp.setdefault(code, {})[label] = _round(float(avg_mastery or 0))
+            by_kp.setdefault(code, {})[label] = _round(float(avg_mastery))
             labels.add(label)
 
         trend_labels = sorted(labels)
@@ -367,6 +387,22 @@ async def build_snapshot(
     user_ids.update(user_id for user_id, _code, _mastery, _name in latest_snapshots)
     user_ids.update(user_id for user_id, _kp_code, _error_type in error_rows)
 
+    sample_size = len(user_ids)
+    record_count = len(mastery_rows) + snapshot_total + len(error_rows)
+
+    # 全局学生数低于阈值时，整个快照不可用于研究：返回诚实空态。
+    if sample_size < min_sample:
+        return EducationSnapshotPayload(
+            sample_size=sample_size,
+            record_count=record_count,
+            kps_count=0,
+            variables=list(VARIABLE_DICTIONARY),
+            aggregates=_empty_aggregates(),
+            insufficient=True,
+            suppressed=sorted(suppressed),
+            source=SOURCE_STUDENT_LEARNING,
+        )
+
     aggregates = {
         "kps": kps,
         "errors": errors,
@@ -376,8 +412,8 @@ async def build_snapshot(
     has_aggregate = bool(kps or errors or gaps or trend_series)
 
     return EducationSnapshotPayload(
-        sample_size=len(user_ids),
-        record_count=len(mastery_rows) + snapshot_total + len(error_rows),
+        sample_size=sample_size,
+        record_count=record_count,
         kps_count=len(kps),
         variables=list(VARIABLE_DICTIONARY),
         aggregates=aggregates,
@@ -388,10 +424,12 @@ async def build_snapshot(
 
 
 def _user_mastery_pairs(mastery_rows, latest_snapshots):
-    """合并 (user, kp) → mastery；快照最新值覆盖 mastery_records。"""
+    """合并 (user, kp) → mastery；快照最新值覆盖 mastery_records，NULL 跳过。"""
     merged: dict[tuple[uuid.UUID, str], float] = {}
     for user_id, code, _name, mastery in mastery_rows:
-        merged[(user_id, code)] = float(mastery or 0)
+        if mastery is not None:
+            merged[(user_id, code)] = float(mastery)
     for user_id, code, mastery, _name in latest_snapshots:
-        merged[(user_id, code)] = float(mastery or 0)
+        if mastery is not None:
+            merged[(user_id, code)] = float(mastery)
     return merged.items()

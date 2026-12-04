@@ -4,6 +4,9 @@
 - 空库/样本不足 → insufficient，全空聚合，不生成占位数字；
 - 真实种子数据的 kps/errors/gaps/trend 聚合；
 - 小样本知识点按 min_sample 抑制；
+- 前置缺口两侧均值都需达到 min_sample；
+- 错因只接受五类白名单，且按去重学生数统计；
+- 全局样本量不足时整体返回诚实空态；
 - payload 不含任何学生标识或自由文本；
 - grade 过滤只统计对应画像的学生。
 
@@ -226,7 +229,7 @@ async def test_normal_aggregate(db):
     assert kps[prereq.code]["n"] == 32
     assert kps[prereq.code]["mastery"] == pytest.approx(0.35)
 
-    assert payload.aggregates["errors"] == [{"type": "concept", "count": 35}]
+    assert payload.aggregates["errors"] == [{"type": "concept", "count": 32}]
     assert "error:formula" in payload.suppressed
 
     gaps = payload.aggregates["gaps"]
@@ -310,3 +313,72 @@ async def test_grade_filter(db):
     assert payload.kps_count == 1
     assert [k["code"] for k in payload.aggregates["kps"]] == [g1_code]
     assert payload.aggregates["kps"][0]["mastery"] == pytest.approx(0.4)
+
+
+async def test_gap_requires_mastery_sample_on_both_sides(db):
+    """35 个前置学生 + 35 个目标错题学生，但目标掌握度只有 1 人 → 不发缺口。"""
+    target_code = _code("TSTGT")
+    prereq_code = _code("TSTGP")
+    target = await _seed_kp(db, target_code, "目标知识点")
+    prereq = await _seed_kp(db, prereq_code, "前置知识点")
+
+    users = await _seed_users(db, 35)
+    await _seed_mastery(db, users, prereq, 0.3)
+    await _seed_errors(db, users, kp_code=target.code, error_type="concept", count=35)
+    # 目标知识点仅 1 名学生有掌握度：缺口均值分母不足
+    await _seed_mastery(db, users[:1], target, 0.9)
+    db.add(
+        KpPrerequisite(
+            kp_code=target.code,
+            prereq_code=prereq.code,
+            source="seed",
+            confidence=0.9,
+            status="approved",
+        )
+    )
+    await db.flush()
+
+    payload = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    assert payload.aggregates["gaps"] == []
+    assert f"gap:{prereq_code}->{target_code}" in payload.suppressed
+    # 错因与前置知识点本身仍满足阈值，证明抑制只来自缺口分母
+    assert payload.aggregates["errors"] == [{"type": "concept", "count": 35}]
+    assert prereq_code in [kp["code"] for kp in payload.aggregates["kps"]]
+
+
+async def test_free_text_error_type_is_never_emitted(db):
+    kp_code = _code("TSTFT")
+    kp = await _seed_kp(db, kp_code, "自由文本测试点")
+    users = await _seed_users(db, 31)
+    await _seed_mastery(db, users, kp, 0.5)
+    # 非白名单的 LLM 自由文本错因：不得进入 aggregates 或 suppressed
+    await _seed_errors(
+        db, users, kp_code=kp.code, error_type="概念不清（模型自由文本）", count=31
+    )
+    await _seed_errors(db, users, kp_code=kp.code, error_type="concept", count=31)
+
+    payload = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    blob = json.dumps(payload.aggregates, ensure_ascii=False) + json.dumps(
+        payload.suppressed, ensure_ascii=False
+    )
+    assert "模型自由文本" not in blob
+    assert payload.aggregates["errors"] == [{"type": "concept", "count": 31}]
+
+
+async def test_global_sample_below_threshold_is_insufficient(db):
+    """1 名学生产生 30 条错题：全局学生数 < min_sample → 整体诚实空态。"""
+    kp_code = _code("TSTONE")
+    kp = await _seed_kp(db, kp_code, "单学生知识点")
+    users = await _seed_users(db, 1)
+    await _seed_errors(db, users, kp_code=kp.code, error_type="concept", count=30)
+
+    payload = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    assert payload.insufficient is True
+    assert payload.sample_size == 1
+    assert payload.record_count == 30
+    assert payload.kps_count == 0
+    assert payload.aggregates == EMPTY_AGGREGATES
+
