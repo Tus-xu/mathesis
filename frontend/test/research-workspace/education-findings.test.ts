@@ -575,7 +575,7 @@ describe('FindingsView · 发现、知识包与消费预览', () => {
     expect(wrapper.text()).toContain('教师备课参考')
   })
 
-  it('空风态：无发现也无知识包时诚实空态并引导去分析', async () => {
+  it('空态：无发现也无知识包时诚实空态并引导去分析', async () => {
     const pinia = freshPinia()
     const store = useEducationStore()
     store.loaded = true
@@ -591,6 +591,51 @@ describe('FindingsView · 发现、知识包与消费预览', () => {
     expect(wrapper.find('[data-edu-empty]').exists()).toBe(true)
     expect(wrapper.text()).toContain('还没有科研成果')
     expect(wrapper.find('[data-test="create-pack"]').exists()).toBe(false)
+  })
+
+  it('壳层重拉期间显示 loading，不提前闪「还没有科研成果」', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.loaded = true
+    store.findings = []
+    store.packs = []
+
+    const wrapper = mount(FindingsView, {
+      props: { projectId: 'p2', autoLoad: false, reloading: true },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在读取科研成果')
+    expect(wrapper.find('[data-edu-empty]').exists()).toBe(false)
+
+    await wrapper.setProps({ reloading: false })
+    expect(wrapper.find('[data-edu-empty]').exists()).toBe(true)
+  })
+
+  it('已选知识包后发生错误：错误卡优先，审核与消费预览不得同时出现', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.loaded = true
+    store.findings = [makeFinding()]
+    store.packs = [makePack()]
+
+    const wrapper = mount(FindingsView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-test="pack-row"]').trigger('click')
+    expect(wrapper.find('[data-test="review-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="consumption-preview"]').exists()).toBe(true)
+
+    store.error = { code: 'E500', status: 500, message: 'AI 服务暂时不可用', retryable: true }
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="review-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="consumption-preview"]').exists()).toBe(false)
   })
 })
 

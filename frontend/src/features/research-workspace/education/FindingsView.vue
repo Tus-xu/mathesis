@@ -35,7 +35,8 @@
       </template>
     </EducationEmpty>
 
-    <div v-else class="rw-findings">
+    <template v-else>
+      <div class="rw-findings">
       <!-- 左：发现 + 知识包 -->
       <div class="rw-findings__lists">
         <section v-if="sortedFindings.length" class="rw-edu-card">
@@ -209,10 +210,11 @@
           </div>
         </section>
       </aside>
-    </div>
+      </div>
 
-    <!-- 消费预览横跨整行：详情列较窄时不把两张消费卡压成竖排字。 -->
-    <ConsumptionPreview v-if="selectedPack" :pack="selectedPack" class="rw-findings__preview" />
+      <!-- 消费预览属于同一内容分支：错误 / loading / 空态时绝不与选中知识包同时出现。 -->
+      <ConsumptionPreview v-if="selectedPack" :pack="selectedPack" class="rw-findings__preview" />
+    </template>
   </section>
 </template>
 
@@ -239,8 +241,10 @@ const props = withDefaults(
     projectId: string
     /** 工作区壳层统一加载时传 false，避免重复请求。 */
     autoLoad?: boolean
+    /** 壳层正在按当前环节重拉（项目切换 / 侧栏进入）：盖住空列表闪烁。 */
+    reloading?: boolean
   }>(),
-  { autoLoad: true },
+  { autoLoad: true, reloading: false },
 )
 
 const emit = defineEmits<{ (e: 'navigate', section: EducationSection): void }>()
@@ -290,6 +294,15 @@ watch(
       selectedPackId.value = null
     }
   },
+)
+
+/** 壳层重拉期间同步进入 loading，避免 beginProject 清空数组后闪「还没有科研成果」。 */
+watch(
+  () => props.reloading,
+  (value) => {
+    booting.value = value
+  },
+  { immediate: true },
 )
 
 const STATUS_LABELS: Record<string, string> = {

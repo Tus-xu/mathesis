@@ -354,6 +354,65 @@ describe('EducationWorkspace · 侧栏导航', () => {
     expect(wrapper.text()).toContain('p2 的分析摘要')
     expect(wrapper.text()).not.toContain('样本不足，先积累数据')
   })
+
+  it('datasets 失败时保持错误权威：进入分析不拉 analyses，重试先恢复 datasets 再分析', async () => {
+    const p1 = { id: 'p1', name: '项目一', description: null, revision: 1 }
+    io.listProjects.mockResolvedValue([p1])
+    io.getProject.mockResolvedValue(p1)
+    io.listDatasets
+      .mockRejectedValueOnce(new RvApiError(mapResearchError({ code: 500, status: 500 })))
+      .mockResolvedValue([makeDataset()])
+    io.listAnalyses.mockResolvedValue([
+      makeAnalysis({
+        id: 'analysis-p1',
+        dataset_id: 'ds-1',
+        result: {
+          kind: 'mastery',
+          status: 'ok',
+          summary: '恢复后的分析摘要',
+          series: [],
+          findings: [],
+          limitations: [],
+        },
+      }),
+    ])
+
+    const pinia = freshPinia()
+    const router = makeEducationRouter()
+    await router.push('/research-workspace/p1/education')
+
+    const wrapper = mount(EducationWorkspace, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          GlobalHeader: { template: '<header data-edu-header-stub />' },
+          ResearchAgentPanel: { template: '<aside data-agent-stub />' },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+    expect(useEducationStore().loaded).toBe(false)
+
+    await wrapper.findAll('[data-edu-nav]')[2].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-view="analysis"]').exists()).toBe(true)
+    // datasets 失败时 analyses 绝不能先成功把错误清掉，导致 loaded=false 永久 loading。
+    expect(io.listAnalyses).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('正在读取研究数据')
+
+    await wrapper.get('[data-edu-error] button').trigger('click')
+    await flushPromises()
+
+    expect(io.listDatasets).toHaveBeenCalledTimes(2)
+    expect(io.listAnalyses).toHaveBeenCalledWith('p1')
+    expect(useEducationStore().loaded).toBe(true)
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="run-analysis"]').exists()).toBe(true)
+  })
 })
 
 describe('DatasetView · 快照选择与聚合预览', () => {

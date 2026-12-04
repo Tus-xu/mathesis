@@ -41,6 +41,7 @@
           v-else
           :project-id="projectId"
           :auto-load="false"
+          :reloading="sectionReloading"
           @navigate="onNavigate"
         />
       </main>
@@ -129,6 +130,18 @@ function loadSectionData(pid: string, section: EducationSection = active.value):
   return Promise.resolve()
 }
 
+/** 壳层重拉当前环节：只允许在 datasets 已成功（loaded）后执行，否则会清掉数据集错误。 */
+const sectionReloading = ref(false)
+async function reloadSection(pid: string, section: EducationSection = active.value): Promise<void> {
+  if (!education.loaded) return
+  sectionReloading.value = true
+  try {
+    await loadSectionData(pid, section)
+  } finally {
+    sectionReloading.value = false
+  }
+}
+
 async function loadProject(pid: string): Promise<void> {
   if (!pid) return
   agent.setContext({ mode: 'education' })
@@ -138,8 +151,8 @@ async function loadProject(pid: string): Promise<void> {
     project.open(pid),
     education.loadDatasets(pid),
   ])
-  // datasets 先恢复（beginProject 会清空旧项目数据）；当前若停在分析/成果，重拉对应列表。
-  await loadSectionData(pid)
+  // datasets 成功后才重放当前环节；失败时保持 dataset error 为权威，交给视图错误卡 + 重试。
+  if (education.loaded) await reloadSection(pid)
 }
 
 onMounted(() => {
@@ -203,8 +216,9 @@ function onNavigate(section: EducationSection): void {
   active.value = section
   const pid = projectId.value
   if (!pid) return
-  // 分析与成果依赖各自列表：进入该环节时按真实项目管理器加载（不提前、不重复建模）。
-  void loadSectionData(pid, section)
+  // datasets 未成功时不要拉 analyses/findings：那会清掉数据集错误并让 loaded 永远为 false。
+  // 此时视图显示错误卡，用户点「重试」走各自视图的 datasets-first 恢复路径。
+  if (section === 'analysis' || section === 'findings') void reloadSection(pid, section)
 }
 
 function onSelectProject(id: string): void {
