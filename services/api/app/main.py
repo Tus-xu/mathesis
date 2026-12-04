@@ -270,7 +270,7 @@ app.include_router(identity_auth_router, prefix="/api/auth", tags=["认证"])
 app.include_router(identity_profile_router, prefix="/api/identity", tags=["身份"])
 app.include_router(identity_admin_router, prefix="/api/admin/identity", tags=["身份审核"])
 app.include_router(agent_router, prefix="/api/agent", tags=["智能体"])
-# /api/journeys/*（完整学习旅程：快照恢复 + 暂停/退出；开关 LEARNING_JOURNEY_ENABLED）
+# /api/journeys/*（知识点精学：快照恢复 + 暂停/退出；开关 LEARNING_JOURNEY_ENABLED）
 app.include_router(journey_router)
 # /api/journeys/{id}/variant|attempts|report（旅程变式、服务端判答、学习报告）
 app.include_router(journey_practice_router)
