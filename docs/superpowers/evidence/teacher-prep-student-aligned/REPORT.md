@@ -153,6 +153,8 @@
 
 浏览器验收 JSON：`round2/round2-acceptance.json`；视觉补拍：`round2/round2-visual.json`。
 
+GitHub CI：Frontend Typecheck/Test/Build 与 Protocol Consistency 通过；`Backend Lint` 在 `services/api` 的 10 个既有文件上失败（`main@4958eb6` 同样失败，属学生端未格式化文件），本 PR 未触碰这些文件。
+
 ## 12. 本轮真实链路与证据
 
 1. 自由画布画曲线 → 插入课件 → composer 出现 `drawing.png` 附件与预填提示（`r2-02`）。
