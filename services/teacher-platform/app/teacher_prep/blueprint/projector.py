@@ -112,7 +112,11 @@ def _repair_json_escapes(raw: str) -> str:
             out.append(nxt)
             i += 2
             continue
-        if nxt == "u" and i + 6 <= n and all(c in "0123456789abcdefABCDEF" for c in raw[i + 2 : i + 6]):
+        if (
+            nxt == "u"
+            and i + 6 <= n
+            and all(c in "0123456789abcdefABCDEF" for c in raw[i + 2 : i + 6])
+        ):
             out.append(raw[i : i + 6])  # 合法 \uXXXX
             i += 6
             continue
@@ -261,13 +265,20 @@ def _normalize_blueprint_payload(data: dict[str, Any]) -> dict[str, Any]:
                 cleaned = strip_edit_markers(items.strip()).strip()
                 s["items"] = [{"text": cleaned, "source_ref": None}] if cleaned else []
             # R3 additive：展开卡三组 + 教学提示（缺省空数组；宽容规范化字符串条目）
-            for group_key in ("teacher_questions", "student_activities", "board_notes", "hints"):
+            for group_key in (
+                "teacher_questions",
+                "student_activities",
+                "board_notes",
+                "hints",
+            ):
                 g = s.get(group_key)
                 if isinstance(g, list):
                     s[group_key] = [x for x in (_as_item(v) for v in g) if x]
                 elif isinstance(g, str) and g.strip():
                     cleaned = strip_edit_markers(g.strip()).strip()
-                    s[group_key] = [{"text": cleaned, "source_ref": None}] if cleaned else []
+                    s[group_key] = (
+                        [{"text": cleaned, "source_ref": None}] if cleaned else []
+                    )
                 else:
                     s[group_key] = []
             norm_flow.append(s)
@@ -283,7 +294,14 @@ _STAGE_TITLES = {
     "summary": "小结",
     "homework": "作业",
 }
-_STAGE_ORDER = ("introduction", "new_content", "example", "exercise", "summary", "homework")
+_STAGE_ORDER = (
+    "introduction",
+    "new_content",
+    "example",
+    "exercise",
+    "summary",
+    "homework",
+)
 _TBD = "（待确认）"
 
 # ── 桶分类（FROZEN-CONTRACT §B.1）────────────────────────────────────────────
@@ -328,7 +346,10 @@ def _facts_of(context: TextbookTeachingContext, name: str) -> list[dict[str, Any
     for f in getattr(context, name, []) or []:
         if not getattr(f, "text", ""):
             continue
-        item: dict[str, Any] = {"text": f.text, "source_ref": (f.source_ref or f.chunk_ref or None)}
+        item: dict[str, Any] = {
+            "text": f.text,
+            "source_ref": (f.source_ref or f.chunk_ref or None),
+        }
         if origin is not None:
             item["source_origin"] = origin
         out.append(item)
@@ -403,7 +424,9 @@ def _apply_derived_fallbacks(
         evidence = _facts_of(context, ctx_key)
         # schema 上限裁剪（同 `_bounded_prefill`）：教材原文常 >400 字，直接兜底会
         # 让 `model_validate` 抛 string_too_long —— ④ 确定性兜底本应「绝不抛错」。
-        payload[out_key] = _bounded_prefill(out_key, evidence) or [{"text": _TBD, "source_ref": None}]
+        payload[out_key] = _bounded_prefill(out_key, evidence) or [
+            {"text": _TBD, "source_ref": None}
+        ]
     return payload
 
 
@@ -421,11 +444,16 @@ def derived_bucket_quality(payload: dict[str, Any]) -> list[str]:
     total = sum(len(payload.get(k) or []) for k in _DERIVED_BUCKETS)
     if total:
         placeholders = sum(
-            1 for k in _DERIVED_BUCKETS for i in (payload.get(k) or []) if is_placeholder_item(i)
+            1
+            for k in _DERIVED_BUCKETS
+            for i in (payload.get(k) or [])
+            if is_placeholder_item(i)
         )
         ratio = placeholders / total
         if ratio >= _PLACEHOLDER_RATIO_LIMIT:
-            warnings.append(f"derived_placeholder_ratio:{ratio:.2f}>={_PLACEHOLDER_RATIO_LIMIT:.2f}")
+            warnings.append(
+                f"derived_placeholder_ratio:{ratio:.2f}>={_PLACEHOLDER_RATIO_LIMIT:.2f}"
+            )
     return warnings
 
 
@@ -455,7 +483,11 @@ def _merge_compact(prefill: dict[str, Any], llm_data: dict[str, Any]) -> dict[st
     if isinstance(flow_items, dict):
         for stage in _STAGE_ORDER:
             raw = flow_items.get(stage)
-            items = [x for x in (_as_item(v) for v in (raw if isinstance(raw, list) else [])) if x]
+            items = [
+                x
+                for x in (_as_item(v) for v in (raw if isinstance(raw, list) else []))
+                if x
+            ]
             if items:
                 stages.append(
                     {
@@ -467,11 +499,15 @@ def _merge_compact(prefill: dict[str, Any], llm_data: dict[str, Any]) -> dict[st
                 )
     if not stages:  # schema 要求 lesson_flow 至少 1 段
         stages = [
-            {"stage": "new_content", "title": _STAGE_TITLES["new_content"], "items": [], "duration_minutes": None}
+            {
+                "stage": "new_content",
+                "title": _STAGE_TITLES["new_content"],
+                "items": [],
+                "duration_minutes": None,
+            }
         ]
     merged["lesson_flow"] = stages
     return merged
-
 
 
 def _derive_from_facts(
@@ -538,7 +574,10 @@ def _finalize_derived_buckets(
             "本节结论：",
             3,
         )
-    for key, code in (("homework", "homework_no_basis"), ("reflection", "reflection_no_basis")):
+    for key, code in (
+        ("homework", "homework_no_basis"),
+        ("reflection", "reflection_no_basis"),
+    ):
         if not data.get(key):
             data[key] = []
             if code not in ack:
@@ -546,7 +585,8 @@ def _finalize_derived_buckets(
     # LEAD-BAR §4.3：教学反思章非空——无依据时由本节重难点/要点派生「预设反思」（诚实预设）。
     if not data.get("reflection"):
         derived_reflection = _derive_from_facts(
-            list(data.get("difficult_points") or []) + list(data.get("key_points") or []),
+            list(data.get("difficult_points") or [])
+            + list(data.get("key_points") or []),
             "预设反思：",
             3,
         )
@@ -605,7 +645,9 @@ def parse_and_validate(
         except json.JSONDecodeError:
             raise BlueprintProposalInvalid(f"LLM 输出非合法 JSON：{exc}") from exc
     if not isinstance(data, dict):
-        raise BlueprintProposalInvalid(f"LLM 输出根节点必须是 JSON 对象，实际 {type(data).__name__}")
+        raise BlueprintProposalInvalid(
+            f"LLM 输出根节点必须是 JSON 对象，实际 {type(data).__name__}"
+        )
     if prefill is not None:
         data = _normalize_blueprint_payload(_merge_compact(prefill, data))
     data = _normalize_blueprint_payload(data)
@@ -614,16 +656,25 @@ def parse_and_validate(
     try:
         proposal = TeachingBlueprintProposal.model_validate(data)
     except ValidationError as exc:
-        issues = [f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()]
-        raise BlueprintProposalInvalid(f"proposal schema 校验失败（{len(issues)} 项）", issues) from exc
-    if context_snapshot_hash is not None and proposal.context_snapshot_hash != context_snapshot_hash:
+        issues = [
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+        ]
+        raise BlueprintProposalInvalid(
+            f"proposal schema 校验失败（{len(issues)} 项）", issues
+        ) from exc
+    if (
+        context_snapshot_hash is not None
+        and proposal.context_snapshot_hash != context_snapshot_hash
+    ):
         raise BlueprintProposalInvalid(
             f"proposal 声明的上下文 hash 不匹配（proposal={proposal.context_snapshot_hash[:12]}… 上下文={context_snapshot_hash[:12]}…）"
         )
     return proposal
 
 
-def check_grounding(proposal: TeachingBlueprintProposal, context: TextbookTeachingContext) -> list[str]:
+def check_grounding(
+    proposal: TeachingBlueprintProposal, context: TextbookTeachingContext
+) -> list[str]:
     """grounding 校验：所有 source_ref ∈ 上下文可解析集合；返回违规 ref 列表。
 
     通过该集合约束实现「每个引用可 resolve」（LLM 只能引用上下文事实的定位器）。
@@ -677,7 +728,11 @@ _EXAMPLES_VARIANT_PROMPT = """你是高中数学教师的备课助手。本次�
 
 def _examples_variant_prompt(proposal: TeachingBlueprintProposal) -> str | None:
     """构造 AI 变式例题 prompt；无可依据的教材事实/目标时返回 None（不编造）。"""
-    facts = [it.text.strip() for it in (*proposal.concepts, *proposal.theorems) if it.text.strip()][:6]
+    facts = [
+        it.text.strip()
+        for it in (*proposal.concepts, *proposal.theorems)
+        if it.text.strip()
+    ][:6]
     objectives = [it.text.strip() for it in proposal.objectives if it.text.strip()][:4]
     if not facts and not objectives:
         return None
@@ -738,6 +793,8 @@ async def project_blueprint(
     require_grounding: bool = True,
     compact: bool = False,
     allow_ai_examples: bool = True,
+    teacher_instruction: str | None = None,
+    base_blueprint: dict | None = None,
 ) -> TeachingBlueprintProposal:
     """上下文 → 有界 prompt → LLM → schema+grounding 校验 → proposal（不写库）。
 
@@ -775,10 +832,17 @@ async def project_blueprint(
     """
     if compact:
         prefill: dict[str, Any] | None = _prefill_from_context(context)
-        prompt_result = build_compact_blueprint_prompt(context, max_context_tokens=max_context_tokens)
+        prompt_result = build_compact_blueprint_prompt(
+            context, max_context_tokens=max_context_tokens
+        )
     else:
         prefill = None
-        prompt_result = build_blueprint_prompt(context, max_context_tokens=max_context_tokens)
+        prompt_result = build_blueprint_prompt(
+            context,
+            max_context_tokens=max_context_tokens,
+            teacher_instruction=teacher_instruction,
+            base_blueprint=base_blueprint,
+        )
     result = llm_generate(prompt_result.prompt)
     if inspect.isawaitable(result):
         result = await result
@@ -786,7 +850,10 @@ async def project_blueprint(
     used_fallback = False
     try:
         proposal = parse_and_validate(
-            result, context_snapshot_hash=context.snapshot_hash, prefill=prefill, context=context
+            result,
+            context_snapshot_hash=context.snapshot_hash,
+            prefill=prefill,
+            context=context,
         )
     except BlueprintProposalInvalid as first_exc:
         # ③ 带更严格输出指令重试 1 次（只约束输出形态，事实边界铁律不变）
@@ -800,7 +867,10 @@ async def project_blueprint(
             retry_result = await retry_result
         try:
             proposal = parse_and_validate(
-                retry_result, context_snapshot_hash=context.snapshot_hash, prefill=prefill, context=context
+                retry_result,
+                context_snapshot_hash=context.snapshot_hash,
+                prefill=prefill,
+                context=context,
             )
         except BlueprintProposalInvalid as retry_exc:
             # ④ 确定性兜底：返回结构合法的预填 proposal，不抛错（消除用户可见「生成失败」）
@@ -810,7 +880,9 @@ async def project_blueprint(
             )
             used_fallback = True
             fallback_data = _fallback_proposal_data(context, prefill)
-            proposal = TeachingBlueprintProposal.model_validate(_normalize_blueprint_payload(fallback_data))
+            proposal = TeachingBlueprintProposal.model_validate(
+                _normalize_blueprint_payload(fallback_data)
+            )
     if strict_retry_used:
         # 留痕：首次解析/校验失败（重试后成功与否都如实记录，只披露不阻断）
         ack = list(proposal.warnings_ack)

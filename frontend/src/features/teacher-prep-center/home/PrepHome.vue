@@ -19,7 +19,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 // --pc-* 视觉 token 必须随路由根组件注入（index.ts 的出口不参与路由加载）
 import '@/features/teacher-prep-center/tokens/prep.css'
+import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
+import PrepHomeComposer from '@/features/teacher-prep-center/home/PrepHomeComposer.vue'
+import TextbookPicker from '@/features/teacher-prep-center/home/TextbookPicker.vue'
 import {
   MINUTES_PER_LESSON_HOUR,
   usePrepSessionStore,
@@ -29,6 +32,7 @@ import {
   HOME,
   absoluteTime,
   formatSessionMeta,
+  greetingLine,
   statusLabel,
   statusTone,
   textbookVersionSegment,
@@ -38,15 +42,16 @@ import type { V3ClassInfo } from '@/types/teacherV3'
 const router = useRouter()
 const store = usePrepSessionStore()
 const toast = useToastStore()
+const auth = useAuthStore()
 
 /** 首页默认展示条数（超出由「查看全部」展开，避免一次渲染长列表）。 */
 const PAGE_SIZE = 5
 
 const nlInput = ref('')
 const expanded = ref(false)
-const nlBarEl = ref<HTMLDivElement | null>(null)
-const nlInputEl = ref<HTMLTextAreaElement | null>(null)
+const composerRef = ref<InstanceType<typeof PrepHomeComposer> | null>(null)
 const recentEl = ref<HTMLElement | null>(null)
+const textbookPickerOpen = ref(false)
 const createStartedAt = ref<number | null>(null)
 const elapsedSeconds = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
@@ -54,21 +59,13 @@ let elapsedTimer: ReturnType<typeof setInterval> | null = null
 const creating = computed(() => store.creating)
 const canSend = computed(() => nlInput.value.trim().length > 0 && !store.creating)
 
-/* ── 班级选择胶囊（真实班级目录 `GET /teacher-v3/classes`；无数据不渲染）── */
-const classMenuOpen = ref(false)
+/* ── 班级选择（真实班级目录 `GET /teacher-v3/classes`；无数据不渲染）── */
 const selectedClassId = ref<string | null>(null)
-
-function classLabelOf(c: V3ClassInfo): string {
-  return (c.name ?? '').trim() || c.class_id
-}
-const selectedClassLabel = computed(() => {
-  const c = store.classes.find((x) => x.class_id === selectedClassId.value)
-  return c ? classLabelOf(c) : ''
+const heroGreeting = computed(() => {
+  const user = auth.user as { name?: string; nickname?: string } | null
+  const name = (user?.name || user?.nickname || '').trim()
+  return greetingLine(name && name !== '同学' ? name : null)
 })
-function pickClass(classId: string) {
-  selectedClassId.value = classId
-  classMenuOpen.value = false
-}
 
 /* ── 最近备课（真实列表；archived 已在 store.fetchSessions 过滤）────── */
 const sessions = computed(() => store.sessions)
@@ -161,8 +158,7 @@ function rowCta(s: PrepSessionSummary): string {
 
 /* ── 真实动作 ─────────────────────────────────────────────────────── */
 function focusInput() {
-  nlBarEl.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  nlInputEl.value?.focus()
+  composerRef.value?.focus()
 }
 
 /** 把引导语预填进 NL 主输入并聚焦（落进真实 NL 链路，非装饰按钮）。 */
@@ -173,12 +169,6 @@ function prefill(text: string) {
 
 function scrollToRecent() {
   recentEl.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-}
-
-function autoGrow(e: Event) {
-  const el = e.target as HTMLTextAreaElement
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 96)}px`
 }
 
 function openSession(s: PrepSessionSummary) {
@@ -193,7 +183,7 @@ function reload() {
   void store.fetchSessions()
 }
 
-async function submitNl() {
+async function submitNl(payload?: { attachments?: { key: string; name?: string; content_type?: string; size?: number }[] }) {
   const message = nlInput.value.trim()
   if (!message || store.creating) return
   createStartedAt.value = Date.now()
@@ -203,9 +193,12 @@ async function submitNl() {
       elapsedSeconds.value = Math.floor((Date.now() - createStartedAt.value) / 1000)
     }
   }, 1000)
-  const sessionId = await store.createFromMessage(message, selectedClassId.value)
+  const sessionId = await store.createFromMessage(message, selectedClassId.value, payload?.attachments)
   stopTimer()
-  if (sessionId) void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
+  if (sessionId) {
+    composerRef.value?.clearAttachments()
+    void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
+  }
   /* 失败：createError 已置位（产品化中文），页内联软提示展示，不阻断继续操作 */
 }
 
@@ -215,6 +208,25 @@ function stopTimer() {
     elapsedTimer = null
   }
   createStartedAt.value = null
+}
+
+/** 从教材开始：真实目录选择 → 创建会话 → 结构化 selection（不再只 prefill）。 */
+async function onTextbookPicked(p: {
+  textbookId: string
+  textbookTitle: string
+  sectionId: string
+  sectionTitle: string
+}) {
+  textbookPickerOpen.value = false
+  const message = `从教材开始：${p.textbookTitle} · ${p.sectionTitle}`
+  const sessionId = await store.createFromMessage(message, selectedClassId.value)
+  if (!sessionId) return
+  await store.pickSection(
+    sessionId,
+    { textbook_id: p.textbookId, section_id: p.sectionId },
+    `已选择教材章节：${p.sectionTitle}`,
+  )
+  void router.push(`/teacher-v3/prep/w/${sessionId}/classroom`)
 }
 
 /* ── 行操作菜单（删除 = 真实调用后端归档接口）────────────────────── */
@@ -280,7 +292,7 @@ const ENTRIES: EntryCard[] = [
     desc: HOME.entryFromTextbookDesc,
     tone: 'indigo',
     icon: 'book',
-    run: () => prefill(HOME.prefillChapter),
+    run: () => { textbookPickerOpen.value = true },
   },
   {
     key: 'plan',
@@ -365,11 +377,14 @@ onMounted(() => {
       </div>
 
       <div v-else class="pc-home__inner">
-        <!-- 1) 页标题行 -->
-        <header class="pc-home__head">
-          <div class="pc-home__head-text">
-            <h1 class="pc-home__title">{{ HOME.pageTitle }}</h1>
-            <p class="pc-home__subtitle">{{ HOME.pageSubtitle }}</p>
+        <!-- 1) 学生端式 hero：问候 + 大标题 + 副标题 -->
+        <section class="pc-home__hero">
+          <div class="pc-home__hero-text">
+            <p class="pc-home__greet">{{ heroGreeting }}</p>
+            <h1 class="pc-home__hero-title">
+              {{ HOME.heroLead }}<span class="pc-home__hero-accent">{{ HOME.heroAccent }}</span>{{ HOME.heroTail }}
+            </h1>
+            <p class="pc-home__hero-sub">{{ HOME.heroSub }}</p>
           </div>
           <div class="pc-home__head-actions">
             <button type="button" class="pc-home__ghost" @click="go('/teacher-v3/resources')">
@@ -403,80 +418,10 @@ onMounted(() => {
               {{ HOME.topRecent }}
             </button>
           </div>
-        </header>
+        </section>
 
-        <!-- 2) NL 胶囊主输入卡（radius 999 · 高 56） -->
-        <div ref="nlBarEl" class="pc-home__nl" :class="{ 'is-error': !!store.createError }">
-          <span class="pc-home__nl-icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20">
-              <path
-                v-for="(d, i) in ICONS.sparkle"
-                :key="i"
-                :d="d"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.4"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </span>
-          <div v-if="store.classes.length" class="pc-home__nl-class">
-            <button
-              type="button"
-              class="pc-home__class-btn"
-              :aria-expanded="classMenuOpen"
-              aria-haspopup="listbox"
-              aria-label="选择班级"
-              @click="classMenuOpen = !classMenuOpen"
-            >
-              <span class="pc-home__class-name">{{ selectedClassLabel }}</span>
-              <svg viewBox="0 0 12 12" aria-hidden="true">
-                <path d="M2.6 4.6 6 8l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <div v-if="classMenuOpen" class="pc-home__class-backdrop" @click="classMenuOpen = false"></div>
-            <div v-if="classMenuOpen" class="pc-home__class-menu" role="listbox">
-              <button
-                v-for="c in store.classes"
-                :key="c.class_id"
-                type="button"
-                role="option"
-                :aria-selected="c.class_id === selectedClassId"
-                class="pc-home__class-item"
-                :class="{ 'is-active': c.class_id === selectedClassId }"
-                @click="pickClass(c.class_id)"
-              >
-                {{ classLabelOf(c) }}
-              </button>
-            </div>
-          </div>
-          <textarea
-            ref="nlInputEl"
-            v-model="nlInput"
-            class="pc-home__nl-input"
-            rows="1"
-            :placeholder="HOME.placeholder"
-            aria-label="描述你今天想准备的课"
-            @input="autoGrow"
-            @keydown.enter.exact.prevent="submitNl"
-          ></textarea>
-          <button
-            type="button"
-            class="pc-home__nl-send"
-            :disabled="!canSend"
-            aria-label="发送给 AI 开始备课"
-            @click="submitNl"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path :d="ICONS.send[0]" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
-            </svg>
-          </button>
-        </div>
-        <p v-if="store.createError" class="pc-home__softnote" role="status">{{ HOME.createFailedSoft }}</p>
-
-        <!-- 3) 入口卡（等宽；全部真实可用，数量随可用目标变化） -->
-        <div class="pc-home__entries" :style="{ gridTemplateColumns: `repeat(${ENTRIES.length}, minmax(0, 1fr))` }">
+        <!-- 2) 入口卡（等宽；全部真实可用，数量随可用目标变化） -->
+        <div class="pc-home__entries">
           <button
             v-for="e in ENTRIES"
             :key="e.key"
@@ -565,7 +510,7 @@ onMounted(() => {
                   <span class="pc-home__row-meta">{{ sessionMeta(s) }}</span>
                 </span>
                 <span class="pc-home__row-desc">
-                  <span v-for="(line, i) in sessionDescLines(s)" :key="i" class="pc-home__row-desc-line">{{ line }}</span>
+                  <span v-for="(line, i) in sessionDescLines(s).filter(Boolean)" :key="i" class="pc-home__row-desc-line">{{ line }}</span>
                 </span>
                 <span class="pc-home__row-side">
                   <span class="pc-home__badge" :class="`is-${statusTone(s.status)}`">
@@ -612,31 +557,39 @@ onMounted(() => {
             <button type="button" class="pc-home__state-cta is-primary" @click="focusInput">{{ HOME.emptyCta }}</button>
           </div>
         </section>
-      </div>
 
-      <!-- 右下「AI 备课助手」胶囊（真实行为：聚焦并滚动到本页 NL 主输入卡） -->
-      <button
-        type="button"
-        class="pc-home__ai"
-        :aria-label="HOME.aiAssistant"
-        :title="HOME.aiAssistant"
-        @click="focusInput"
-      >
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <path
-            v-for="(d, i) in ICONS.sparkle"
-            :key="i"
-            :d="d"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
+        <div class="pc-home__chips" aria-label="备课建议">
+          <button
+            v-for="chip in HOME.chips"
+            :key="chip"
+            type="button"
+            class="pc-home__chip"
+            @click="prefill(chip)"
+          >
+            {{ chip }}
+          </button>
+        </div>
+
+        <div class="pc-home__composer-wrap">
+          <PrepHomeComposer
+            ref="composerRef"
+            v-model="nlInput"
+            v-model:class-id="selectedClassId"
+            :classes="store.classes"
+            :disabled="store.creating"
+            :error="store.createError"
+            @submit="submitNl"
           />
-        </svg>
-        {{ HOME.aiAssistant }}
-      </button>
+          <p v-if="store.createError" class="pc-home__softnote" role="status">{{ HOME.createFailedSoft }}</p>
+        </div>
+      </div>
     </div>
+
+    <TextbookPicker
+      :open="textbookPickerOpen"
+      @close="textbookPickerOpen = false"
+      @pick="onTextbookPicked"
+    />
 
     <!-- 删除确认（真实归档前的二次确认；失败给中文软提示） -->
     <Teleport to="body">
@@ -1476,4 +1429,54 @@ onMounted(() => {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* ── 学生端式首页重排（S1）────────────────────────────────────── */
+.pc-home { background: transparent; min-height: 0; }
+.pc-home__inner { max-width: 1180px; margin: 0 auto; padding: 10px 24px 30px; min-height: calc(var(--pc-viewport-h, 100vh) - 22px); display: flex; flex-direction: column; }
+.pc-home__composer-wrap { margin-top: auto; }
+.pc-home__hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding: 8px 4px 4px; }
+.pc-home__greet { margin: 0 0 10px; color: var(--pc-text-muted); font-size: 15px; }
+.pc-home__hero-title { margin: 0 0 12px; color: var(--pc-text); font-size: 34px; font-weight: 800; letter-spacing: 0.2px; line-height: 1.18; }
+.pc-home__hero-accent { background: linear-gradient(135deg, #4f46e5, #7c3aed 52%, #06b6d4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pc-home__hero-sub { max-width: 620px; margin: 0; color: var(--pc-text-faint); font-size: 15px; line-height: 1.7; }
+.pc-home__head-actions { padding-top: 6px; flex: none; }
+.pc-home__entries { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 22px 0 26px; }
+.pc-home__entry { min-height: 104px; height: auto; align-items: flex-start; padding: 16px; border-radius: 18px; background: linear-gradient(180deg, #f7f8ff 0%, #fff 72%); border: 1px solid var(--pc-line); box-shadow: var(--pc-shadow-card); }
+.pc-home__entry:nth-child(2) { background: linear-gradient(180deg, #ecfeff 0%, #fff 72%); }
+.pc-home__entry:nth-child(3) { background: linear-gradient(180deg, #f5f3ff 0%, #fff 72%); }
+.pc-home__entry:nth-child(4) { background: linear-gradient(180deg, #fffbeb 0%, #fff 72%); }
+.pc-home__entry-text { min-width: 0; }
+.pc-home__entry-name { white-space: normal; overflow: visible; text-overflow: clip; font-size: 14px; font-weight: 700; }
+.pc-home__entry-desc { white-space: normal; overflow: visible; text-overflow: clip; font-size: 12px; line-height: 1.55; }
+.pc-home__chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 12px; }
+.pc-home__chip { height: 32px; padding: 0 14px; border: 1px solid var(--pc-line); border-radius: 999px; background: var(--pc-panel); color: var(--pc-text-2); font: inherit; font-size: 12.5px; cursor: pointer; transition: border-color .15s ease, color .15s ease; }
+.pc-home__chip:hover { border-color: var(--pc-primary-ring); color: var(--pc-primary); }
+.pc-home__composer-wrap { position: sticky; bottom: 16px; z-index: 6; padding: 10px 0 6px; background: linear-gradient(180deg, rgba(247, 249, 255, 0), rgba(247, 249, 255, .94) 42%); }
+.pc-home__softnote { margin: 8px 0 0; text-align: center; color: var(--pc-danger); font-size: 12.5px; }
+.pc-home__row { height: auto; min-height: 64px; padding: 12px 14px; border-radius: 16px; }
+@media (max-width: 1100px) {
+  .pc-home__entries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-home__row-desc { display: none; }
+  .pc-home__row-side { width: auto; }
+}
+@media (max-width: 900px) {
+  .pc-home__composer-wrap { padding-right: 64px; }
+  .pc-home__hero { flex-direction: column; gap: 12px; }
+  .pc-home__hero-title { font-size: 28px; }
+  .pc-home__head-actions { padding-top: 0; }
+  .pc-home__entry-desc { word-break: keep-all; overflow-wrap: break-word; }
+}
+@media (max-width: 760px) {
+  .pc-home__inner { padding: 8px 14px 24px; }
+  .pc-home__hero { flex-direction: column; gap: 10px; }
+  .pc-home__hero-title { font-size: 27px; }
+  .pc-home__head-actions { padding-top: 0; }
+  .pc-home__entries { grid-template-columns: 1fr; gap: 10px; margin: 16px 0 18px; }
+  .pc-home__entry { min-height: 0; }
+  .pc-home__row { flex-wrap: wrap; }
+  .pc-home__row-side, .pc-home__row-more { display: none; }
+  .pc-home__row-cta { margin-left: auto; }
+  .pc-home-composer__hint { display: none; }
+}
+
 </style>

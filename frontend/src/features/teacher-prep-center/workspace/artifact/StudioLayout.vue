@@ -171,12 +171,12 @@ onBeforeUnmount(() => {
   position: relative;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(420px, 40%, 560px);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 36%, 520px);
+  gap: 16px;
   height: calc(var(--pc-viewport-h, 100vh) - var(--pc-header-h, 56px));
-  padding: 12px 16px;
+  padding: 14px 18px;
   overflow: hidden;
-  background: var(--pc-studio-bg, #f4f7fa);
+  background: transparent;
   color: var(--pc-studio-text, #14213a);
   font-family: var(--pc-font);
   font-size: var(--pc-studio-fs, 14px);
@@ -187,6 +187,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  background: var(--pc-panel, #fff);
+  border: 1px solid var(--pc-line, #e2e8f0);
+  border-radius: var(--pc-radius-card, 18px);
+  box-shadow: var(--pc-shadow-card, 0 1px 3px rgba(15, 23, 42, 0.06));
 }
 .pc-studio__artifact {
   display: flex;
@@ -196,8 +201,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: var(--pc-studio-surface, #fff);
   border: 1px solid var(--pc-studio-line, #e1e8f1);
-  border-radius: var(--pc-studio-radius-lg, 14px);
-  box-shadow: 0 1px 2px rgba(20, 33, 58, 0.04);
+  border-radius: var(--pc-radius-card, 18px);
+  box-shadow: var(--pc-shadow-card, 0 1px 3px rgba(15, 23, 42, 0.06));
 }
 .pc-studio__drawer-toggle {
   position: absolute;
@@ -276,11 +281,11 @@ onBeforeUnmount(() => {
 
 /* V2 教师消息语言：紫底白字（仅 Studio 作用域；chat 全宽视图保持既有 token）。 */
 .pc-studio :deep(.pc-msg--user .pc-msg__bubble) {
-  background: var(--pc-studio-accent, #5041e8);
+  background: var(--pc-primary, #4f46e5);
   border-color: transparent;
   color: #fff;
-  border-radius: 18px 18px 8px 18px;
-  box-shadow: 0 3px 8px rgba(80, 65, 232, 0.18);
+  border-radius: 16px 16px 4px 16px;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.16);
 }
 .pc-studio :deep(.pc-msg--user .pc-msg__bubble a),
 .pc-studio :deep(.pc-msg--user .pc-msg__bubble .katex),

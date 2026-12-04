@@ -51,14 +51,18 @@ def _decorate_attachment_urls(props: dict[str, Any]) -> dict[str, Any]:
             with_url = dict(item)
             key = str(with_url.get("key") or "")
             if key and not with_url.get("url"):
-                with_url["url"] = storage.presign_get("teacher-photos", key, expires_seconds=600)
+                with_url["url"] = storage.presign_get(
+                    "teacher-photos", key, expires_seconds=600
+                )
             decorated.append(with_url)
         return {**props, "attachments": decorated}
     except Exception:  # noqa: BLE001 —— 签名失败不阻断消息读取
         return props
 
 
-def message_view(row: ConversationMessageRow, run_status: str | None = None) -> MessageView:
+def message_view(
+    row: ConversationMessageRow, run_status: str | None = None
+) -> MessageView:
     component: dict[str, Any] | None = None
     if row.component_type and row.component_props is not None:
         # 落库前已校验；此处再次过闸门（防脏数据 / 迁移遗留）
@@ -76,7 +80,9 @@ def message_view(row: ConversationMessageRow, run_status: str | None = None) -> 
         component=component,
         text=row.text,
         intent=row.intent,
-        context_snapshot_id=str(row.context_snapshot_id) if row.context_snapshot_id else None,
+        context_snapshot_id=(
+            str(row.context_snapshot_id) if row.context_snapshot_id else None
+        ),
         blueprint_id=str(row.blueprint_id) if row.blueprint_id else None,
         run_status=run_status,
         error_label=row.error_label,
@@ -147,7 +153,9 @@ def _blueprint_summary(row: TeachingBlueprintRow | None) -> dict[str, Any] | Non
     }
 
 
-def _evidence_refs(snap: ContextSnapshotRow | None, blueprint: TeachingBlueprintRow | None) -> list[dict[str, Any]]:
+def _evidence_refs(
+    snap: ContextSnapshotRow | None, blueprint: TeachingBlueprintRow | None
+) -> list[dict[str, Any]]:
     """evidence rail：来自授权上下文事实 + 蓝图提案引用的可解析 SourceLocator（去重保序）。"""
     refs: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -171,19 +179,89 @@ def _evidence_refs(snap: ContextSnapshotRow | None, blueprint: TeachingBlueprint
             }
         )
 
-    for bucket in ("objectives", "prior_knowledge", "concepts", "theorems", "examples", "inquiries", "design_intent", "key_difficult_points"):
+    # 反证据污染：有蓝图时只展示**本轮蓝图实际引用**的切片；否则上下文里
+    # 相邻小节（5.4.2/5.4.3）的事实也会被当成“本节依据”，教师会误以为都相关。
+    context_by_ref: dict[str, tuple[str, str]] = {}
+    for bucket in (
+        "objectives",
+        "prior_knowledge",
+        "concepts",
+        "theorems",
+        "examples",
+        "inquiries",
+        "design_intent",
+        "key_difficult_points",
+    ):
         for fact in data.get(bucket) or []:
-            _push(fact.get("source_ref") or fact.get("chunk_ref"), bucket, (fact.get("text") or "")[:60], fact.get("text") or "")
+            ref = fact.get("source_ref") or fact.get("chunk_ref")
+            if ref and ref not in context_by_ref:
+                context_by_ref[ref] = (bucket, fact.get("text") or "")
     for fact in data.get("facts") or []:
-        _push(fact.get("source_ref") or fact.get("chunk_ref"), fact.get("kind") or "fact", (fact.get("text") or "")[:60], fact.get("text") or "")
-    # 蓝图提案中的 source_ref（必须 ∈ 上下文可解析集合——R16 grounding 已保证）
+        ref = fact.get("source_ref") or fact.get("chunk_ref")
+        if ref and ref not in context_by_ref:
+            context_by_ref[ref] = (fact.get("kind") or "fact", fact.get("text") or "")
+
     if blueprint is not None:
         body = blueprint.body or {}
-        for item in body.get("objectives") or []:
-            _push(item.get("source_ref"), "blueprint", (item.get("text") or "")[:60], item.get("text") or "")
+        used: list[tuple[str, str, str]] = []
+        for bucket in (
+            "objectives",
+            "prior_knowledge",
+            "concepts",
+            "theorems",
+            "examples",
+            "inquiries",
+            "design_intent",
+            "key_points",
+            "difficult_points",
+        ):
+            for item in body.get(bucket) or []:
+                ref = item.get("source_ref")
+                if ref:
+                    used.append((ref, "blueprint", item.get("text") or ""))
         for stage in body.get("lesson_flow") or []:
-            for item in stage.get("items") or []:
-                _push(item.get("source_ref"), "blueprint", (item.get("text") or "")[:60], item.get("text") or "")
+            for group in (
+                "items",
+                "teacher_questions",
+                "student_activities",
+                "board_notes",
+                "hints",
+            ):
+                for item in stage.get(group) or []:
+                    ref = item.get("source_ref")
+                    if ref:
+                        used.append((ref, "blueprint", item.get("text") or ""))
+        for ref, kind, fallback_text in used:
+            fact = context_by_ref.get(ref)
+            title_text = fact[1] if fact else fallback_text
+            _push(ref, kind, title_text[:60], title_text)
+        if refs:
+            return refs
+
+    for bucket in (
+        "objectives",
+        "prior_knowledge",
+        "concepts",
+        "theorems",
+        "examples",
+        "inquiries",
+        "design_intent",
+        "key_difficult_points",
+    ):
+        for fact in data.get(bucket) or []:
+            _push(
+                fact.get("source_ref") or fact.get("chunk_ref"),
+                bucket,
+                (fact.get("text") or "")[:60],
+                fact.get("text") or "",
+            )
+    for fact in data.get("facts") or []:
+        _push(
+            fact.get("source_ref") or fact.get("chunk_ref"),
+            fact.get("kind") or "fact",
+            (fact.get("text") or "")[:60],
+            fact.get("text") or "",
+        )
     return refs
 
 
@@ -214,7 +292,11 @@ def derive_available_actions(
     """
     actions: list[dict[str, str | bool | None]] = []
     running = next(
-        (r for r in runs if r.status in ("PENDING", "RUNNING") and r.run_type != "diagnostic_publish"),
+        (
+            r
+            for r in runs
+            if r.status in ("PENDING", "RUNNING") and r.run_type != "diagnostic_publish"
+        ),
         None,
     )
     failed = _latest_failed_run(runs) if running is None else None
@@ -243,14 +325,29 @@ def derive_available_actions(
     if blueprint is not None:
         if blueprint.status == "proposal":
             actions.append(
-                {"action": "confirm_proposal", "target": str(blueprint.id), "copy_key": "prep.action.confirm_proposal", "disabled": False}
+                {
+                    "action": "confirm_proposal",
+                    "target": str(blueprint.id),
+                    "copy_key": "prep.action.confirm_proposal",
+                    "disabled": False,
+                }
             )
             actions.append(
-                {"action": "reject_proposal", "target": str(blueprint.id), "copy_key": "prep.action.reject_proposal", "disabled": False}
+                {
+                    "action": "reject_proposal",
+                    "target": str(blueprint.id),
+                    "copy_key": "prep.action.reject_proposal",
+                    "disabled": False,
+                }
             )
         elif blueprint.status == "confirmed":
             actions.append(
-                {"action": "propose_revision", "target": str(blueprint.id), "copy_key": "prep.action.propose_revision", "disabled": False}
+                {
+                    "action": "propose_revision",
+                    "target": str(blueprint.id),
+                    "copy_key": "prep.action.propose_revision",
+                    "disabled": False,
+                }
             )
             # L-221-2：AI 修订提案（需 published 学情画像；无画像时仍暴露入口，执行时 409 说明）
             actions.append(
@@ -272,31 +369,58 @@ def derive_available_actions(
             )
             # R18：已确认蓝图且无活跃诊断 → 可生成学前诊断建议
             if diagnostic is None and not any(
-                r.run_type == "diagnostic" and r.status in ("PENDING", "RUNNING") for r in runs
+                r.run_type == "diagnostic" and r.status in ("PENDING", "RUNNING")
+                for r in runs
             ):
                 actions.append(
-                    {"action": "propose_diagnostic", "target": str(blueprint.id), "copy_key": "prep.diagnostic.propose", "disabled": False}
+                    {
+                        "action": "propose_diagnostic",
+                        "target": str(blueprint.id),
+                        "copy_key": "prep.diagnostic.propose",
+                        "disabled": False,
+                    }
                 )
     if diagnostic is not None and diagnostic.status in ("proposal", "draft"):
         publishing = any(
-            r.run_type == "diagnostic_publish" and r.status in ("PENDING", "RUNNING")
+            r.run_type == "diagnostic_publish"
+            and r.status in ("PENDING", "RUNNING")
             and str(getattr(r, "result_ref", "") or "") == str(diagnostic.id)
             for r in runs
         )
         actions.append(
-            {"action": "edit_diagnostic", "target": str(diagnostic.id), "copy_key": "prep.diagnostic.edit", "disabled": bool(publishing)}
+            {
+                "action": "edit_diagnostic",
+                "target": str(diagnostic.id),
+                "copy_key": "prep.diagnostic.edit",
+                "disabled": bool(publishing),
+            }
         )
         if not publishing:
             actions.append(
-                {"action": "publish_diagnostic", "target": str(diagnostic.id), "copy_key": "prep.diagnostic.publish", "disabled": False}
+                {
+                    "action": "publish_diagnostic",
+                    "target": str(diagnostic.id),
+                    "copy_key": "prep.diagnostic.publish",
+                    "disabled": False,
+                }
             )
         actions.append(
-            {"action": "skip_diagnostic", "target": str(diagnostic.id), "copy_key": "prep.diagnostic.skip", "disabled": False}
+            {
+                "action": "skip_diagnostic",
+                "target": str(diagnostic.id),
+                "copy_key": "prep.diagnostic.skip",
+                "disabled": False,
+            }
         )
     if session_status in ("draft", "active"):
         actions.append(
             # 终态动作（不可逆）：文案必须自陈后果，不得与「停止生成」同名。
-            {"action": "cancel_session", "target": None, "copy_key": "prep.action.cancel_session", "disabled": False}
+            {
+                "action": "cancel_session",
+                "target": None,
+                "copy_key": "prep.action.cancel_session",
+                "disabled": False,
+            }
         )
     return actions
 
@@ -390,14 +514,19 @@ async def _class_profile_summary(session: AsyncSession, class_id: Any) -> str | 
     row = (
         await session.execute(
             select(ClassLearningProfileRow)
-            .where(ClassLearningProfileRow.class_id == class_id, ClassLearningProfileRow.status == "published")
+            .where(
+                ClassLearningProfileRow.class_id == class_id,
+                ClassLearningProfileRow.status == "published",
+            )
             .order_by(ClassLearningProfileRow.revision.desc())
             .limit(1)
         )
     ).scalar_one_or_none()
     if row is None:
         return None
-    metrics = ((row.body or {}).get("metrics") or {}) if isinstance(row.body, dict) else {}
+    metrics = (
+        ((row.body or {}).get("metrics") or {}) if isinstance(row.body, dict) else {}
+    )
     rate = metrics.get("class_mean_correct_rate")
     if isinstance(rate, (int, float)) and 0 <= rate <= 1:
         if rate >= 0.85:
@@ -422,7 +551,9 @@ async def build_workspace(
     """从权威事实行组装工作区（纯投影，无外部调用）。"""
     run_by_msg: dict[str, MessageRunRow | None] = {}
     for m in message_rows:
-        run_by_msg[str(m.id)] = next((r for r in run_rows if r.message_id == m.id), None)
+        run_by_msg[str(m.id)] = next(
+            (r for r in run_rows if r.message_id == m.id), None
+        )
 
     timeline = [
         message_view(m, run_status=_run_status_of(run_by_msg.get(str(m.id))))
@@ -458,7 +589,9 @@ async def build_workspace(
     )
 
 
-async def _lesson_plan_summary(session: AsyncSession, session_id: Any) -> dict[str, Any] | None:
+async def _lesson_plan_summary(
+    session: AsyncSession, session_id: Any
+) -> dict[str, Any] | None:
     """L-221-2：living artifact.lesson_plan（最新 LessonPlanSpec 权威投影摘要）。"""
     from sqlalchemy import select
 
@@ -485,7 +618,9 @@ async def _lesson_plan_summary(session: AsyncSession, session_id: Any) -> dict[s
     }
 
 
-async def _teaching_deck_summary(session: AsyncSession, session_id: Any) -> dict[str, Any] | None:
+async def _teaching_deck_summary(
+    session: AsyncSession, session_id: Any
+) -> dict[str, Any] | None:
     """R20：从本会话的 deck 投影反查 8100 权威 TeachingDeckSpec。
 
     `tp_spec_projections` 只保存审计锚点，正文仍以 `ppt_v2_deck_specs.spec` 为唯一事实；

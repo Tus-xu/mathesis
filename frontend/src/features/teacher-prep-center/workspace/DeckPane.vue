@@ -10,6 +10,7 @@
  * - 保存状态来自服务端持久化时间（deck.updated_at）。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   useDeckEditorStore,
   isCoverSlide,
@@ -27,17 +28,43 @@ import PreviewOverlay from '@/features/teacher-prep-center/ppt/PreviewOverlay.vu
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import GeneratePanel from '@/features/teacher-prep-center/workspace/GeneratePanel.vue'
 import PublishCoursewareDialog from '@/features/teacher-prep-center/publish/PublishCoursewareDialog.vue'
+import DrawBoard from '@/components/mathx/draw/DrawBoard.vue'
+import type { V3DrawInsert } from '@/components/mathx/draw/drawCore'
+import { useDrawingInsert } from './useDrawingInsert'
+import { addFiles, useConversation } from './conversation/useConversation'
 import { useToastStore } from '@/stores/toast'
 import type { DeckSlide, SlideElement } from '@/features/teacher-prep-center/api/deckApi'
 
+const router = useRouter()
 const store = useDeckEditorStore()
 const prep = usePrepSessionStore()
 const toast = useToastStore()
 
 /* 发布到班级课堂（不改动导出/保存：发布读当前 deck 快照，编辑状态由 store 自行管理）。 */
+const drawOpen = ref(false)
 const publishOpen = ref(false)
 const publishSessionId = computed(() => prep.currentSessionId || '')
-
+const { insert: insertDrawing, busy: drawingBusy, lastDrawingFile } = useDrawingInsert()
+const chat = useConversation()
+function onDrawingInsert(payload: V3DrawInsert) { void insertDrawing(payload) }
+async function sendDrawingToAi() {
+  if (!lastDrawingFile.value) {
+    toast.info('请先在绘图工作台画一张图并插入当前页')
+    return
+  }
+  // 先在当前页真实落一段 AI 讲解片段（deck /regen → patch → 持久化），
+  // 再把绘图作为对话附件交给 Studio Agent；两步都是真实后端动作。
+  const ok = await store.aiModifyCurrentPage(
+    '结合本页已插入的教师手绘图，补充一段简短的例题讲解片段；保留本页图形与已有要点。',
+  )
+  await addFiles([lastDrawingFile.value])
+  chat.state.draft = `这张手绘图放在第 ${store.currentIndex + 1} 页合适吗？有什么建议？`
+  const sid = prep.currentSessionId
+  if (sid) void router.push(`/teacher-v3/prep/w/${sid}/classroom`)
+  toast[ok ? 'success' : 'info'](
+    ok ? 'AI 已补充本页讲解，并把绘图加入对话附件' : '绘图已加入对话附件；本页 AI 讲解未完成，可继续对话',
+  )
+}
 /* 工作区快照 → deck 编辑 store（单次翻页/选中态不被覆盖） */
 watch(
   () => prep.current?.artifact.teaching_deck ?? null,
@@ -148,7 +175,6 @@ const slideDesc = (slide: DeckSlide): string => {
 const zoom = ref(1)
 
 /* ── 工具条 ─────────────────────────────────────────────────────────── */
-const COMING_SOON = '即将支持'
 function onAddPage() {
   void store.aiAddPageAfterCurrent()
 }
@@ -507,42 +533,54 @@ onBeforeUnmount(() => {
           <span class="pc-deck__tool-glyph">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M8 5.2v5.6M5.2 8h5.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg>
           </span>
-          添加页
+          <span class="pc-deck__tool-label">添加页</span>
           <span v-if="store.aiBusy && store.aiTask === 'add_page'" class="pc-deck__tool-busy">生成中…</span>
         </button>
         <span class="pc-deck__tool-sep" aria-hidden="true"></span>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy" title="追加文本（真实落库）" @click="onAddText">
-          <span class="pc-deck__tool-glyph pc-deck__tool-glyph--t">T</span> 文本
+          <span class="pc-deck__tool-glyph pc-deck__tool-glyph--t">T</span>
+          <span class="pc-deck__tool-label">文本</span>
         </button>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy" title="追加公式（真实落库）" @click="onAddFormula">
-          <span class="pc-deck__tool-glyph">Σ</span> 公式
+          <span class="pc-deck__tool-glyph">Σ</span>
+          <span class="pc-deck__tool-label">公式</span>
         </button>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || store.figuresBusy" title="按本课主题插入真实数学图形（数列/集合/函数/三角等）" @click="onAddMathFigure">
           <span class="pc-deck__tool-glyph">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.6l5.2 3v6.8L8 14.4 2.8 11.4V4.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /></svg>
           </span>
-          数学图形
+          <span class="pc-deck__tool-label">数学图形</span>
+        </button>
+        <span class="pc-deck__tool-sep" aria-hidden="true"></span>
+        <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || drawingBusy" title="打开绘图工作台，画完插入当前页" data-testid="deck-draw-button" @click="drawOpen = true">
+          <span class="pc-deck__tool-glyph">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 13 5.2 6l4.8 4.8L13 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /><circle cx="5.2" cy="6" r="1.1" fill="currentColor" /></svg>
+          </span>
+          <span class="pc-deck__tool-label">绘图</span>
+        </button>
+        <button
+          type="button"
+          class="pc-deck__tool pc-deck__tool--compact"
+          :disabled="deckMissing || store.patchBusy || store.aiBusy || !lastDrawingFile"
+          title="把刚插入的绘图发给 AI，继续补充例题片段"
+          aria-label="把刚插入的绘图发给 AI"
+          data-testid="deck-send-ai-button"
+          @click="sendDrawingToAi"
+        >
+          <span class="pc-deck__tool-glyph">AI</span>
         </button>
         <button type="button" class="pc-deck__tool" :disabled="deckMissing || store.patchBusy || store.figuresBusy" title="为本课补充真实数学配图（最多 3 张，确定性渲染，不是 AI 生图）" @click="addFigures">
           <span class="pc-deck__tool-glyph">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3" /><circle cx="6" cy="6.6" r="1.2" fill="currentColor" /><path d="M2.8 12l3.4-3.6 2.4 2.4 2.2-2.6 2.4 3.8" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>
           </span>
-          {{ store.figuresBusy ? '配图中…' : '图片' }}
+          <span class="pc-deck__tool-label">{{ store.figuresBusy ? '配图中…' : '配图' }}</span>
         </button>
-        <span class="pc-deck__tool-sep" aria-hidden="true"></span>
-        <button type="button" class="pc-deck__tool" disabled :title="COMING_SOON">
-          <span class="pc-deck__tool-glyph">
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg>
-          </span>
-          备注
-        </button>
-        <!-- 发布到班级课堂：读当前 deck 快照 → 8100 → 8000，学生端「课堂」同步可见。
-             工具条宽度受 980 画布中线约束，按钮保持紧凑（完整语义见 title / OverviewPane 同名出口）。 -->
+        <!-- 编辑器内发布入口（图标 + tooltip；与顶栏发布同一真实链路，不新增第二套协议） -->
         <button
           type="button"
-          class="pc-deck__tool pc-deck__tool--publish"
+          class="pc-deck__tool pc-deck__tool--compact"
           :disabled="deckMissing || store.patchBusy || !publishSessionId"
-          title="发布到班级课堂：学生端 AI 主讲逐页讲解（发布当前课件快照，不改动备课内容）"
+          title="发布到班级课堂：学生端 AI 主讲逐页讲解"
           aria-label="发布到班级课堂"
           data-testid="pc-deck-publish"
           @click="publishOpen = true"
@@ -550,7 +588,6 @@ onBeforeUnmount(() => {
           <span class="pc-deck__tool-glyph">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 9.4V2.6m0 0L5.6 5m2.4-2.4L10.4 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /><path d="M3 9.2v3.4h10V9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg>
           </span>
-          发布课堂
         </button>
       </div>
 
@@ -694,9 +731,12 @@ onBeforeUnmount(() => {
     <PropertiesPanel />
 
     <!-- 全屏预览演示 -->
+    <DrawBoard
+      v-model:open="drawOpen"
+      :context-label="`当前页：${store.currentSlide?.title || '未命名页'}`"
+      @insert="onDrawingInsert"
+    />
     <PreviewOverlay v-if="store.previewOpen" />
-
-    <!-- 发布到班级课堂（真实链路：8100 打包 → 8000 preparing → published 才显示成功） -->
     <PublishCoursewareDialog
       :open="publishOpen"
       :session-id="publishSessionId"
@@ -859,31 +899,44 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 9px 18px;
+  gap: 4px;
+  padding: 9px 16px;
   background: #fff;
   border-bottom: 1px solid var(--pc-line);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.pc-deck__toolbar::-webkit-scrollbar { display: none; }
 .pc-deck__tool {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: none;
   border-radius: var(--pc-radius-btn);
   background: transparent;
   color: var(--pc-navy);
   font-size: 13px;
   font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 .pc-deck__tool:hover:not(:disabled) { background: var(--pc-primary-soft); color: var(--pc-primary); }
 .pc-deck__tool:disabled { color: var(--pc-text-faint); cursor: not-allowed; }
+.pc-deck__tool--compact { width: 32px; padding: 0; justify-content: center; }
+.pc-deck__tool--compact .pc-deck__tool-glyph { font-size: 12px; font-weight: 700; letter-spacing: -0.02em; }
+.pc-deck__tool-label { white-space: nowrap; }
+@media (max-width: 1120px) {
+  .pc-deck__tool-label { display: none; }
+  .pc-deck__tool { width: 32px; padding: 0; justify-content: center; }
+  .pc-deck__tool--publish { margin-left: auto; }
+}
 .pc-deck__tool-glyph { font-size: 14px; color: inherit; display: inline-flex; align-items: center; }
 .pc-deck__tool-glyph--t { font-weight: 700; font-family: Georgia, serif; font-size: 15px; }
 .pc-deck__tool-busy { font-size: 11px; color: var(--pc-warning); }
-.pc-deck__tool-sep { width: 1px; height: 16px; background: var(--pc-line); margin: 0 8px; }
+.pc-deck__tool-sep { width: 1px; height: 16px; background: var(--pc-line); margin: 0 5px; flex: none; }
 /* 发布入口：右对齐、主蓝色（与编辑工具区分），紧凑标签避免挤压既有工具条 */
 .pc-deck__tool--publish {
   margin-left: auto;
@@ -989,9 +1042,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   padding: 6px 14px;
-  border: 1px solid #dbe6fb;
+  border: 1px solid var(--pc-primary-ring);
   border-radius: 10px;
-  background: #f2f7ff;
+  background: var(--pc-primary-softer);
   color: var(--pc-text-2);
 }
 .pc-deck__guide-text { font-size: 12.5px; }
@@ -1019,12 +1072,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   padding: 7px 14px;
-  border: 1px solid #dbe6fb;
+  border: 1px solid var(--pc-primary-ring);
   border-radius: 10px;
-  background: #f2f7ff;
+  background: var(--pc-primary-softer);
   color: var(--pc-text-2);
 }
-.pc-deck__enrich--busy { background: #f2f7ff; border-color: #c7dbfa; }
+.pc-deck__enrich--busy { background: var(--pc-primary-softer); border-color: var(--pc-primary-ring); }
 .pc-deck__enrich--done { background: #f0faf3; border-color: #c7ebd3; }
 .pc-deck__enrich--error { background: #fef4f4; border-color: #f6cfcf; }
 .pc-deck__enrich-icon { flex: none; display: inline-flex; color: var(--pc-primary); }
@@ -1043,7 +1096,7 @@ onBeforeUnmount(() => {
   font-family: inherit;
   cursor: pointer;
 }
-.pc-deck__enrich-btn:hover { background: var(--pc-primary-hover, #1d4fd8); }
+.pc-deck__enrich-btn:hover { background: var(--pc-primary-hover); }
 .pc-deck__enrich-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .pc-deck__enrich-x {
   flex: none;

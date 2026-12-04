@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +25,7 @@ from app.ppt_v2.service import qa as qa_service
 from app.ppt_v2.service import regen as regen_service
 from app.ppt_v2.service import spec_edit
 from app.storage import artifacts as artifact_service
+from app.ppt_v2.persistence.models import PptV2DeckAssetRecord
 from app.storage.minio import get_storage
 
 async def _guard_deck_path(
@@ -136,6 +140,76 @@ async def get_deck(
     await spec_edit.ensure_snapshot(session, row)
     await session.commit()
     return ok(spec_edit.deck_view(row), request_id=_rid(request))
+
+
+@router.post("/decks/{deck_id}/assets")
+async def upload_deck_drawing_asset(
+    deck_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    target_slide_id: str | None = Form(default=None),
+    source_ref: str | None = Form(default=None),
+    user: UserToken = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """教师绘图 PNG → teacher-assets → AssetRef（ACTIVE）。
+
+    只做“存储 + 登记 + 返回 AssetRef”；挂到页仍走既有 `/patches`
+    （`add_asset` + `set_slide.assets`），保持 revision 乐观并发与撤销语义。
+    """
+    data = await file.read()
+    if len(data) > 4 * 1024 * 1024:
+        raise ApiError(ErrorCode.VALIDATION, "绘图图片超过 4MB，请简化后重试")
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ApiError(ErrorCode.VALIDATION, "绘图资产仅支持 PNG")
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(ErrorCode.VALIDATION, f"绘图图片无法解析：{type(exc).__name__}") from exc
+    row = await spec_edit.load_deck_row(session, deck_id)
+    sha = hashlib.sha256(data).hexdigest()
+    object_key = f"teacher-drawings/{deck_id}/{sha}.png"
+    try:
+        get_storage().put_bytes("teacher-assets", object_key, data, "image/png")
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(ErrorCode.DEPENDENCY_UNAVAILABLE, f"资产存储不可用：{type(exc).__name__}") from exc
+    asset_id = str(uuid.uuid4())
+    record = PptV2DeckAssetRecord(
+        id=uuid.UUID(asset_id),
+        deck_id=row.id,
+        kind="TEACHER_UPLOAD",
+        object_key=object_key,
+        sha256=sha,
+        mime_type="image/png",
+        size_bytes=len(data),
+        width=width,
+        height=height,
+        rights_status="ACTIVE",
+        preserve_original=True,
+        source_ref=source_ref,
+    )
+    session.add(record)
+    await session.commit()
+    return ok(
+        {
+            "asset_id": asset_id,
+            "kind": "TEACHER_UPLOAD",
+            "object_key": object_key,
+            "sha256": sha,
+            "mime_type": "image/png",
+            "size_bytes": len(data),
+            "width": width,
+            "height": height,
+            "rights_status": "ACTIVE",
+            "preserve_original": True,
+            "source_ref": source_ref,
+            "target_slide_id": target_slide_id,
+        },
+        request_id=_rid(request),
+    )
 
 
 @router.get("/decks/{deck_id}/assets/{asset_id}/url")

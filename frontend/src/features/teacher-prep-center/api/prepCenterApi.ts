@@ -311,7 +311,12 @@ export function listSessions(signal?: AbortSignal) {
 
 /** NL 新建会话（`POST /prep/conversations`；同步受理：意图解析在请求路径内，可达分钟级）。 */
 export function createConversation(
-  payload: { idempotency_key: string; message: string; class_id?: string | null },
+  payload: {
+    idempotency_key: string
+    message: string
+    class_id?: string | null
+    attachments?: { key: string; name?: string; content_type?: string; size?: number }[]
+  },
   signal?: AbortSignal,
 ) {
   return request<PrepWorkspaceSnapshot>('/conversations', {

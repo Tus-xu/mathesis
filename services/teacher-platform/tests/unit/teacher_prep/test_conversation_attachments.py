@@ -458,3 +458,39 @@ def test_message_view_signs_attachment_url_without_persisting(monkeypatch):
     assert att["url"].startswith(f"https://minio.test/teacher-photos/originals/{TEACHER}/")
     # 持久化 props 不被修改（URL 不落库）
     assert "url" not in props["attachments"][0]
+
+
+async def test_create_conversation_accepted_persists_first_message_attachments(file_db, members) -> None:  # noqa: ANN001
+    """首页首条消息附件：创建会话 + accept 同事务落库，后续快照/AI 上下文可见。"""
+    factory = file_db()
+    async with factory() as s:
+        receipt = await ConversationService().create_conversation_accepted(
+            s,
+            adapter=_adapter(),
+            token=TOKEN,
+            actor_id=TEACHER,
+            actor_role_hint="teacher",
+            class_id=None,
+            message="我有一张题目图片，请帮我准备一节课",
+            idempotency_key=f"att-create-msg-{uuid.uuid4().hex[:12]}",
+            request_hash="hash-create-msg",
+            attachments=[
+                {
+                    "key": PNG_KEY,
+                    "name": "photo.png",
+                    "content_type": "image/png",
+                    "size": 1234,
+                }
+            ],
+        )
+        msg = (
+            await s.execute(
+                select(ConversationMessageRow).where(
+                    ConversationMessageRow.id == uuid.UUID(str(receipt["message_id"]))
+                )
+            )
+        ).scalar_one()
+    attachments = (msg.component_props or {}).get("attachments") or []
+    assert len(attachments) == 1
+    assert attachments[0]["key"] == PNG_KEY
+    assert msg.text == "我有一张题目图片，请帮我准备一节课"

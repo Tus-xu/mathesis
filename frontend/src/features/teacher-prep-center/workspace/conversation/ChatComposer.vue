@@ -243,8 +243,22 @@ function insertMathTemplate(): void {
 function focusInput(): void {
   textarea.value?.focus()
 }
-onMounted(() => window.addEventListener('pc:focus-composer', focusInput))
-onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput))
+function onInsertCitation(ev: Event) {
+  const text = String((ev as CustomEvent).detail?.text || '').trim()
+  if (!text) return
+  state.draft = state.draft.trim() ? `${state.draft.trim()}
+
+${text}` : text
+  void nextTick(() => textarea.value?.focus())
+}
+onMounted(() => {
+  window.addEventListener('pc:focus-composer', focusInput)
+  window.addEventListener('pc:insert-citation', onInsertCitation as EventListener)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pc:focus-composer', focusInput)
+  window.removeEventListener('pc:insert-citation', onInsertCitation as EventListener)
+})
 </script>
 
 <template>
@@ -255,27 +269,6 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
     @dragleave="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <!-- S3 当前引用 chip：来自 deckStore 当前页；清除后显示整节课范围（不伪造页引用）。 -->
-    <div
-      class="pc-composer__ref"
-      :class="{ 'is-scope': !hasPageReference }"
-      data-testid="current-reference-chip"
-    >
-      <template v-if="hasPageReference">
-        <span class="pc-composer__ref-text" :title="referenceText">{{ referenceText }}</span>
-        <button
-          type="button"
-          class="pc-composer__ref-x"
-          data-testid="current-reference-clear"
-          aria-label="清除当前引用"
-          @click="clearPageReference"
-        >
-          ×
-        </button>
-      </template>
-      <span v-else class="pc-composer__ref-text">{{ referenceText }}</span>
-    </div>
-
     <!-- S4 草稿附件 chips：缩略图 + 文件名 + 上传真实状态 + 删除/重试 -->
     <div
       v-if="chatMode && state.attachments.length"
@@ -341,6 +334,30 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
       <span class="pc-composer__spark" aria-hidden="true">
         <svg viewBox="0 0 16 16"><path d="M8 1.6 9.6 6 14 7.6 9.6 9.2 8 13.6 6.4 9.2 2 7.6 6.4 6z" fill="currentColor" /></svg>
       </span>
+
+      <div class="pc-composer__context">
+      <!-- S3 当前引用 chip：来自 deckStore 当前页；清除后显示整节课范围（不伪造页引用）。 -->
+      <div
+        class="pc-composer__ref"
+        :class="{ 'is-scope': !hasPageReference }"
+        data-testid="current-reference-chip"
+      >
+        <template v-if="hasPageReference">
+          <span class="pc-composer__ref-text" :title="referenceText">{{ referenceText }}</span>
+          <button
+            type="button"
+            class="pc-composer__ref-x"
+            data-testid="current-reference-clear"
+            aria-label="清除当前引用"
+            @click="clearPageReference"
+          >
+            ×
+          </button>
+        </template>
+        <span v-else class="pc-composer__ref-text">{{ referenceText }}</span>
+      </div>
+
+      </div>
 
       <!-- 对话页三 chips（golden1）：上传图片=真实入口（S4）；引用教材/数学图形=真实写入输入框 -->
       <span v-if="chatMode" class="pc-composer__chips">
@@ -466,32 +483,50 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
    composer 语义；宽度按内容区（扣除平台侧栏 216px）收敛，不覆盖侧栏。 */
 .pc-composer.is-overlay {
   position: fixed;
-  left: calc(50% + var(--pc-center-offset, 0px));
-  transform: translateX(-50%);
+  /* 编辑器三栏：缩略图 251 + 属性 292。composer 只落在画布列内，
+     不再压住右侧「智能属性」；左/右同时收口后由 margin:auto 居中。 */
+  left: calc(var(--tv3-nav-w, 216px) + 251px);
+  right: 324px;
   bottom: 26px;
   z-index: 95;
-  width: min(680px, calc(100vw - 264px));
-  max-width: calc(100vw - 264px);
-  margin: 0;
+  width: auto;
+  max-width: 680px;
+  margin: 0 auto;
+  transform: none;
+}
+@media (max-width: 1180px) {
+  .pc-composer.is-overlay {
+    left: calc(50% + var(--pc-center-offset, 0px));
+    right: auto;
+    width: min(680px, calc(100vw - 264px));
+    max-width: calc(100vw - 264px);
+    transform: translateX(-50%);
+  }
 }
 /* S3 当前引用 chip（composer 上方；真实页引用 / 整节课范围） */
+.pc-composer__context {
+  display: flex;
+  width: 100%;
+  padding: 0 2px 1px;
+}
 .pc-composer__ref {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  padding: 3px 6px 3px 10px;
+  height: 24px;
+  padding: 0 6px 0 10px;
   border-radius: 999px;
-  background: var(--pc-primary-soft, #eff4ff);
-  color: var(--pc-primary, #2563eb);
+  background: var(--pc-primary-soft, #eef2ff);
+  color: var(--pc-primary, #4f46e5);
   font-size: 12px;
-  line-height: 1.6;
+  font-weight: 600;
+  line-height: 1;
 }
 .pc-composer__ref.is-scope {
   padding-right: 10px;
-  background: var(--pc-bg, #f6f8fb);
-  color: var(--pc-text-muted, #6b7280);
+  background: var(--pc-primary-soft, #eef2ff);
+  color: var(--pc-primary, #4f46e5);
 }
 .pc-composer__ref-text {
   min-width: 0;
@@ -508,6 +543,9 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
   line-height: 1;
   padding: 0 3px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
 }
 .pc-composer__ref-x:hover {
   color: var(--pc-danger, #dc2626);
@@ -551,11 +589,11 @@ onBeforeUnmount(() => window.removeEventListener('pc:focus-composer', focusInput
   align-items: flex-end;
   gap: 8px;
   width: 100%;
-  padding: 9px 10px 9px 12px;
+  padding: 10px 12px 10px 14px;
   background: var(--pc-panel, #fff);
-  border: 1px solid var(--pc-line, #e5e9f2);
-  border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--pc-line, #e2e8f0);
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(16, 24, 40, 0.06);
 }
 .pc-composer__spark {
   flex: none;

@@ -13,8 +13,26 @@ import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepS
 import type { PrepBlueprintStage, PrepNodeItem } from '@/features/teacher-prep-center/api/prepCenterApi'
 import KatexText from '@/features/teacher-prep-center/math/KatexText.vue'
 import ArtifactEmpty from './ArtifactEmpty.vue'
+import { useGenerate } from '../useGenerate'
 
 const store = usePrepSessionStore()
+const gen = useGenerate()
+
+/** 已确认教学路径但两份产物都没出现 → 在教学设计页给出唯一真实下一步，避免
+ *  老师必须绕到 PPT 编辑器空态才知道怎么生成。动作仍由 useGenerate 统一收口。 */
+const showGenerateCta = computed(() => {
+  const bp = store.current?.artifact.blueprint
+  const deck = store.current?.artifact.teaching_deck as { deck_id?: string } | null
+  const plan = store.current?.artifact.lesson_plan
+  const hasProject = (store.current?.available_actions ?? []).some((a) => a.action === 'project_specs' && !a.disabled)
+  return bp?.status === 'confirmed' && !deck?.deck_id && !plan?.spec_id && hasProject
+})
+const generating = computed(() => gen.busy.value)
+const generateStage = computed(() => gen.stage.value || '正在生成教案与课件…')
+const generateError = computed(() => gen.error.value || '')
+function generateProject() {
+  void gen.generate()
+}
 
 const flow = computed<PrepBlueprintStage[]>(() => {
   const f = store.current?.artifact.blueprint?.body?.lesson_flow
@@ -89,6 +107,16 @@ function hasGroups(stage: PrepBlueprintStage): boolean {
 
 <template>
   <section class="pc-at-design" data-testid="artifact-design-tab">
+    <div v-if="showGenerateCta" class="pc-at-design__generate" data-testid="design-generate-cta">
+      <div class="pc-at-design__generate-copy">
+        <b>教学方案已确认</b>
+        <span>{{ generating ? generateStage : '生成教案与课件，内容会按教学流程逐页充实。' }}</span>
+        <span v-if="generateError" class="pc-at-design__generate-error">{{ generateError }}</span>
+      </div>
+      <button type="button" :disabled="generating" @click="generateProject">
+        {{ generating ? '生成中…' : '生成教案与课件' }}
+      </button>
+    </div>
     <ArtifactEmpty
       v-if="!flow.length"
       title="教学流程尚未生成"
@@ -279,5 +307,53 @@ function hasGroups(stage: PrepBlueprintStage): boolean {
   margin: 0;
   font-size: 12px;
   color: var(--pc-studio-muted, #8796ad);
+}
+.pc-at-design__generate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--pc-primary-ring, #c7d2fe);
+  border-radius: var(--pc-radius-card, 16px);
+  background: var(--pc-primary-softer, #f7f8ff);
+}
+.pc-at-design__generate-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--pc-text-muted);
+}
+.pc-at-design__generate-copy b {
+  font-size: 12.5px;
+  color: var(--pc-text);
+}
+.pc-at-design__generate-error {
+  color: var(--pc-danger);
+}
+.pc-at-design__generate button {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--pc-primary);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pc-at-design__generate button:hover:not(:disabled) {
+  background: var(--pc-primary-hover);
+}
+.pc-at-design__generate button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 </style>

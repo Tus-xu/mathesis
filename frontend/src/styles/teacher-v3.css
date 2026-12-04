@@ -77,14 +77,15 @@
   background: var(--tv3-bg);
   color: var(--tv3-ink);
   font-size: 14px;
+  position: relative;
+  isolation: isolate;
 }
 .tv3-nav {
   width: var(--tv3-nav-w);
   flex-shrink: 0;
-  background:
-    radial-gradient(420px 300px at 90% -10%, rgba(6, 182, 212, 0.10) 0%, transparent 55%),
-    radial-gradient(380px 300px at -10% 110%, rgba(79, 70, 229, 0.10) 0%, transparent 55%),
-    #ffffff;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-right: 1px solid var(--tv3-line);
   color: var(--tv3-ink2);
   display: flex;
@@ -93,6 +94,7 @@
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  z-index: 1;
   box-shadow: 1px 0 0 rgba(79, 70, 229, 0.04);
 }
   .tv3-nav__brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; color: var(--tv3-ink); }
@@ -103,8 +105,19 @@
   display: grid; place-items: center; color: #fff; flex-shrink: 0;
   font-family: Georgia, serif; font-size: 17px; font-style: italic; font-weight: 700;
 }
-.tv3-nav__brand-title { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
-.tv3-nav__brand-sub { font-size: 11px; color: var(--tv3-ink3); margin-top: 1px; }
+.tv3-nav__brand-title { font-size: 15px; font-weight: 800; letter-spacing: 0.4px; }
+.tv3-nav__brand-sub { font-size: 11px; color: var(--tv3-ink3); margin-top: 4px; }
+.tv3-nav__role-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--tv3-primary-soft);
+  color: var(--tv3-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+}
 .tv3-nav__group-label { font-size: 11px; color: var(--tv3-primary); padding: 14px 20px 6px; letter-spacing: 1px; }
 .tv3-nav__item {
   display: flex; align-items: center; gap: 11px;
@@ -114,32 +127,32 @@
 }
 .tv3-nav__item:hover { background: var(--tv3-primary-soft); color: var(--tv3-primary); }
 .tv3-nav__item.is-active {
-  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
-  color: #fff;
-  box-shadow: 0 6px 18px -6px rgba(79, 70, 229, 0.5);
-  font-weight: 600;
+  background: var(--tv3-primary-soft);
+  color: var(--tv3-primary);
+  box-shadow: inset 3px 0 0 var(--tv3-primary);
+  font-weight: 700;
 }
 .tv3-nav__footer { margin-top: auto; padding: 12px; border-top: 1px solid var(--tv3-line); }
 
-.tv3-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tv3-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 1; }
 .tv3-topbar {
   height: var(--tv3-topbar-h);
-  background: var(--tv3-card);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--tv3-line);
   display: flex; align-items: center; gap: 14px;
   padding: 0 22px; position: sticky; top: 0; z-index: 30;
 }
 .tv3-topbar__title { font-size: 16px; font-weight: 700; }
 .tv3-topbar__sub { font-size: 12px; color: var(--tv3-ink3); margin-top: 1px; }
+.tv3-topbar--prep-home .tv3-topbar__title,
+.tv3-topbar--prep-home .tv3-topbar__sub { visibility: hidden; }
 .tv3-topbar__spacer { flex: 1; }
 .tv3-page {
   position: relative;
   padding: 22px; max-width: 1480px; width: 100%; margin: 0 auto; box-sizing: border-box;
-  /* 首页同款柔光斑背景：靛蓝×青 低饱和光晕，不与内容抢层级 */
-  background:
-    radial-gradient(520px 360px at 90% -8%, rgba(99, 102, 241, 0.10) 0%, transparent 62%),
-    radial-gradient(460px 320px at -6% 108%, rgba(6, 182, 212, 0.10) 0%, transparent 60%),
-    var(--tv3-bg);
+  background: transparent;
   border-radius: 0;
 }
 

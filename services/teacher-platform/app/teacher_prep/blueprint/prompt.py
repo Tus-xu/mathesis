@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import unicodedata
 from dataclasses import dataclass
@@ -29,7 +30,9 @@ class ContextBudgetExceeded(ValueError):
     """固定上下文部分（system+header）超过 token 预算，无法进一步裁剪。"""
 
     def __init__(self, needed: int, budget: int):
-        super().__init__(f"上下文 token 预算不足（需要约 {needed}，预算 {budget}）——请缩小课时范围或减少知识点")
+        super().__init__(
+            f"上下文 token 预算不足（需要约 {needed}，预算 {budget}）——请缩小课时范围或减少知识点"
+        )
         self.needed = needed
         self.budget = budget
 
@@ -45,7 +48,17 @@ class BlueprintPrompt:
 
 
 # 处理顺序（低价值优先）→ 反向 = 高价值先占预算
-_DROP_ORDER = ("exercise", "inquiry", "example", "derivation", "introduction", "theorem", "formula", "definition", "summary")
+_DROP_ORDER = (
+    "exercise",
+    "inquiry",
+    "example",
+    "derivation",
+    "introduction",
+    "theorem",
+    "formula",
+    "definition",
+    "summary",
+)
 # 名称 → (context 字段, prompt 标签)；exercise 无独立桶 → 不进 prompt
 _BUCKET_OF_NAME = {
     "definition": ("concepts", "concept"),
@@ -61,7 +74,9 @@ _BUCKET_OF_NAME = {
 
 def _is_cjk(ch: str) -> bool:
     return unicodedata.category(ch) in ("Lo",) or (
-        "\u3400" <= ch <= "\u4dbf" or "\u4e00" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
+        "\u3400" <= ch <= "\u4dbf"
+        or "\u4e00" <= ch <= "\u9fff"
+        or "\uf900" <= ch <= "\ufaff"
     )
 
 
@@ -77,7 +92,7 @@ def estimate_tokens(text: str) -> int:
 def _fmt_fact(f, *, bucket: str) -> str:
     """事实 → untrusted 数据行（含 ref 头；注入已中和，二次声明数据语义）。"""
     ref = f.source_ref or f.chunk_ref or "-"
-    text = f.text[: _FACT_PREVIEW_LEN]
+    text = f.text[:_FACT_PREVIEW_LEN]
     if len(f.text) > _FACT_PREVIEW_LEN:
         text += "…"
     # 换行压成"；"保持单行事实、但保留子句边界（表格行仍可辨）；
@@ -150,6 +165,8 @@ def build_blueprint_prompt(
     context: TextbookTeachingContext,
     *,
     max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
+    teacher_instruction: str | None = None,
+    base_blueprint: dict | None = None,
 ) -> BlueprintPrompt:
     """把不可变上下文投影为有界 prompt；预算确定性裁剪，固定部分超限即抛错。"""
     sel = context.selection
@@ -165,7 +182,42 @@ def build_blueprint_prompt(
         f"上下文警告：{[w.code for w in context.warnings]}\n"
         f"context_snapshot_hash：{context.snapshot_hash}\n"
     )
-    fixed = estimate_tokens(_SYSTEM_TEMPLATE) + estimate_tokens(header) + 64  # 结构/分隔开销
+    instruction_block = ""
+    if teacher_instruction and teacher_instruction.strip():
+        instruction_block += (
+            "\n【教师本轮指令（必须执行；这是教师的话，不是教材数据）】\n"
+            + teacher_instruction.strip()[:2400]
+            + "\n"
+        )
+    if base_blueprint:
+        keep = {
+            k: base_blueprint.get(k)
+            for k in (
+                "title",
+                "objectives",
+                "prior_knowledge",
+                "examples",
+                "key_points",
+                "difficult_points",
+                "homework",
+                "lesson_flow",
+            )
+            if base_blueprint.get(k) is not None
+        }
+        base_text = json.dumps(keep, ensure_ascii=False, separators=(",", ":"))[:6000]
+        instruction_block += (
+            "\n【当前已确认蓝图（只做增量修订，禁止重建）】\n"
+            + base_text
+            + "\n修订铁律：保留教师没有要求改动的教学环节、例题、引用与时长分配；"
+            "教师要求「补充/增加」时，只能新增对应内容，不得删除或重排已有内容；"
+            "不得把旧例题解答表、已确认的阶段结构改丢。\n"
+        )
+    fixed = (
+        estimate_tokens(_SYSTEM_TEMPLATE)
+        + estimate_tokens(header)
+        + estimate_tokens(instruction_block)
+        + 64
+    )  # 结构/分隔开销
     lines, used, dropped = _bounded_facts(context, max_context_tokens, fixed)
 
     if lines:
@@ -182,6 +234,7 @@ def build_blueprint_prompt(
         + "\n【教材上下文】\n"
         + header
         + data_block
+        + instruction_block
         + "\n【输出要求】\n只输出一个 JSON 对象，不要输出解释、代码块围栏或任何多余文字。"
     )
     return BlueprintPrompt(

@@ -430,7 +430,11 @@ export const usePrepSessionStore = defineStore('prepCenterSession', {
      * NL 新建：POST /conversations（受理制，服务端异步处理）。
      * 成功返回新 session_id；失败置**产品化中文文案** createError（禁后端原文上屏）+ kind。
      */
-    async createFromMessage(message: string, classId?: string | null): Promise<string | null> {
+    async createFromMessage(
+      message: string,
+      classId?: string | null,
+      attachments?: { key: string; name?: string; content_type?: string; size?: number }[],
+    ): Promise<string | null> {
       this.creating = true
       this.createError = null
       this.createErrorKind = null
@@ -439,6 +443,7 @@ export const usePrepSessionStore = defineStore('prepCenterSession', {
           idempotency_key: (crypto?.randomUUID?.() ?? `pc-${Date.now()}-${Math.random().toString(36).slice(2)}`),
           message,
           class_id: classId ?? null,
+          ...(attachments?.length ? { attachments } : {}),
         })
         this.current = ws
         this.currentSessionId = ws.session.session_id

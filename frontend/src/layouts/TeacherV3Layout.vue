@@ -1,11 +1,12 @@
 ﻿<template>
   <div class="tv3-app" :class="{ 'tv3-app--butler': butlerOpen }">
+    <PrepAmbient />
     <aside class="tv3-nav">
       <div class="tv3-nav__brand">
-        <div class="tv3-nav__brand-badge">∫</div>
+        <PrepBrandMark :size="34" />
         <div>
-          <div class="tv3-nav__brand-title">教师工作台</div>
-          <div class="tv3-nav__brand-sub">智学数研 · AI 备课教学</div>
+          <div class="tv3-nav__brand-title">智学数研</div>
+          <div class="tv3-nav__brand-sub"><span class="tv3-nav__role-pill">教师端</span></div>
         </div>
       </div>
 
@@ -23,12 +24,12 @@
     </aside>
 
     <div class="tv3-main">
-      <header class="tv3-topbar">
+      <header class="tv3-topbar" :class="{ 'tv3-topbar--prep-home': isPrepHome }">
         <div>
-          <div class="tv3-topbar__title">{{ pageTitle }}</div>
+          <div class="tv3-topbar__title" data-testid="tv3-topbar-title">{{ pageTitle }}</div>
           <div class="tv3-topbar__sub">{{ pageSub }}</div>
         </div>
-        <span class="tv3-tag tv3-tag--ai" data-testid="tv3-version-tag">AI 助教已就绪</span>
+        <span v-if="!isPrepCenter" class="tv3-tag tv3-tag--ai" data-testid="tv3-version-tag">AI 助教已就绪</span>
         <div class="tv3-topbar__spacer" />
         <div class="tv3-topbar__tasks">
           <button class="tv3-btn tv3-btn--sm" type="button" data-testid="tv3-task-bell" @click="taskOpen = !taskOpen">
@@ -76,13 +77,14 @@
          G1 外框不变量（R1）：备课中心（/teacher-v3/prep**）同样显示全局悬浮 AI 助教入口，
          全局侧栏/顶栏/Dock 不再按路由隐藏（此前隐藏是 R0 之前的旧裁决，已被 G1 推翻）。 -->
     <TeacherCompanionDock
+      v-if="!isDeepEditor"
       :butler-open="butlerOpen"
       :unread="butlerUnread"
       @ai="openButlerFromDock"
       @tool="onDockTool"
     />
     <ButlerPanel ref="butlerRef" :open="butlerOpen" @close="butlerOpen = false" @activity="onButlerActivity" />
-    <ResourceCompanionPanel :open="companion.open === 'resource'" @close="closeTool()" />
+    <TextbookLibraryPanel :open="companion.open === 'resource'" @close="closeTool()" />
 
     <!-- 全局数学绘图工作台（复用 Slides 同一组件，不复制实现；插入经事件总线落回当前工作页） -->
     <DrawBoard
@@ -108,7 +110,9 @@ import { useAuthStore } from '@/stores/auth'
 import ButlerPanel from '@/components/teacherV3/ButlerPanel.vue'
 import TeacherCompanionDock from '@/components/teacherV3/TeacherCompanionDock.vue'
 import ErrorBoundary from '@/components/common/ErrorBoundary.vue'
-import ResourceCompanionPanel from '@/components/teacherV3/ResourceCompanionPanel.vue'
+import TextbookLibraryPanel from '@/components/teacherV3/TextbookLibraryPanel.vue'
+import PrepAmbient from '@/features/teacher-prep-center/ui/PrepAmbient.vue'
+import PrepBrandMark from '@/features/teacher-prep-center/ui/PrepBrandMark.vue'
 import DrawBoard, { type DrawReopen } from '@/components/mathx/draw/DrawBoard.vue'
 import { useTv3Context } from '@/stores/teacherContext'
 import { useCompanion, openTool, closeTool, stashFigure, setReceipt, type DrawTargetContext } from '@/stores/companion'
@@ -131,6 +135,10 @@ let timer: number | undefined
  * 备课自己的顶栏与左导航保留在内容区内部（G2 单实现冻结：无第二套 Shell）。
  */
 const isPrepCenter = computed(() => /^\/teacher-v3\/prep(\/.*)?$/.test(route.path))
+/** 深度编辑页已有自己的绘图/工具条，隐藏全局悬浮 Dock，避免盖住右侧属性面板。 */
+const isDeepEditor = computed(() => /\/teacher-v3\/prep\/w\/[^/]+\/(pptedit|planedit|classroomedit)\/?$/.test(route.path))
+/** 首页 hero 已承担标题；平台顶栏不再重复“备课中心 + 副标题” */
+const isPrepHome = computed(() => /^\/teacher-v3\/prep\/?$/.test(route.path))
 
 /** 头像下拉菜单：退出登录（此前教师端无任何登出入口） */
 const userMenuOptions = [{ label: '退出登录', key: 'logout' }]
@@ -143,6 +151,7 @@ function onUserMenuSelect(key: string) {
 }
 
 const butlerOpen = ref(false)
+watch(isPrepCenter, (v) => { if (v) butlerOpen.value = false })
 const butlerRef = ref<InstanceType<typeof ButlerPanel> | null>(null)
 /** 工作页（如今日工作台大输入框）→ 直接把话递给管家（真 AI 调用，非装饰） */
 function onButlerAsk(ev: Event) {
@@ -184,7 +193,7 @@ const drawTargetCtx = computed<DrawTargetContext>(() => {
     const page = tv3ctx.slide_index != null ? `第 ${tv3ctx.slide_index + 1} 页` : '当前课件'
     return { targetLabel: sel ? `${page} · ${sel}` : page, insertLabel: tv3ctx.slide_index != null ? `插入${page}` : '插入当前页' }
   }
-  if (r === '/teacher-v3/prep') {
+  if (r.startsWith('/teacher-v3/prep')) {
     const m = (tv3ctx.selection?.summary || '').match(/环节「(.+?)」/)
     return { targetLabel: m ? `环节「${m[1]}」` : (tv3ctx.topic || '当前教案'), insertLabel: '插入当前片段' }
   }
@@ -281,7 +290,10 @@ const pageTitle = computed(() =>
     : ((route.meta.title as string) || '教师工作台'),
 )
 const runningTasks = computed(() => tasks.value.filter((t) => t.status === 'running' || t.status === 'queued').length)
-const pageSub = computed(() => subTitles[route.path] || '高二年级 · 2026 秋季学期')
+const pageSub = computed(() => {
+  if (isPrepCenter.value) return '高中数学 · 2026 秋季学期'
+  return subTitles[route.path] || '高二年级 · 2026 秋季学期'
+})
 const subTitles: Record<string, string> = {
   '/teacher-v3/today': 'AI 助手 · 今日教学 · 最近工作',
   '/teacher-v3/prep': '多轮对话 · 教材学情 · 教案课件一体生成',
