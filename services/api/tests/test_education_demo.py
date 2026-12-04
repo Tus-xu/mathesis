@@ -28,7 +28,7 @@ from app.models.coursework import MasteryRecord
 from app.models.database import async_session_factory
 from app.models.knowledge_point import KnowledgePoint
 from app.models.user import User
-from app.services.education_analytics import build_snapshot
+from app.services.education_analytics import VARIABLE_DICTIONARY, build_snapshot
 from app.services.education_demo import (
     DEMO_AGGREGATES,
     DEMO_RECORD_COUNT,
@@ -60,10 +60,16 @@ DEMO_VARIABLE_NAMES = [
     "grade",
     "kp_code",
     "error_type",
-    "verdict",
-    "spent_ms",
+    "mastery",
     "occurred_at",
 ]
+
+EMPTY_AGGREGATES = {
+    "kps": [],
+    "errors": [],
+    "gaps": [],
+    "trend": {"labels": [], "series": []},
+}
 
 
 @pytest_asyncio.fixture
@@ -100,6 +106,38 @@ async def _seed_sufficient_real_data(db, count: int = 30) -> None:
     await db.flush()
 
 
+async def _seed_two_suppressed_kps(db, *, users_per_kp: int = 15) -> None:
+    """30 名学生分属两个各 15 人的知识点：全局样本够，但每条聚合都被抑制。"""
+    kps: list[KnowledgePoint] = []
+    for idx in range(2):
+        kp = KnowledgePoint(
+            code=f"TSTDEMOSPLIT{idx}{uuid.uuid4().hex[:6].upper()}",
+            name=f"小样本知识点{idx}",
+        )
+        db.add(kp)
+        kps.append(kp)
+    await db.flush()
+
+    users: list[uuid.UUID] = []
+    for _ in range(users_per_kp * 2):
+        uid = uuid.uuid4()
+        users.append(uid)
+        db.add(User(id=uid, phone=f"199{uid.int % 10**8:08d}", nickname=""))
+    await db.flush()
+
+    for idx, uid in enumerate(users):
+        db.add(
+            MasteryRecord(
+                user_id=uid,
+                kp_id=kps[idx % 2].id,
+                mastery=0.5,
+                practice_count=1,
+                last_practiced_at=ACTIVITY_AT,
+            )
+        )
+    await db.flush()
+
+
 async def test_demo_flag_off_keeps_empty(db, monkeypatch):
     monkeypatch.setattr(settings, "education_research_demo_data", False)
 
@@ -109,6 +147,42 @@ async def test_demo_flag_off_keeps_empty(db, monkeypatch):
     assert payload.source == "student_learning"
     assert payload.aggregates["kps"] == []
     assert payload.sample_size == 0
+
+
+async def test_all_aggregates_suppressed_falls_back_only_when_flag_on(db, monkeypatch):
+    """30 名学生但分属两个 15 人知识点：全局样本够，四类聚合全空。
+
+    这是 ``sample_size >= min_sample`` 之后的最终 ``insufficient=True`` 分支，
+    必须与其它空态一样受 flag 门控。
+    """
+    await _seed_two_suppressed_kps(db)
+
+    monkeypatch.setattr(settings, "education_research_demo_data", False)
+    real = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    assert real.insufficient is True
+    assert real.source == "student_learning"
+    assert real.sample_size == 30
+    assert real.aggregates == EMPTY_AGGREGATES
+
+    monkeypatch.setattr(settings, "education_research_demo_data", True)
+    demo = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    assert demo.insufficient is False
+    assert demo.source == "demo_fixture"
+    assert demo.sample_size == DEMO_SAMPLE_SIZE
+
+
+async def test_demo_variables_match_real_dictionary(db, monkeypatch):
+    """demo 与真实 payload 必须继承同一份变量字典（Task 5 的 6 项）。"""
+    monkeypatch.setattr(settings, "education_research_demo_data", False)
+    real = await build_snapshot(db, window_start=WINDOW_START, window_end=WINDOW_END)
+
+    demo = demo_snapshot_payload()
+
+    assert demo.variables == real.variables
+    assert demo.variables == VARIABLE_DICTIONARY
+    assert demo.variables is not real.variables
 
 
 async def test_demo_flag_on_returns_marked_fixture(db, monkeypatch):

@@ -10,11 +10,20 @@
 绝不把 fixture 伪装成真实学生学情。数据与已批准的产品原型
 ``docs/research-workspace/prototypes/education-research-v1.html`` 对齐，
 且不含任何学生标识、手机号、昵称或自由文本。
+
+注意：与真实 payload 用 ``kp_code`` 表示 ``gaps.from`` / ``gaps.to`` 不同，
+演示 fixture 的 ``gaps.from`` / ``gaps.to`` 是**展示用中文名称**（如
+“辅助角公式” → “三角恒等变换”），不是 ``knowledge_points.code``。下游在
+``source="demo_fixture"`` 时不得把它们当作可回查的知识点编码。
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.education_analytics import EducationSnapshotPayload
 
 SOURCE_DEMO_FIXTURE = "demo_fixture"
 
@@ -37,6 +46,7 @@ _DEMO_LABELS: list[str] = [
 ]
 
 #: 与 Task 5 ``EducationSnapshotPayload.aggregates`` 同形的冻结演示聚合。
+#: ``gaps.from`` / ``gaps.to`` 为展示名称而非知识点编码（见模块 docstring）。
 #: 调用方只能通过 :func:`demo_snapshot_payload` 取得深拷贝，禁止直接修改本常量。
 DEMO_AGGREGATES: dict = {
     "kps": [
@@ -93,7 +103,7 @@ DEMO_AGGREGATES: dict = {
 }
 
 
-def demo_snapshot_payload():
+def demo_snapshot_payload() -> EducationSnapshotPayload:
     """返回一份全新的演示快照载荷（每次深拷贝，调用方互不影响）。
 
     延迟导入 payload 类型，避免 ``education_analytics`` ↔ ``education_demo``

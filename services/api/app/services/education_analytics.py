@@ -65,11 +65,10 @@ VARIABLE_DICTIONARY: list[dict] = [
         "description": "concept / formula / calculation / logic / reading",
     },
     {
-        "name": "verdict",
-        "type": "enum",
-        "description": "correct / partial / wrong",
+        "name": "mastery",
+        "type": "float",
+        "description": "掌握度 0~1（快照最新值为准，缺快照时回退 mastery_records）",
     },
-    {"name": "spent_ms", "type": "int", "description": "作答耗时（毫秒）"},
     {"name": "occurred_at", "type": "datetime", "description": "学习行为发生时间"},
 ]
 
@@ -430,15 +429,17 @@ async def build_snapshot(
     }
     has_aggregate = bool(kps or errors or gaps or trend_series)
 
-    return EducationSnapshotPayload(
-        sample_size=sample_size,
-        record_count=record_count,
-        kps_count=len(kps),
-        variables=list(VARIABLE_DICTIONARY),
-        aggregates=aggregates,
-        insufficient=not has_aggregate,
-        suppressed=sorted(suppressed),
-        source=SOURCE_STUDENT_LEARNING,
+    return _maybe_demo_fallback(
+        EducationSnapshotPayload(
+            sample_size=sample_size,
+            record_count=record_count,
+            kps_count=len(kps),
+            variables=list(VARIABLE_DICTIONARY),
+            aggregates=aggregates,
+            insufficient=not has_aggregate,
+            suppressed=sorted(suppressed),
+            source=SOURCE_STUDENT_LEARNING,
+        )
     )
 
 
