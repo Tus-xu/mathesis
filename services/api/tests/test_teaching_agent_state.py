@@ -438,7 +438,7 @@ def test_load_state_backfills_defaults_and_does_not_trust_status_values():
     assert st["milestones"][0]["status"] == "open"
     assert st["milestones"][0]["assistance"] == "independent"
     assert st["student_evidence"] == []
-    assert st["budget"]["turns_limit"] == 30
+    assert st["budget"]["turns_limit"] == 8
     assert st["disclosure"] == {"revealed_milestones": [], "blocked_leaks": 0}
     assert load_state(None)["engine"] == ENGINE
 

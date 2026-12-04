@@ -63,6 +63,10 @@ class ToolRequest:
     args: dict = field(default_factory=dict)
 
 
+TEACHING_ACTIONS = frozenset({"ask", "hint", "demonstrate", "summarize", "finish"})
+CARD_INTENTS = frozenset({"next_step", "understanding_check", "none"})
+
+
 @dataclass
 class TurnOutput:
     reply_md: str = ""
@@ -75,6 +79,13 @@ class TurnOutput:
     knowledge_request: dict | None = None
     figure_request: dict | None = None
     finish_proposal: dict | None = None
+    # 回合契约（A'）：教学动作与卡片用途分开。
+    # - ask/hint → next_step（学生做下一步）
+    # - demonstrate/summarize → understanding_check（懂了吗/再讲/自己试）
+    # - finish → none 或 understanding_check（模型显式要求时才发）
+    teaching_action: str = "ask"
+    expects_student_action: bool = True
+    card_intent: str = "next_step"
 
 
 def _text(value: Any) -> str:
@@ -261,6 +272,36 @@ def _build_output(data: dict) -> TurnOutput | None:
     finish, finish_ok = _optional_object(data.get("finish_proposal"))
     if not finish_ok:
         return None
+    action = _text(data.get("teaching_action")).lower()
+    if action not in TEACHING_ACTIONS:
+        action = "ask"
+    intent = _text(data.get("card_intent")).lower()
+    if intent not in CARD_INTENTS:
+        # 向后兼容：老输出没有 card_intent 时按动作推断。
+        if action in {"demonstrate", "summarize"}:
+            intent = "understanding_check"
+        elif action == "finish":
+            intent = "none"
+        else:
+            intent = "next_step"
+    # 示范/总结回合不允许“下一步计算卡”，只能是理解检查（binary/choice）；
+    # 若模型给了计算卡，交给 engine 替换成默认理解卡。
+    if action in {"demonstrate", "summarize"} and intent == "next_step":
+        intent = "understanding_check"
+    expects = data.get("expects_student_action")
+    if not isinstance(expects, bool):
+        expects = action in {"ask", "hint"} or intent == "understanding_check"
+    if intent == "understanding_check":
+        # 理解检查卡本身就是一次学生交互（点懂了/没懂），必须可点击。
+        expects = True
+    if intent == "none":
+        interaction = None
+    if (
+        intent == "understanding_check"
+        and interaction is not None
+        and _text(interaction.form) not in {"binary", "choice"}
+    ):
+        interaction = None
     return TurnOutput(
         reply_md=_text(data.get("reply_md")),
         assessment=assessment,
@@ -272,6 +313,9 @@ def _build_output(data: dict) -> TurnOutput | None:
         knowledge_request=knowledge,
         figure_request=figure,
         finish_proposal=finish,
+        teaching_action=action,
+        expects_student_action=expects,
+        card_intent=intent,
     )
 
 
@@ -299,6 +343,13 @@ def validate_turn_output(
     reply = _text(output.reply_md)
     if not reply:
         return None, "empty_reply"
+
+    if _text(output.teaching_action) not in TEACHING_ACTIONS:
+        return None, "invalid_teaching_action"
+    if _text(output.card_intent) not in CARD_INTENTS:
+        return None, "invalid_card_intent"
+    if not isinstance(output.expects_student_action, bool):
+        return None, "invalid_expects_student_action"
 
     assessment = output.assessment
     if not isinstance(assessment, Assessment):

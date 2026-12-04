@@ -41,6 +41,7 @@ from .judge import apply_assessment, judge_free_text, judge_interaction, milesto
 from .knowledge_card import build_card as build_knowledge_card
 from .state import (
     ENGINE,
+    TURNS_LIMIT,
     add_evidence,
     evaluate_finish,
     load_state,
@@ -50,6 +51,7 @@ from .state import (
     persist_payload,
     record_message_fact_evidence,
     record_step_outcome,
+    record_taught,
     seed_milestones,
 )
 from .tools import execute_tool
@@ -71,11 +73,18 @@ def _retry_failures(st: dict) -> int:
 
 
 def _step_attempt_key(st: dict) -> str:
-    """失败计数按“当前教学焦点”聚合，而不是按卡片措辞聚合。
+    """失败计数按“当前里程碑”聚合，而不是按卡片措辞/focus 聚合。
 
-    否则模型每次把步骤拆得更细，prompt 变了，计数器就被重置，仍会无限微步骤化。
-    聚焦点变化（进入下一问/下一里程碑）才自然重置。
+    否则模型每次把步骤拆得更细（或换个 focus 措辞），计数器就被重置，仍会
+    无限微步骤化。同一里程碑内最多 2 次学生尝试，第 3 次必须示范。
     """
+    if isinstance(st, dict):
+        try:
+            milestone = _focus_milestone(st)
+        except Exception:  # noqa: BLE001 - 状态异常时回退 focus 计数
+            milestone = None
+        if isinstance(milestone, dict) and _text(milestone.get("id")):
+            return f"m:{_text(milestone.get('id'))}"
     focus = _text(st.get("focus")) if isinstance(st, dict) else ""
     if focus:
         return normalize_claim(focus)[:300]
@@ -273,6 +282,25 @@ async def _design_interaction(
     - 否则调用独立交互设计器（AI）生成本步卡片；
     - 设计器失败：保留自然对话，不发假卡。
     """
+    intent = _text(getattr(output, "card_intent", "next_step")) or "next_step"
+    if intent == "none":
+        output.interaction = None
+        return output
+    if intent == "understanding_check":
+        # 示范/总结后只允许 binary/choice 的理解检查卡；模型给了计算卡就替换。
+        st["pending_interaction"] = None
+        if _interaction_usable(output.interaction) and _text(output.interaction.form) in {
+            "binary",
+            "choice",
+        }:
+            return output
+        output.interaction = _understanding_interaction(st)
+        return output
+    # next_step 只属于 ask/hint；demonstrate/summarize/finish 不允许计算卡。
+    if _text(getattr(output, "teaching_action", "ask")) not in {"ask", "hint"} or not getattr(
+        output, "expects_student_action", True
+    ):
+        return output
     if isinstance(st.get("pending_interaction"), dict) and not allow_replace:
         return output
     if allow_replace:
@@ -635,6 +663,25 @@ def _infer_knowledge_request(output: contracts.TurnOutput, student_message: str,
     logger.info("teaching_agent.knowledge_request_inferred", query=query[:80])
 
 
+_CONCEPT_QUESTION_RE = re.compile(
+    r"什么是|为什么|怎么理解|啥意思|不懂|忘了|解释一下|定义|区别|原理|含义|怎么来的"
+)
+
+
+def _concept_knowledge_request(output: contracts.TurnOutput, student_message: str) -> dict | None:
+    """学生明确问概念时，补一个真实知识卡请求（内容仍由教材链路决定）。
+
+    模型经常把概念问题当普通文本回答而不写 knowledge_request；这里只在
+    assessment.status=question/help 且消息含概念疑问词时补 query，不猜测卡片内容。
+    """
+    if _text(output.assessment.status) not in {"question", "help", "unclear"}:
+        return None
+    message = _text(student_message)
+    if len(message) < 4 or not _CONCEPT_QUESTION_RE.search(message):
+        return None
+    return {"query": message[:300], "reason": "student_concept_question"}
+
+
 def _fallback_interaction(
     output: contracts.TurnOutput, st: dict | None = None
 ) -> contracts.InteractionProposal | None:
@@ -643,23 +690,30 @@ def _fallback_interaction(
     这是失败兜底，不是教学内容生成：优先取导师回复中最后一个问句作为 prompt；
     没有明显问句则不硬塞卡。提交后由既有 expr_input 判答链处理（unknown 也诚实返回）。
     """
+    if _text(getattr(output, "card_intent", "next_step")) == "understanding_check":
+        return _understanding_interaction(st)
     text = _text(output.reply_md)
     if not text or not (_QUESTION_RE.search(text) or _REPLY_ACTION_RE.search(text)):
         return None
     if _CLOSE_OR_DEMO_RE.search(text) and not _QUESTION_RE.search(text):
         return None
     sentences = [item.strip() for item in re.split(r"(?<=[。！？!?])", text) if item.strip()]
-    prompt = next(
-        (
-            item
-            for item in reversed(sentences)
-            if _QUESTION_RE.search(item) or _REPLY_ACTION_RE.search(item)
-        ),
-        sentences[-1] if sentences else "",
-    )
+    # 只把真正要求学生动手的句子做成卡面；"这说明…/所以…/因此…"是导师的
+    # 结论陈述，不是任务，不能拿来当卡头（否则会出现复述两遍的“乱码”卡）。
+    actionable = [
+        item
+        for item in sentences
+        if (_QUESTION_RE.search(item) or _REPLY_ACTION_RE.search(item))
+        and not re.match(r"^(这说明|所以|因此|也就是|即|故|于是|由此)", item)
+    ]
+    if not actionable:
+        return None
+    prompt = actionable[-1]
     if len(prompt) < 6:
         return None
-    spec: dict = {"prompt": prompt[:300]}
+    # 任务只放在卡头 prompt；不要再复制进 spec.prompt——ExprInput 会同时渲染
+    # 两者，实测出现同一句话重复两遍的“乱码”卡。
+    spec: dict = {}
     if isinstance(st, dict):
         milestone = _focus_milestone(st) or {}
         facts = [_text(fact) for fact in (milestone.get("required_facts") or []) if _text(fact)]
@@ -673,6 +727,140 @@ def _fallback_interaction(
         spec=spec,
         allow_text_fallback=True,
     )
+
+
+def _demonstration_text(st: dict, plan: dict) -> str:
+    """取当前里程碑对应的参考步骤，作为“学生明确要求直接算”的确定性兜底。
+
+    模型可能因为教学纪律拒绝展开计算（实测回复“先不展开完整结论”），
+    但学生已经明确要求直接算；服务端用参考步骤补上当前步的完整结果。
+    """
+    try:
+        milestone = _focus_milestone(st) or {}
+    except Exception:  # noqa: BLE001
+        milestone = {}
+    if not isinstance(milestone, dict):
+        return ""
+    steps = plan.get("steps") if isinstance(plan, dict) else None
+    if not isinstance(steps, list) or not steps:
+        return ""
+    indices = milestone.get("source_step_indices") or []
+    index = indices[0] if indices and isinstance(indices[0], int) else None
+    if index is None or not (0 <= index < len(steps)):
+        return ""
+    step = steps[index] if isinstance(steps[index], dict) else {}
+    assertion = _text(step.get("assertion"))
+    reason = _text(step.get("reason"))
+    if not assertion:
+        return ""
+    return assertion + (f"\n依据：{reason}" if reason else "")
+
+
+def _record_demonstration_taught(st: dict, message_id: str, reply: str) -> None:
+    """导师回复里真实写出了某条 required_fact 时，才记为 taught。
+
+    只影响完成闸门的“讲授记录”，不会把“我懂了”这类空回复伪装成讲授；
+    学生仍看到 assistance=taught，报告里如实区分。
+    """
+    reply_norm = normalize_claim(_text(reply))
+    if not reply_norm:
+        return
+    try:
+        milestone = _focus_milestone(st) or {}
+    except Exception:  # noqa: BLE001
+        milestone = {}
+    if not isinstance(milestone, dict):
+        return
+    milestone_id = _text(milestone.get("id")) or None
+    for fact in milestone.get("required_facts") or []:
+        claim = _text(fact)
+        fact_norm = normalize_claim(claim)
+        if not claim or not fact_norm or fact_norm not in reply_norm:
+            continue
+        try:
+            record_taught(st, message_id=message_id, milestone_id=milestone_id, claim=claim)
+        except (TypeError, ValueError):
+            continue
+
+
+UNDERSTANDING_CHECK_OPTIONS = [
+    {"id": "understood", "text": "懂了，继续"},
+    {"id": "reexplain", "text": "再讲一遍"},
+    {"id": "try_self", "text": "我想自己试"},
+    {"id": "practice", "text": "直接练一道"},
+]
+
+
+def _current_milestone(st: dict) -> dict | None:
+    """当前理解检查对应的里程碑：focus 命中优先，否则取第一个未完成里程碑。"""
+    try:
+        milestone = _focus_milestone(st)
+    except Exception:  # noqa: BLE001
+        milestone = None
+    if isinstance(milestone, dict) and _text(milestone.get("id")):
+        return milestone
+    for item in st.get("milestones") or []:
+        if (
+            isinstance(item, dict)
+            and _text(item.get("status")) != "done"
+            and _text(item.get("assistance")) != "revealed"
+        ):
+            return item
+    return None
+
+
+def _understanding_interaction(st: dict | None = None) -> contracts.InteractionProposal:
+    """示范/总结后的默认理解检查卡（binary/choice 语义，不参与数学判答）。"""
+    milestone = _current_milestone(st) if isinstance(st, dict) else None
+    spec = {
+        "question": "这一步听懂了吗？",
+        "options": UNDERSTANDING_CHECK_OPTIONS,
+        "intent": "understanding_check",
+    }
+    if milestone:
+        spec["milestone_id"] = _text(milestone.get("id"))
+    return contracts.InteractionProposal(
+        form="choice",
+        prompt="这一步听懂了吗？",
+        spec=spec,
+        allow_text_fallback=True,
+    )
+
+
+def _looks_like_demonstration(text: str) -> bool:
+    """回复里是否真的有数学内容；纯拒绝/纯过渡不配“懂了吗”卡。"""
+    t = _text(text)
+    if len(t) < 40:
+        return False
+    return bool(re.search(r"[=＝]|\\[a-zA-Z]+|∠|√|\^|×|÷", t))
+
+
+def _acknowledge_milestone(st: dict, pending: Any, message_id: str) -> None:
+    """学生点“懂了”后，把理解检查对应的里程碑记为 taught/done，防止原地循环。"""
+    spec = pending.get("spec") if isinstance(pending, dict) else {}
+    spec = spec if isinstance(spec, dict) else {}
+    milestone_id = _text(spec.get("milestone_id"))
+    milestone = None
+    for item in st.get("milestones") or []:
+        if isinstance(item, dict) and _text(item.get("id")) == milestone_id:
+            milestone = item
+            break
+    if milestone is None:
+        milestone = _current_milestone(st)
+    if not isinstance(milestone, dict):
+        return
+    milestone_id = _text(milestone.get("id")) or None
+    for fact in milestone.get("required_facts") or []:
+        claim = _text(fact)
+        if not claim:
+            continue
+        try:
+            record_taught(st, message_id=message_id, milestone_id=milestone_id, claim=claim)
+        except (TypeError, ValueError):
+            continue
+    milestone["status"] = "done"
+    if _text(milestone.get("assistance")) != "revealed":
+        milestone["assistance"] = "taught"
 
 
 def _natural_fallback(raw: str) -> contracts.TurnOutput | None:
@@ -1250,7 +1438,7 @@ def _choice_matches_text(spec: dict, message: str) -> bool:
     return False
 
 
-def _pending_from(interaction: contracts.InteractionProposal) -> dict:
+def _pending_from(interaction: contracts.InteractionProposal, intent: str = "next_step") -> dict:
     form = _text(interaction.form)
     spec = dict(interaction.spec or {})
     public = strip_private(_public_spec(spec))
@@ -1261,6 +1449,7 @@ def _pending_from(interaction: contracts.InteractionProposal) -> dict:
         "prompt": _text(interaction.prompt),
         "spec": public if isinstance(public, dict) else {},
         "allow_text_fallback": bool(interaction.allow_text_fallback),
+        "intent": _text(intent) or "next_step",
         "private": private,
     }
 
@@ -1348,6 +1537,33 @@ async def _submitted_interaction(
     """解析本轮是否为结构化交互提交；返回 ``(judge_result, submitted)``。"""
     pending = st.get("pending_interaction")
     pending = pending if isinstance(pending, dict) else None
+    # 理解检查卡：点选项/打字“懂了/没懂/自己试”是控制信号，不进入数学判答。
+    if (
+        pending
+        and _text(pending.get("intent")) == "understanding_check"
+        and _text(pending.get("form")) in {"choice", "binary"}
+        and message
+    ):
+        spec = pending.get("spec") if isinstance(pending.get("spec"), dict) else {}
+        options = _choice_texts(spec)
+        chosen = message.strip()
+        message_norm = normalize_claim(chosen)
+        for option in options:
+            if normalize_claim(option) == message_norm:
+                chosen = option
+                break
+        return (
+            {
+                "verdict": "meta",
+                "meta": "understanding_check",
+                "choice_text": chosen,
+                "feedback": "",
+                "evidence": [],
+                "misconception": None,
+                "source": "understanding_check",
+            },
+            True,
+        )
     if _text(tutor_action) == "interact":
         ix = tutor_interaction if isinstance(tutor_interaction, dict) else {}
         form = _text(pending.get("form")) if pending else ""
@@ -1533,6 +1749,18 @@ async def _turn_events(
     thinking: bool = False,
 ) -> AsyncGenerator[dict, None]:
     context_plan = {**(plan or {}), "ta": st}
+    # A' 收敛预算：达到全局学生动作上限后，本轮强制收口（不发卡、不再拆新步）。
+    budget = st.get("budget") if isinstance(st.get("budget"), dict) else {}
+    turns = int(budget.get("turns") or 0)
+    turns_limit = int(budget.get("turns_limit") or TURNS_LIMIT)
+    if turns >= turns_limit:
+        st["force_finish"] = True
+    mode_override = _text(st.get("mode_override"))
+    side_turn = False
+    if mode_override in {"demonstrate", "skip", "reveal"}:
+        # 学生明确要求直接算/看答案时，不能被“参考解未就绪只做方向提示”的
+        # 教学纪律拖住；本轮允许模型用自己的数学能力完整展开。
+        context_plan["solve_pending"] = False
     # 交互提交的判答在生成回复前就有；先记账，保证本轮 prompt/设计器/硬抑制
     # 看到的是包含本轮结果的计数，而不是上一轮计数。
     attempts_recorded = False
@@ -1581,6 +1809,81 @@ async def _turn_events(
         history_meta=history_meta,
         profile_text=profile_text,
     )
+    # 本轮强制指令：预算到顶 / 学生明确要求直接讲解或跳过。
+    if st.get("force_finish"):
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "【预算已到】本轮必须 teaching_action=summarize 或 finish："
+                    "用完整解答要点收口，expects_student_action=false，interaction=null，"
+                    "不要再拆新的微步骤、不要再提问。"
+                ),
+            }
+        )
+    if mode_override == "advance":
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "【学生已确认理解】直接进入下一个未完成里程碑，或做总结收口；"
+                    "禁止重复当前这一步的解释、禁止再发同一张“懂了吗”检查卡。"
+                ),
+            }
+        )
+    elif mode_override == "reveal":
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "【学生明确要求看答案/看解答】本轮必须完整给出解答与最终答案，"
+                    "teaching_action=demonstrate 或 finish，expects_student_action=false，interaction=null；"
+                    "不要再发卡追问，也不要只给一句提示。即使后台参考解尚未就绪，"
+                    "也直接用你自己的数学能力完整推导，不得以“先不展开”拒绝。"
+                ),
+            }
+        )
+    elif mode_override in {"demonstrate", "skip"}:
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "【学生已明确要求直接讲解/跳过当前计算】本轮必须 teaching_action=demonstrate："
+                    "完整示范当前步骤（含关键中间结果），expects_student_action=false，interaction=null；"
+                    "不要重复问同一步，不要把计算再变成卡片。即使后台参考解尚未就绪，"
+                    "也直接用你自己的数学能力把当前步算出来，不得以“先看你能写到哪一步”拖延。"
+                ),
+            }
+        )
+    elif mode_override in {"hint", "help"}:
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "【学生求助】本轮先给关键提示或局部示例，再问一个更小的问题；"
+                    "teaching_action=hint。不要连续追问，不要一次抛两个任务。"
+                ),
+            }
+        )
+    if mode_override in {"demonstrate", "skip"}:
+        # 系统指令之外再补一条学生口吻的明确要求：实测小模型会无视 system
+        # 里的“必须示范”，仍然回复“先看你能写到哪一步”。
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "请直接给出这一步的完整计算过程和结果，不要再让我写，"
+                    "也不要说“先看你能写到哪一步”。"
+                ),
+            }
+        )
+    elif mode_override == "reveal":
+        messages.append(
+            {
+                "role": "user",
+                "content": "请直接给出完整解答和最终答案，不要再提问或发卡。",
+            }
+        )
     output = await _generate_turn(
         executor,
         ctx,
@@ -1604,30 +1907,122 @@ async def _turn_events(
             thinking=thinking,
         )
 
+    # 服务端硬门控：教学动作决定卡片用途；示范/总结后只允许理解检查卡，
+    # 不再允许“刚讲完又出计算卡”，但也不再粗暴清空所有卡。
+    if output is not None:
+        if st.get("force_finish"):
+            output.teaching_action = (
+                "finish" if _text(output.teaching_action) == "finish" else "summarize"
+            )
+            output.card_intent = "none"
+            output.expects_student_action = False
+            output.interaction = None
+            st["pending_interaction"] = None
+        else:
+            side_turn = _text(output.assessment.status) in {
+                "question",
+                "off_topic",
+            } and not _interaction_usable(output.interaction)
+            if side_turn:
+                # 概念提问/闲聊：可以用知识卡回答，但不强行塞计算卡/理解检查卡；
+                # 原来待作答的卡保留（学生答完问题还能回到原卡继续）。
+                output.card_intent = "none"
+                output.expects_student_action = False
+                output.interaction = None
+            if mode_override == "advance":
+                open_milestones = [
+                    item
+                    for item in (st.get("milestones") or [])
+                    if isinstance(item, dict)
+                    and _text(item.get("status")) != "done"
+                    and _text(item.get("assistance")) != "revealed"
+                ]
+                if open_milestones:
+                    output.teaching_action = "ask"
+                    output.card_intent = "next_step"
+                    output.expects_student_action = True
+                    st["pending_interaction"] = None
+                else:
+                    output.teaching_action = "summarize"
+                    output.card_intent = "none"
+                    output.expects_student_action = False
+                    output.interaction = None
+                    st["pending_interaction"] = None
+            elif mode_override in {"demonstrate", "skip", "reveal"} or (
+                _retry_failures(st) >= RETRY_DEMO_AT
+            ):
+                output.teaching_action = "demonstrate"
+            action = _text(output.teaching_action)
+            if (
+                action in {"demonstrate", "summarize"}
+                and mode_override != "advance"
+                and not side_turn
+            ):
+                if not _looks_like_demonstration(output.reply_md):
+                    # 纯拒绝/纯过渡（“先不展开完整结论…”）不配检查卡，避免空转。
+                    output.card_intent = "none"
+                    output.expects_student_action = False
+                    output.interaction = None
+                    st["pending_interaction"] = None
+                else:
+                    output.card_intent = "understanding_check"
+                    output.expects_student_action = True
+                    st["pending_interaction"] = None
+                    if not (
+                        _interaction_usable(output.interaction)
+                        and _text(output.interaction.form) in {"binary", "choice"}
+                    ):
+                        output.interaction = _understanding_interaction(st)
+            elif action == "finish" and not side_turn:
+                if _text(output.card_intent) != "understanding_check":
+                    output.card_intent = "none"
+                    output.expects_student_action = False
+                    output.interaction = None
+                    st["pending_interaction"] = None
+                else:
+                    output.expects_student_action = True
+                    st["pending_interaction"] = None
+                    if not (
+                        _interaction_usable(output.interaction)
+                        and _text(output.interaction.form) in {"binary", "choice"}
+                    ):
+                        output.interaction = _understanding_interaction(st)
+            if action == "demonstrate":
+                # 示范即“导师讲授”，但只记回复里真实写出的 fact；不冒充学生独立证据。
+                _record_demonstration_taught(st, message_id, output.reply_md)
+
     if output is None:
         reply = prompts.FALLBACK_TEXT
         st["budget"]["turns"] = int(st["budget"].get("turns") or 0) + 1
-        # 即使主回复解析失败，也允许交互设计器根据题目/焦点生成一张真实卡片，
-        # 避免学生只能看到一句兜底文本、无法作答。
+        # 预算到顶/学生要求跳过时不再兜底塞卡，避免“讲解回合又变成追问”。
+        allow_card = not st.get("force_finish") and mode_override not in {
+            "demonstrate",
+            "skip",
+            "reveal",
+        }
         fallback_output = contracts.TurnOutput(
             reply_md=reply,
             assessment=contracts.Assessment(status="attempt", observed="fallback"),
+            teaching_action="ask" if allow_card else "summarize",
+            expects_student_action=allow_card,
         )
-        fallback_output = await _design_interaction(
-            executor,
-            ctx,
-            fallback_output,
-            st,
-            context_plan,
-            student_message if record_student else "",
-            allow_replace=_should_replace_pending(
-                st, judge_result, fallback_output, record_student=record_student
-            ),
-        )
+        if allow_card:
+            fallback_output = await _design_interaction(
+                executor,
+                ctx,
+                fallback_output,
+                st,
+                context_plan,
+                student_message if record_student else "",
+                allow_replace=_should_replace_pending(
+                    st, judge_result, fallback_output, record_student=record_student
+                ),
+            )
         # 模型整体不可用（如 provider 402）时设计器也会失败；此时仍要保留一个
         # 可作答入口，否则学生只能看到“再写具体一点吗？”而没有输入组件。
         if (
-            fallback_output.interaction is None
+            allow_card
+            and fallback_output.interaction is None
             and record_student
             and _retry_failures(st) < RETRY_DEMO_AT
         ):
@@ -1642,7 +2037,7 @@ async def _turn_events(
                 )
         fallback_card: dict | None = None
         if fallback_output.interaction is not None:
-            pending = _pending_from(fallback_output.interaction)
+            pending = _pending_from(fallback_output.interaction, fallback_output.card_intent)
             st["pending_interaction"] = pending
             st["last_interaction"] = {
                 "form": _text(pending.get("form")),
@@ -1655,6 +2050,7 @@ async def _turn_events(
             student=student_message if record_student else "",
             tutor=reply,
         )
+        st.pop("mode_override", None)
         await _persist_ta(executor, session, ctx, st, plan)
         yield _token(reply)
         if fallback_card is not None:
@@ -1677,11 +2073,19 @@ async def _turn_events(
     # 半成品会残留成 output.interaction，让后续兜底误以为“已有卡”。先归一为 None。
     if output.interaction is not None and not _interaction_usable(output.interaction):
         output.interaction = None
+    card_enabled = _text(getattr(output, "card_intent", "next_step")) != "none" and getattr(
+        output, "expects_student_action", True
+    )
+    if not card_enabled:
+        output.interaction = None
+        if not side_turn:
+            st["pending_interaction"] = None
     # 设计器失败/返回不可用 JSON 时，正常回复路径也必须留下可作答入口；
     # 否则学生只能看到一段文字（实测点选卡提交后下一回合直接无卡）。
     finish_status = _text((output.finish_proposal or {}).get("status")).lower()
     if (
-        output.interaction is None
+        card_enabled
+        and output.interaction is None
         and not isinstance(st.get("pending_interaction"), dict)
         and _text(st.get("status")) not in {"complete", "revealed"}
         and finish_status not in {"complete", "revealed"}
@@ -1699,7 +2103,8 @@ async def _turn_events(
     # 设计器失败且没有可生成的新卡时，恢复学生原来待作答的卡，不能把
     # “提问/插话”变成“卡消失”。已完成/已揭示时按收口语义清空，不恢复。
     if (
-        output.interaction is None
+        card_enabled
+        and output.interaction is None
         and isinstance(previous_pending, dict)
         and not isinstance(st.get("pending_interaction"), dict)
         and _text(st.get("status")) not in {"complete", "revealed"}
@@ -1834,6 +2239,23 @@ async def _turn_events(
     if _text(output.active_method):
         st["active_method"] = _text(output.active_method)
 
+    # 学生本轮只是要求“直接算/跳过/看答案”时，不能把模型顺手给的
+    # finish_proposal=revealed 当成“学生已看完解答”结束整段引导——那会把
+    # 一次跳过计算误判成 guided_completed。示范回合只讲当前步，不落终态。
+    if (
+        mode_override in {"demonstrate", "hint"}
+        and isinstance(output.finish_proposal, dict)
+        and _text(output.finish_proposal.get("status")) == "revealed"
+    ):
+        # 只拦“跳过计算却顺手 revealed 收口”；complete 仍交给证据闸门复核
+        # （“我懂了”但没证据时，必须显示“还差……”而不是直接结束）。
+        logger.info(
+            "teaching_agent.finish_suppressed",
+            mode=mode_override,
+            status=_text(output.finish_proposal.get("status")),
+        )
+        output.finish_proposal = None
+
     # finish 先处理：学生明确查看解答（revealed）时，后续披露守卫不应再拦截终答；
     # 完成提议被闸门拒绝时把“还差……”拼进同一条回复。
     final_answer = _text(context_plan.get("final_answer"))
@@ -1856,12 +2278,35 @@ async def _turn_events(
             finish_gate = evidence_gate
     completed_now = bool(finish_gate and finish_gate.get("allowed"))
     reply, _blocked = guard_visible_text(output.reply_md, st=st, plan=context_plan)
+    # TIR/工具内部代码块不得出现在学生可见回复里（实测模型会贴 import sympy）。
+    reply = re.sub(r"```(?:python|py|javascript|js)?[\s\S]*?```", "", reply).strip()
+    if not reply:
+        reply = "这一步我直接给关键结果，我们继续下一步。"
+    if mode_override in {"demonstrate", "skip"}:
+        # 模型拒绝展开时，用当前参考步骤补上完整结果（学生已明确要求直接算）。
+        demo = _demonstration_text(st, context_plan)
+        if demo:
+            if re.search(r"先不展开|先看你能写到哪|你先写|你先试|不展开完整", reply):
+                reply = "好，我把这一步完整算给你看。"
+            if normalize_claim(demo) not in normalize_claim(reply):
+                reply = f"{reply.rstrip()}\n\n这一步的完整结果：\n{demo}".strip()
+        _record_demonstration_taught(st, message_id, reply)
+    if (
+        mode_override in {"demonstrate", "skip", "reveal"}
+        and _text(context_plan.get("reference_status")) != "matched"
+    ):
+        # 未命中本地题库时，AI 推导未经独立验证；不伪装成“标准答案”。
+        caveat = "（本题未命中本地题库，以上为 AI 推导，未经独立校验，请自行核对。）"
+        if caveat not in reply:
+            reply = f"{reply.rstrip()}\n\n{caveat}"
     if completed_now:
         reply = "本题的关键结论都已由你独立写出，本次引导完成。"
     if finish_text:
         reply = f"{reply.rstrip()}\n\n{finish_text}" if reply.strip() else finish_text
 
-    st["budget"]["turns"] = int(st["budget"].get("turns") or 0) + 1
+    # 概念提问/闲聊不算“学生教学动作”，不消耗 8 次引导预算。
+    if _text(output.assessment.status) not in {"question", "off_topic"}:
+        st["budget"]["turns"] = int(st["budget"].get("turns") or 0) + 1
     append_turn_summary(st, student=student_message if record_student else "", tutor=reply)
 
     # 交互卡：只有模型明确请求时才发；choice 单独用 socratic_step_choice。
@@ -1869,7 +2314,8 @@ async def _turn_events(
     # 失败兜底：AI 设计器没产出卡、但导师明确在问下一步时，发一张通用式子输入卡，
     # 保证学生不会只看到文字问题而无处作答。它不是教学内容生成，题面仍来自导师回复。
     if (
-        output.interaction is None
+        card_enabled
+        and output.interaction is None
         and record_student
         and not completed_now
         and _retry_failures(st) < RETRY_DEMO_AT
@@ -1896,7 +2342,7 @@ async def _turn_events(
         interaction = None
     pending_card: dict | None = None
     if interaction is not None:
-        pending = _pending_from(interaction)
+        pending = _pending_from(interaction, output.card_intent)
         st["pending_interaction"] = pending
         st["last_interaction"] = {
             "form": _text(pending.get("form")),
@@ -1929,6 +2375,7 @@ async def _turn_events(
                 session.completed_at = datetime.now(UTC)
 
     # 先持久化再下发：客户端流式中途断连时，本轮证据/预算/待作答卡/图形标记仍可恢复。
+    st.pop("mode_override", None)
     await _persist_ta(executor, session, ctx, st, plan)
     yield _token(reply)
 
@@ -1970,6 +2417,14 @@ async def _turn_events(
         and _text(output.assessment.observed) == "natural_language_fallback"
     ):
         _infer_knowledge_request(output, student_message, st)
+    if not output.knowledge_request:
+        concept_request = _concept_knowledge_request(output, student_message)
+        if concept_request is not None:
+            output.knowledge_request = concept_request
+            logger.info(
+                "teaching_agent.knowledge_request_concept",
+                query=_text(concept_request.get("query"))[:80],
+            )
     auto_knowledge = False
     if not output.knowledge_request:
         auto_request = _auto_knowledge_request(st, record_student)
@@ -2111,8 +2566,45 @@ async def handle_message(
     st = load_state(plan)
     if not _text((st.get("problem") or {}).get("text")):
         st = new_state(_text(getattr(session, "question_text", "")))
+    # 前端结构化求助信号（“我没思路/来点提示/直接看答案/跳过”）不是普通文本：
+    # 本轮切换教学模式，服务端强约束不发卡/只给提示。
+    action = _text(tutor_action)
+    if action == "answer":
+        st["mode_override"] = "reveal"
+    elif action == "skip":
+        st["mode_override"] = "demonstrate"
+    elif action in {"hint", "help"}:
+        st["mode_override"] = "hint"
+    elif len(_text(message)) <= 40:
+        # 自由文本与结构化 tutor_action 等价处理；长消息（学生在写推导）不触发。
+        if re.search(r"直接看答案|看答案|看解答|给答案", _text(message)):
+            st["mode_override"] = "reveal"
+        elif re.search(
+            r"直接算|帮我算|算出来|跳过|直接告诉|我懂了|不用算|你来算|直接讲解|讲给我",
+            _text(message),
+        ):
+            st["mode_override"] = "demonstrate"
 
     message_text = _text(message) or _text(attachment_text)
+    # 理解检查卡点选后前端会把选项文本作为普通消息发来；即使 pending.intent
+    # 在旧会话/旧卡上缺失，也要按文本识别控制信号，避免“再讲一遍”被当成数学作答。
+    meta_control = ""
+    if len(message_text) <= 16:
+        if re.search(r"再讲|没懂|不懂|不明白|没理解", message_text):
+            meta_control = "demonstrate"
+        elif re.search(r"自己试|我来|练一道|练习", message_text):
+            meta_control = "ask"
+        elif re.search(r"懂了|明白|继续", message_text):
+            pending = st.get("pending_interaction")
+            pending = pending if isinstance(pending, dict) else {}
+            pending_spec = pending.get("spec") if isinstance(pending.get("spec"), dict) else {}
+            if (
+                _text(pending.get("intent")) == "understanding_check"
+                or _text(pending_spec.get("intent")) == "understanding_check"
+            ):
+                meta_control = "advance"
+    if meta_control:
+        st["mode_override"] = meta_control
     message_id = (
         _text(client_msg_id)
         or _text(getattr(ctx, "message_id", ""))
@@ -2122,6 +2614,23 @@ async def handle_message(
     judge_result, _submitted = await _submitted_interaction(
         executor, ctx, plan, st, message_text, tutor_action, tutor_interaction
     )
+    # 理解检查的选择是控制信号：懂了继续；没懂/再讲→示范；自己试→下一步卡。
+    if isinstance(judge_result, dict) and judge_result.get("meta") == "understanding_check":
+        choice_text = _text(judge_result.get("choice_text")) or message_text
+        if re.search(r"没懂|不懂|再讲|不明白|没理解", choice_text):
+            st["mode_override"] = "demonstrate"
+        elif re.search(r"懂了|明白|继续", choice_text):
+            # 学生确认理解：记 taught/done 并强制推进，绝不再对同一里程碑重复检查。
+            _acknowledge_milestone(st, st.get("pending_interaction"), message_id)
+            st["mode_override"] = "advance"
+        elif re.search(r"自己试|我来|试试", choice_text) or re.search(r"练|练习", choice_text):
+            st["mode_override"] = "ask"
+        judge_result = None
+    if meta_control:
+        judge_result = None
+    if meta_control == "advance":
+        _acknowledge_milestone(st, st.get("pending_interaction"), message_id)
+        st["mode_override"] = "advance"
     async for event in _turn_events(
         executor,
         session,

@@ -750,7 +750,8 @@ async def test_g10_interruption_keeps_session_and_pending_card():
     assert st["pending_interaction"]["prompt"] == "写出定义域"
     assert len(st["student_evidence"]) == 1
     assert st["problem"]["text"] == PROBLEM
-    assert st["budget"]["turns"] == 1
+    # 中途概念提问不消耗 8 次引导预算。
+    assert st["budget"]["turns"] == 0
 
     # 刷新/断流恢复：仅用上一轮持久化 payload 重建会话。
     payload = executor.payloads[-1]
@@ -758,7 +759,7 @@ async def test_g10_interruption_keeps_session_and_pending_card():
     assert restored_state["pending_interaction"]["private"]["interaction_id"] == "ix-keep"
     assert restored_state["problem"]["text"] == PROBLEM
     assert len(restored_state["student_evidence"]) == 1
-    assert restored_state["budget"]["turns"] == 1
+    assert restored_state["budget"]["turns"] == 0
 
     refreshed = FakeSession(payload)
     followup = await _collect(
@@ -777,7 +778,8 @@ async def test_g10_interruption_keeps_session_and_pending_card():
     restored_after = refreshed.plan["ta"]
     assert restored_after["pending_interaction"]["private"]["interaction_id"] == "ix-keep"
     assert len(restored_after["student_evidence"]) == 1
-    assert restored_after["budget"]["turns"] == 2
+    # 刷新后的“我该继续做什么”仍是提问，不消耗引导预算。
+    assert restored_after["budget"]["turns"] == 0
     assert restored_after["problem"]["text"] == PROBLEM
 
 

@@ -65,3 +65,19 @@ function keyLabel(p) {
   return KEY_LABELS[p.v] || String(p.v).replace(/^\\/, '')
 }
 </script>
+
+<style scoped>
+/* 共享面板必须自带样式：ExprAssembler 里的 .ix-as-* 是 scoped，作用不到
+   SymbolPalette 内部按钮，ExprInput 使用时会退化成一行无间距字符（实测“乱码”）。 */
+.ix-as-palette { display: flex; flex-wrap: wrap; gap: 5px; }
+.ix-as-palette.locked { opacity: 0.55; }
+.ix-as-key {
+  min-width: 36px; padding: 6px 9px; border-radius: 8px; cursor: pointer; font-size: 13.5px; font-weight: 600;
+  border: 1px solid var(--border); background: var(--bg-white); color: var(--text-primary);
+  font-family: var(--font-serif, serif); transition: all .12s; touch-action: manipulation;
+}
+.ix-as-key:hover:not(:disabled) { border-color: #7c3aed; background: #f5f3ff; }
+.ix-as-key:active:not(:disabled) { transform: scale(0.94); }
+.ix-as-key:disabled { cursor: not-allowed; opacity: 0.5; }
+.ix-as-limit { width: 100%; font-size: 11px; color: #b45309; margin-top: 3px; }
+</style>

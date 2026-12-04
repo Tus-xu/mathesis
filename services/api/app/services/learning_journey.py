@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -90,10 +91,39 @@ class JourneyConflict(Exception):
         self.actual_version = actual_version
 
 
+_TITLE_TOPICS = (
+    "双曲线",
+    "椭圆",
+    "抛物线",
+    "导数",
+    "数列",
+    "概率",
+    "三角函数",
+    "立体几何",
+    "向量",
+    "不等式",
+    "函数",
+    "复数",
+    "集合",
+)
+
+
 def _default_title(problem_text: str) -> str:
-    """题目摘要（列表/卡片标题）：折叠空白后截 40 字。"""
-    summary = " ".join((problem_text or "").split())
-    return summary[:40] or "知识点精学"
+    """题目摘要（列表/卡片标题）：优先学科主题，避免 raw LaTeX 截断。"""
+    text = " ".join((problem_text or "").split())
+    if not text:
+        return "知识点精学"
+    for topic in _TITLE_TOPICS:
+        if topic in text:
+            if topic in {"双曲线", "椭圆", "抛物线"} and "离心率" in text:
+                return f"{topic}离心率"
+            return topic
+    # 没有可识别主题时，剥掉 LaTeX/数学符号，再截断。
+    clean = re.sub(r"\$[^$]*\$", " ", text)
+    clean = re.sub(r"\\[a-zA-Z]+", " ", clean)
+    clean = re.sub(r"[{}^_]+", " ", clean)
+    clean = " ".join(clean.split())
+    return clean[:30] or "知识点精学"
 
 
 def _iso(value: datetime | None) -> str | None:

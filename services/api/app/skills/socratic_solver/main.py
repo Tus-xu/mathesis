@@ -208,6 +208,20 @@ def _as_uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
+def _attachment_text_needs_vision(text: str) -> bool:
+    """OCR 文本过短或缺数学记号 → 视为残片，值得用视觉模型重读原图。
+
+    实测（2026-12-04，2026 天津卷双曲线截图）：RapidOCR 只认出
+    “2026_天津卷 / 9.已知双曲线 / 率为()”，公式与条件全部丢失；
+    这类文本进入题目解析器必然无法还原题干。
+    """
+    t = (text or "").strip()
+    if len(t) < 40:
+        return True
+    math_markers = re.findall(r"[=√∠|^_]|\\[a-zA-Z]+", t)
+    return len(t) < 120 and len(math_markers) < 2
+
+
 class SocraticSolverExecutor(SkillExecutor):
     """引导式解题 skill executor"""
 
@@ -297,8 +311,11 @@ class SocraticSolverExecutor(SkillExecutor):
             # 有动作无会话：诚实兜底，绝不幻觉出题
             yield {"type": "token", "data": {"text": prompts.NO_SESSION_ACTION_TEXT}}
             meta["confidence"] = 0.3
-        elif not question:
-            # V3（§9.1 入口①）：无题 → 门禁卡（四入口），绝不开始引导
+        elif not question and not (
+            params.get("image_file_ids") or str(params.get("attachment_context") or "").strip()
+        ):
+            # V3（§9.1 入口①）：无题且无附件 → 门禁卡（四入口），绝不开始引导。
+            # 只有图片、没有文字的消息必须继续走解析（图即题目），不能在这里被拦掉。
             yield {"type": "token", "data": {"text": prompts.NEED_PROBLEM_TEXT}}
             yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
             meta["confidence"] = 0.3
@@ -331,7 +348,20 @@ class SocraticSolverExecutor(SkillExecutor):
                 )
                 if seed:
                     question_hint = seed
-            # LLM-first 解析：消息 + 附件 OCR → 意图 + 干净题干 + 本题读题引导。
+            # 图片题视觉兜底：RapidOCR 对数学排版识别很差（实测只认出
+            # “2026_天津卷 / 9.已知双曲线 / 率为()”）；OCR 文本过短或缺数学记号时，
+            # 用多模态模型直接读原图，产出干净题干后再走解析。
+            vision_text = ""
+            if _image_file_ids and _attachment_text_needs_vision(attachment_text):
+                vision_text = await self._read_problem_from_image(_image_file_ids, ctx) or ""
+                if vision_text:
+                    attachment_text = (
+                        f"{attachment_text}\n\n[图片视觉转写]\n{vision_text}".strip()
+                        if attachment_text.strip()
+                        else vision_text
+                    )
+                    logger.info("socratic.problem_vision_read", chars=len(vision_text))
+            # LLM-first 解析：消息 + 附件 OCR（+ 视觉转写）→ 意图 + 干净题干 + 读题引导。
             # 任何规则词表都不再决定“这是不是一道题”。
             resolution = await resolve_problem(
                 self._material_chat(ctx),
@@ -339,12 +369,36 @@ class SocraticSolverExecutor(SkillExecutor):
                 attachment_text=attachment_text,
                 question_text=question_hint,
             )
+            if resolution is None and _image_file_ids and not vision_text:
+                # OCR 文本“看起来够长”却没通过题干校验：再用视觉重读一次原图。
+                vision_text = await self._read_problem_from_image(_image_file_ids, ctx) or ""
+                if vision_text:
+                    merged = (
+                        f"{attachment_text}\n\n[图片视觉转写]\n{vision_text}".strip()
+                        if attachment_text.strip()
+                        else vision_text
+                    )
+                    resolution = await resolve_problem(
+                        self._material_chat(ctx),
+                        student_message=student_message,
+                        attachment_text=merged,
+                        question_text=question_hint,
+                    )
+                    if resolution is not None:
+                        attachment_text = merged
+                        logger.info("socratic.problem_vision_read", chars=len(vision_text))
             intent = (resolution or {}).get("intent") or "provide_problem"
             # V3 契约只有 pass / route_quiz / need_problem；resolver intent 不能直接透出
             meta["problem_gate"] = "pass" if intent == "solve" else "need_problem"
             if resolution is None:
-                # 解析器不可用：请学生给题，绝不规则猜题
-                yield {"type": "token", "data": {"text": prompts.NEED_PROBLEM_TEXT}}
+                # 解析器不可用/题干无法还原：有附件时说“收到但没读懂”，
+                # 不复用“我还没看到题目”造成自相矛盾；绝不规则猜题。
+                text = (
+                    prompts.IMAGE_READ_FAILED_TEXT
+                    if (_image_file_ids or attachment_text.strip())
+                    else prompts.NEED_PROBLEM_TEXT
+                )
+                yield {"type": "token", "data": {"text": text}}
                 yield {"type": "card", "data": dict(prompts.NEED_PROBLEM_CARD)}
                 meta["confidence"] = 0.3
                 yield {"type": "_result_meta", "data": meta}
@@ -686,6 +740,26 @@ class SocraticSolverExecutor(SkillExecutor):
                 "data": {"stage": "kb_search", "text": "正在检索题库，看有没有匹配的标准解析…"},
             }
             draft, knowledge_pack = await self._retrieve_draft(question, ctx)
+
+        # ①.5 本地题库精确匹配（R1）：命中则优先用官方解析做底稿，并把官方答案带进
+        # solver plan。只读本地 question_bank，不联网、不额外调用模型；未命中完全走
+        # 现有求解，不增加成本。
+        try:
+            from app.skills.socratic_solver.problem_lookup import lookup_question_bank
+
+            kb_match = await lookup_question_bank(ctx.db, question)
+        except Exception as exc:  # noqa: BLE001 - 匹配失败不得阻断新题入口
+            logger.info("socratic.kb_match_failed", error=str(exc)[:160])
+            kb_match = None
+        if kb_match:
+            analysis = str(kb_match.get("analysis") or "").strip()
+            if len(analysis) >= 50:
+                draft = {
+                    "content": analysis[:2500],
+                    "source": f"题库·{kb_match.get('source') or '真题'}",
+                    "score": kb_match.get("score"),
+                    "official_answer": kb_match.get("answer"),
+                }
 
         # ② 会话先建 + 立即持久化（plan.solve_pending 断流保护）
         plan: dict[str, Any] = {
@@ -8813,6 +8887,84 @@ class SocraticSolverExecutor(SkillExecutor):
             logger.info("socratic.image_sha_failed", error=str(e)[:120])
             return None
 
+    async def _read_problem_from_image(
+        self, image_file_ids: list[str], ctx: SkillContext
+    ) -> str | None:
+        """多模态读原题图 → 干净题干（OCR 只认出残片时的兜底）。
+
+        与 _describe_original_figure 共用 vision_channel（当前部署为 DeepSeek
+        官方通道），但任务是“逐字转写题目”，不是“描述图形”；任何失败返回 None。
+        """
+        if not image_file_ids:
+            return None
+        import httpx
+
+        from app.config import settings as _settings
+        from app.services.geogebra_figure import resolve_image_data_uri
+
+        channel = _settings.vision_channel()
+        if channel is None:
+            return None
+        _vision_url, _vision_key, _vision_model = channel
+        data_uri = None
+        for fid in image_file_ids[:1]:
+            fid_uuid = _as_uuid(fid)
+            user_uuid = _as_uuid(ctx.user_id)
+            if fid_uuid is None or user_uuid is None:
+                continue
+            try:
+                data_uri = await resolve_image_data_uri(ctx.db, fid_uuid, user_uuid)
+            except Exception:
+                data_uri = None
+            if data_uri:
+                break
+        if not data_uri:
+            return None
+        prompt = (
+            "这是高中数学题的原题图。请只做逐字转写，不要解题、不要推理、"
+            "不要补充图中没有的内容：\n"
+            "1. 完整转写题干文字（题号、已知条件、设问、选项）；\n"
+            "2. 数学公式用 LaTeX 表示（如 \\frac{x^2}{a^2}-\\frac{y^2}{b^2}=1、"
+            "|FA|=|FP|、\\angle FAP=30^\\circ）；\n"
+            "3. 图形只转写与解题有关的字母标注和数量标注；\n"
+            "4. 如果图片中没有完整题目，只输出你能看清的文字，不要编造。\n"
+            "只输出题目文本。"
+        )
+        payload = {
+            "model": _vision_model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                }
+            ],
+            "temperature": 0.1,
+            "max_tokens": 900,
+            **({} if _settings.llm_omit_thinking_field else {"thinking": {"type": "disabled"}}),
+        }
+        headers = {
+            "Authorization": f"Bearer {_vision_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                resp = await client.post(_vision_url, json=payload, headers=headers)
+                resp.raise_for_status()
+                text = ((resp.json().get("choices") or [{}])[0].get("message") or {}).get(
+                    "content"
+                ) or ""
+            text = text.strip()
+            if not text:
+                return None
+            logger.info("socratic.problem_vision_read", chars=len(text))
+            return text[:2000]
+        except Exception as e:
+            logger.warning("socratic.problem_vision_failed", error=str(e)[:150])
+            return None
+
     async def _describe_original_figure(
         self, image_file_ids: list[str], ctx: SkillContext
     ) -> str | None:
@@ -9101,9 +9253,24 @@ class SocraticSolverExecutor(SkillExecutor):
                 steps=steps_n,
             )
 
+        official_answer = (
+            str((draft or {}).get("official_answer") or "").strip()
+            if isinstance(draft, dict)
+            else ""
+        )
+        reference_consistent = None
+        if official_answer:
+            from app.skills.socratic_solver.parsing import normalize_for_compare
+
+            reference_consistent = normalize_for_compare(
+                str(sol.get("final_answer") or "")
+            ) == normalize_for_compare(official_answer)
         plan = {
             "steps": sol["steps"],
             "final_answer": sol["final_answer"],
+            "reference_answer": official_answer or None,
+            "reference_status": "matched" if official_answer else "unverified",
+            "reference_consistent": reference_consistent,
             "difficulty": calibrated_difficulty,
             # verified 语义变化（M2 重构）：单路成稿即采信，诚实记录为 False（未经多路交叉），
             # 供前端"本题由 AI 单路解答"提示与评测口径区分；引导质量靠教学状态机保障

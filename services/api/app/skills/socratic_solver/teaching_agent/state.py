@@ -30,9 +30,16 @@ EVIDENCE_STATUSES = frozenset({"valid", "partial", "invalid"})
 ASSISTANCE_LEVELS = frozenset({"independent", "hinted", "taught", "revealed"})
 MILESTONE_STATUSES = frozenset({"open", "partial", "done"})
 
-TURNS_LIMIT = 30
+TURNS_LIMIT = 8
+MAX_MILESTONES = 4
 TOOL_LIMIT_PER_TURN = 2
 RECENT_TURNS_LIMIT = 6
+
+# 元请求（跳过/直接算/我懂了/看答案）不是数学证据；短消息整体跳过，
+# 长消息仍按其中真实写出的 required_facts 记账。
+_META_REQUEST_RE = re.compile(
+    r"跳过|直接算|直接告诉|我懂了|懂了|明白|看答案|不用算|帮我算|继续吧|再讲|自己试|练一道"
+)
 
 _SESSION_STATUSES = frozenset({"active", "revealed", "complete", "partial", "closed"})
 _MODES = frozenset({"guided", "reveal", "direct"})
@@ -246,7 +253,12 @@ def record_message_fact_evidence(st: dict, message: str, message_id: str) -> lis
     """
     if not isinstance(st, dict):
         return []
-    message_norm = normalize_claim(str(message or ""))
+    raw_message = str(message or "")
+    # 元请求不是数学事实：短消息（如“跳过这步/直接帮我算/我懂了”）直接跳过，
+    # 避免把“我懂了”记成 valid evidence 却没有任何数学结论。
+    if _META_REQUEST_RE.search(raw_message) and len(normalize_claim(raw_message)) < 16:
+        return []
+    message_norm = normalize_claim(raw_message)
     if not message_norm:
         return []
     added: list[str] = []
@@ -689,11 +701,34 @@ def record_step_outcome(st: dict, *, key: str, verdict: str) -> dict:
 
 
 def set_milestones(st: dict, milestones: list[dict]) -> None:
-    """服务端播种/替换里程碑；保留同 id 里程碑已有的状态与辅助程度。"""
+    """服务端播种/替换里程碑；保留同 id 里程碑已有的状态与辅助程度。
+
+    A' 收敛预算：每道题最多 ``MAX_MILESTONES`` 个里程碑，防止参考解过度拆分
+    把学生拖进无限微步骤。
+    """
     if not isinstance(st, dict):
         raise TypeError("state must be a dict")
     if not isinstance(milestones, list):
         raise ValueError("milestones must be a list")
+    if len(milestones) > MAX_MILESTONES:
+        # 超出预算时合并尾部里程碑，而不是直接丢弃：required_facts 必须全部保留，
+        # 否则完成闸门会因“被丢掉的里程碑”提前放行。
+        head = milestones[: MAX_MILESTONES - 1]
+        tail = milestones[MAX_MILESTONES - 1 :]
+        merged = copy.deepcopy(tail[0])
+        facts: list[str] = []
+        indices: list[int] = []
+        for item in tail:
+            facts.extend(
+                str(fact) for fact in (item.get("required_facts") or []) if str(fact).strip()
+            )
+            indices.extend(
+                int(idx) for idx in (item.get("source_step_indices") or []) if isinstance(idx, int)
+            )
+        merged["required_facts"] = list(dict.fromkeys(facts))
+        merged["source_step_indices"] = sorted(set(indices))
+        head.append(merged)
+        milestones = head
     prior = {
         milestone.get("id"): milestone
         for milestone in (st.get("milestones") or [])

@@ -21,11 +21,11 @@ class Settings(BaseSettings):
     # -------------------- Redis --------------------
     redis_url: str = "redis://localhost:6379/0"
 
-    # -------------------- 星火大模型（主通道） --------------------
+    # -------------------- 主通道（当前部署指向 DeepSeek 官方） --------------------
+    # 变量名保留 spark_* 以兼容既有配置；2026-12-04 起 .env 的 SPARK_* 已全部
+    # 指向 api.deepseek.com（模型 deepseek-flash）。
     spark_api_password: str = ""
     spark_model: str = "spark-ultra"
-    # 主通道端点。空 = 默认 spark-api-open；2026-09-01 起主通道为讯飞 MaaS
-    # Spark-X2.5-4B（OpenAI 兼容），注意需填完整 chat/completions 路径。
     spark_base_url: str = ""
     spark_thinking: bool = False  # 思考模式全局默认（per-call thinking=True 可覆盖）
     # 方舟等严格 OpenAI 兼容网关拒绝未知参数（glm-5.3-flash 实测 400：
@@ -73,28 +73,28 @@ class Settings(BaseSettings):
     # 不依赖此旧 V4 灰度开关；两者语义不要混用。
     curriculum_topic_linking: bool = False
 
-    # -------------------- 火山方舟通道（豆包；独立供应商 = 真冗余 + 出题提速） --------------------
-    # 强场景（socratic_*/smart_quiz*/qa_rag）首选；实测 doubao-seed-2.0-mini 关思考
-    # 1.5~2.5s 出整道契约合规选择题（讯飞 235B 17.5s / 4B 70s）。
-    # 独立供应商也修复了"主备同源"结构缺陷：讯飞账号级故障时本通道仍可用。
+    # -------------------- 兼容通道（当前 .env 统一指向 DeepSeek 官方） --------------------
+    # 旧火山方舟参数保留用于兼容；2026-12-04 起 ARK_* 也指向 api.deepseek.com，
+    # 模型 deepseek-flash，不再使用豆包端点。
     ark_api_key: str = ""
-    ark_base_url: str = ""  # 如 https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions
-    ark_model: str = ""  # 主模型（引导解题/主对话）：如 doubao-seed-2.0-lite
-    ark_model_mini: str = ""  # 出题链专用（更快）：如 doubao-seed-2.0-mini
+    ark_base_url: str = ""
+    ark_model: str = ""  # 主模型（引导解题/主对话）
+    ark_model_mini: str = ""  # 出题链专用（更快）
 
-    # -------------------- DeepSeek（备用通道） --------------------
+    # -------------------- DeepSeek 官方通道（主/备统一） --------------------
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-v4-flash"
     deepseek_thinking: bool = False  # ADR-001-8: 聊天场景默认关思考
-    deepseek_base_url: str = "https://api.xiaomimimo.com/v1/chat/completions"
+    deepseek_base_url: str = "https://api.deepseek.com/v1/chat/completions"
     # 流式对话专用模型（可选）：主模型流式通道故障/限流时把 SSE 对话切到它，
     # 非流式（课堂生成等）仍用主模型；输出上限自动钳制（如 glm-4v-flash ≤1024）。
     deepseek_stream_model: str = ""
 
-    # -------------------- MiMo 多模态拍题识别 --------------------
-    # 与 deepseek_api_key/base_url 共用小米 MiMo OpenAI 兼容通道；切勿填 pro，
-    # pro 是文本模型，图片识别须使用原生全模态 mimo-v2.5。
-    mimo_vision_model: str = "mimo-v2.5"
+    # -------------------- 视觉模型名（DeepSeek 官方多模态） --------------------
+    # VISION_* 未配置时，vision_channel() 回退 deepseek_base_url + 本模型名；
+    # 当前部署的视觉通道统一走 DeepSeek 官方 OpenAI 兼容端点。
+    # 官方 /v1/models 仅提供 deepseek-flash（支持图片）与 deepseek-v4-pro（纯文本）。
+    mimo_vision_model: str = "deepseek-flash"
 
     # -------------------- 视觉模型（GeoGebra 动态图形 BYOK 通道） --------------------
     # 可选：配置任一支持图片输入的 OpenAI 兼容多模态模型（如 Spark4.0-Ultra / Qwen-VL / GPT-4o）。
@@ -172,22 +172,14 @@ class Settings(BaseSettings):
     xfyun_lfasr_base_url: str = "https://raasr.xfyun.cn/v2/api"
 
     def vision_channel(self) -> tuple[str, str, str] | None:
-        """视觉通道解析：优先 VISION_* BYOK，回退旧 deepseek 搭载。
+        """视觉通道解析：优先 VISION_*，回退 DeepSeek 官方通道。
 
-        **2026-09-11 更正**：本方法旧 docstring 曾写「讯飞 MaaS 目录全为文本模型
-        （实测 13 个无 VL）」，该结论已过时且错误 —— 讯飞 MaaS 现提供可用视觉
-        模型 ``xophunyuanocr``（实测 HTTP 200，prompt_tokens=272，证明图片被
-        真实编码送入）。当时的失败实为测试图像不合法（0 字节 / 1×1，上游
-        10045 / 10042 拒绝），非模型不可用。当前生产 ``.env`` 即以
-        ``VISION_*`` 指向该模型，故上述旧注释与本方法第一分支自相矛盾。
+        当前部署（2026-12-04 起）视觉与文本统一走 DeepSeek 官方
+        OpenAI 兼容端点；``VISION_*`` 与 ``DEEPSEEK_*`` 指向同一官方通道，
+        模型名使用官方支持图片输入的 ``deepseek-flash``。旧的火山方舟配置已停用。
 
-        上游硬约束（实测）：图片单边须在 ``[50, 6000]`` px。
-
-        需独立视觉供应商时配 VISION_BASE_URL / VISION_API_KEY / VISION_MODEL
-        （OpenAI 兼容）。无 VISION_* 时回退 deepseek 通道 + mimo_vision_model。
-
-        证据：``20260911-math-ai-platform-vnext/M00/MODEL-CONNECTIVITY-MATRIX.md``
-        （A 级外呼实测）；见 P00 FINAL-GATE §6.3#18。
+        需独立视觉供应商时仍可配 VISION_BASE_URL / VISION_API_KEY / VISION_MODEL
+        （OpenAI 兼容）；无 VISION_* 时回退 deepseek 通道 + mimo_vision_model。
         """
         if self.vision_base_url and self.vision_api_key and self.vision_model:
             return self.vision_base_url, self.vision_api_key, self.vision_model

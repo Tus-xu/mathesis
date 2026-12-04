@@ -17,7 +17,7 @@
       <span class="jc-stage" data-journey-stage>{{ stageText }}</span>
     </header>
 
-    <div v-if="snapshot.title" class="jc-title" :title="snapshot.title">{{ snapshot.title }}</div>
+    <div v-if="displayTitle" class="jc-title" :title="snapshot.title">{{ displayTitle }}</div>
 
     <div
       v-if="snapshot.learning_profile"
@@ -541,6 +541,15 @@ const stageText = computed(() => {
   if (snapshot.value.status === 'exited') return '精学已退出'
   if (snapshot.value.status === 'needs_review') return '课堂质量未达交付标准，暂不能进入'
   return MILESTONE_ZH[snapshot.value.milestone] || '知识点精学进行中'
+})
+
+// 旧旅程的 title 是“题干前 40 字”，遇到 LaTeX 会截成 raw \frac…。
+// 新旅程后端已改为主题标题；旧数据在这里兜底，避免卡片出现 raw LaTeX。
+const displayTitle = computed(() => {
+  const t = String(snapshot.value.title || '').trim()
+  if (!t) return ''
+  if (/\\[a-zA-Z]+|\^|_/.test(t)) return '知识点精学 · 本题'
+  return t
 })
 const stageIndex = computed(() => STAGE_INDEX[snapshot.value.milestone] ?? 0)
 
