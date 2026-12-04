@@ -1,4 +1,4 @@
-"""完整学习旅程（Learning Journey）领域服务
+"""知识点精学（Learning Journey）领域服务
 
 职责边界：
 - 只负责 journey 生命周期、状态机与领域交接（课堂/变式/作答/报告由后续任务接入）；
@@ -93,7 +93,7 @@ class JourneyConflict(Exception):
 def _default_title(problem_text: str) -> str:
     """题目摘要（列表/卡片标题）：折叠空白后截 40 字。"""
     summary = " ".join((problem_text or "").split())
-    return summary[:40] or "学习旅程"
+    return summary[:40] or "知识点精学"
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -126,6 +126,7 @@ def public_snapshot(
     milestone = journey.milestone
     classroom_bound = journey.classroom_session_id is not None
     classroom_done = journey.classroom_completed_at is not None
+    evidence = journey.evidence if isinstance(journey.evidence, dict) else {}
 
     can_prepare = status_active and milestone == MILESTONE_GUIDED_COMPLETED and not classroom_bound
     # 课堂可查看：active（正在学）或 completed（回看已完成课堂）；
@@ -189,6 +190,7 @@ def public_snapshot(
         "can_resume": can_resume,
         "can_retry_classroom": can_retry_classroom,
         "reason": _snapshot_reason(journey),
+        "learning_profile": evidence.get("learning_profile"),
         "version": journey.version,
         "created_at": _iso(journey.created_at),
         "updated_at": _iso(journey.updated_at),

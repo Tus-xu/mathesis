@@ -293,7 +293,7 @@
             :card="c"
             @act="$emit('action', $event)"
           />
-          <!-- 完整学习旅程状态卡（Task 7）：阶段/进度/真实原因 + 按 can_* 的操作入口。
+          <!-- 知识点精学状态卡（Task 7）：阶段/进度/真实原因 + 按 can_* 的操作入口。
                卡内自行轮询快照、生成变式/提交判答/报告；事件供视图做提示与滚动。 -->
           <JourneyStatusCard
             v-else-if="cardType(c) === 'journey_status'"

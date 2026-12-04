@@ -19,7 +19,7 @@
 
       <div class="dcx-top-right">
         <button class="dcx-tbtn" title="返回学生端" @click="goBack">🏠 学生端</button>
-        <!-- 完整学习旅程（Task 8）：仅从旅程进入课堂时显示；完成后服务端回执再返回原对话 -->
+        <!-- 知识点精学（Task 8）：仅从旅程进入课堂时显示；完成后服务端回执再返回原对话 -->
         <button
           v-if="journeyId"
           class="dcx-tbtn"
@@ -1307,7 +1307,7 @@ async function deleteSession(s) {
   } catch (e) { toast.error(e?.message || '删除失败') }
 }
 
-/* ==================== 完整学习旅程（Task 8） ====================
+/* ==================== 知识点精学（Task 8） ====================
  * 仅当 URL 带 journey_id（从旅程卡“进入课堂”）时启用：
  * - “返回原对话”回到发起旅程的对话（return 参数缺省回 /dialog）；
  * - “完成本课”调用服务端完成端点，成功后提示服务端时间并返回原对话；

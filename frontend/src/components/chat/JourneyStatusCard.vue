@@ -1,5 +1,5 @@
 <template>
-  <!-- 完整学习旅程状态卡：阶段/进度/真实原因 + 按 can_* 可操作入口。
+  <!-- 知识点精学状态卡：阶段/进度/真实原因 + 按 can_* 可操作入口。
        数据只来自服务端公开快照；变式答案/解析永不进入前端状态。 -->
   <section
     class="journey-card"
@@ -13,11 +13,35 @@
     :data-journey-readonly="readOnly ? 'true' : undefined"
   >
     <header class="jc-head">
-      <span class="jc-badge">🧭 完整学习旅程</span>
+      <span class="jc-badge">🧭 知识点精学</span>
       <span class="jc-stage" data-journey-stage>{{ stageText }}</span>
     </header>
 
     <div v-if="snapshot.title" class="jc-title" :title="snapshot.title">{{ snapshot.title }}</div>
+
+    <div
+      v-if="snapshot.learning_profile"
+      class="jc-profile"
+      data-journey-profile
+      role="note"
+      aria-label="已结合你的学情"
+    >
+      <span class="jc-profile-badge">{{ snapshot.learning_profile.available === false ? '暂无历史学情' : '已结合学情' }}</span>
+      <span v-if="snapshot.learning_profile.available === false" class="jc-profile-item">
+        本次按零起点引导
+      </span>
+      <span v-if="snapshot.learning_profile.mastery_avg != null" class="jc-profile-item">
+        掌握度均值 {{ Math.round(snapshot.learning_profile.mastery_avg * 100) }}%
+      </span>
+      <span
+        v-for="(w, wi) in (snapshot.learning_profile.weak_top3 || []).slice(0, 2)"
+        :key="'w' + wi"
+        class="jc-profile-item is-weak"
+      >薄弱：{{ w.name }}</span>
+      <span v-if="snapshot.learning_profile.error_recent" class="jc-profile-item">
+        近 7 天错题 {{ snapshot.learning_profile.error_recent }} 道
+      </span>
+    </div>
 
     <div v-if="!isEnded && !readOnly" class="jc-track" aria-hidden="true">
       <span
@@ -29,6 +53,24 @@
         <i class="jc-dot"></i>
         <span class="jc-step-label">{{ step.label }}</span>
       </span>
+    </div>
+
+    <div v-if="showPrep" class="jc-prep" data-journey-prep role="status" aria-live="polite">
+      <div class="jc-prep-anim" aria-hidden="true">
+        <span class="jc-prep-ring"></span>
+        <span class="jc-prep-orb"></span>
+      </div>
+      <div class="jc-prep-main">
+        <div class="jc-prep-title">{{ prepStageText }}</div>
+        <div class="jc-prep-sub">
+          <span v-if="prep.failed">{{ prep.failed }}</span>
+          <span v-else-if="prep.total">已生成 {{ prep.done }} / {{ prep.total }} 页</span>
+          <span v-else>正在读取原题与教材证据…</span>
+        </div>
+        <div v-if="prep.total" class="jc-prep-bar" :aria-valuenow="prepPct" aria-valuemin="0" aria-valuemax="100" role="progressbar">
+          <i :style="{ width: prepPct + '%' }"></i>
+        </div>
+      </div>
     </div>
 
     <div
@@ -51,12 +93,12 @@
       data-journey-unavailable
       role="status"
       aria-live="polite"
-    >旅程不可用</div>
+    >精学不可用</div>
 
-    <!-- 同一旅程多张卡（历史消息里重复下发）时，只有最新一张可操作；
+    <!-- 同一精学多张卡（历史消息里重复下发）时，只有最新一张可操作；
          旧卡折叠为只读摘要并停止轮询，避免多实例并发写同一旅程。 -->
     <div v-if="readOnly" class="jc-readonly-note" data-journey-readonly-note>
-      此卡片已折叠为只读摘要 · 请在最新一张旅程卡中继续操作
+      此卡片已折叠为只读摘要 · 请在最新一张精学卡中继续操作
     </div>
 
     <div v-if="!readOnly" class="jc-actions">
@@ -106,7 +148,7 @@
         data-journey-action="resume"
         :disabled="!!busy"
         @click="onResume"
-      >{{ busy === 'resume' ? '恢复中…' : '继续旅程' }}</button>
+      >{{ busy === 'resume' ? '恢复中…' : '继续精学' }}</button>
       <button
         v-if="snapshot.can_retry_classroom"
         type="button"
@@ -130,7 +172,7 @@
         data-journey-action="exit"
         :disabled="!!busy"
         @click="onExit"
-      >退出旅程</button>
+      >退出精学</button>
     </div>
 
     <div v-if="!readOnly && variant" class="jc-practice" data-journey-variant>
@@ -205,7 +247,33 @@
     </div>
 
     <div v-if="!readOnly && reportOpen && report" ref="reportEl" class="jc-report" data-journey-report>
-      <div class="jc-report-title">学习报告</div>
+      <div class="jc-report-title">精学报告</div>
+      <div v-if="report.question_summary" class="jc-summary" data-journey-summary>
+        <div class="jc-summary-title">本题回顾</div>
+        <div class="jc-summary-problem">
+          <MarkdownView :text="report.question_summary.problem_text" :zoomable="false" />
+        </div>
+        <div v-if="report.question_summary.method" class="jc-summary-line">
+          <span class="jc-report-label">核心方法</span>
+          <span class="jc-report-state">{{ report.question_summary.method }}</span>
+        </div>
+        <div v-if="report.question_summary.final_answer" class="jc-summary-line">
+          <span class="jc-report-label">最终答案</span>
+          <MarkdownView :text="wrapBareLatex(report.question_summary.final_answer, { inline: true })" :zoomable="false" />
+        </div>
+        <div v-if="(report.question_summary.milestones || []).length" class="jc-summary-milestones">
+          <span class="jc-report-label">关键步骤</span>
+          <ol>
+            <li v-for="(m, mi) in report.question_summary.milestones" :key="mi">
+              <span>{{ m.label }}</span>
+              <span class="jc-summary-mstate">{{ m.status === 'done' ? '已完成' : '未完成' }}</span>
+            </li>
+          </ol>
+        </div>
+        <div v-if="(report.question_summary.knowledge_points || []).length" class="jc-summary-kps">
+          <span v-for="(kp, ki) in report.question_summary.knowledge_points" :key="ki" class="jc-kp-chip">{{ kp }}</span>
+        </div>
+      </div>
       <div v-for="s in report.stages || []" :key="s.stage" class="jc-report-row">
         <span class="jc-report-dot" :class="{ done: s.done }"></span>
         <span class="jc-report-label">{{ s.label }}</span>
@@ -269,6 +337,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MarkdownView from '@/components/MarkdownView.vue'
 import { journeyApi, publicVariant } from '@/api/journey'
+import { streamClassroomEvents } from '@/api/sse'
+import { wrapBareLatex } from '@/utils/latex'
 import { uuid } from '@/utils/uuid'
 
 const POLL_MS = 4000
@@ -310,7 +380,7 @@ const MILESTONE_ZH = {
   in_classroom: '课堂进行中',
   classroom_completed: '课堂完成 · 来做一道针对性变式',
   practicing: '变式已就绪，作答后看真实判答',
-  completed: '旅程已完成 · 查看真实学习报告',
+  completed: '精学已完成 · 查看真实学习报告',
 }
 
 function normalizeSnapshot(raw) {
@@ -330,6 +400,9 @@ function normalizeSnapshot(raw) {
     can_resume: !!d.can_resume,
     can_retry_classroom: !!d.can_retry_classroom,
     reason: d.reason ? String(d.reason) : '',
+    learning_profile: d.learning_profile && typeof d.learning_profile === 'object'
+      ? d.learning_profile
+      : null,
     version: Number(d.version) || 0,
     variant: publicVariant(d.variant),
   }
@@ -346,6 +419,90 @@ const error = ref('')
 const unavailable = ref(false)
 const selectedOption = ref(-1)
 const freeAnswer = ref('')
+const prep = ref({
+  active: false,
+  stage: 'outline',
+  done: 0,
+  total: 0,
+  ready: false,
+  failed: '',
+})
+let prepStream = null
+
+const PREP_STAGE_ZH = {
+  outline: '正在规划课堂结构',
+  content: '正在生成课堂页面',
+  practice: '正在生成课堂练习',
+  quality: '正在校验数学与教材证据',
+  ready: '课堂已就绪',
+  failed: '课堂生成失败',
+}
+const prepStageText = computed(() => {
+  if (prep.value.failed) return PREP_STAGE_ZH.failed
+  if (prep.value.ready) return PREP_STAGE_ZH.ready
+  return PREP_STAGE_ZH[prep.value.stage] || '正在准备个性化课堂'
+})
+const prepPct = computed(() => {
+  if (!prep.value.total) return 0
+  return Math.max(0, Math.min(100, Math.round((prep.value.done / prep.value.total) * 100)))
+})
+const showPrep = computed(
+  () => !readOnly.value
+    && !prep.value.ready
+    && (prep.value.active || snapshot.value.classroom_status === 'generating'),
+)
+
+function stopPrepStream() {
+  if (prepStream) {
+    try { prepStream.abort() } catch { /* noop */ }
+    prepStream = null
+  }
+  prep.value.active = false
+}
+
+function startPrepStream(sessionId) {
+  if (!sessionId) return
+  stopPrepStream()
+  prep.value = { active: true, stage: 'outline', done: 0, total: 0, ready: false, failed: '' }
+  try {
+    prepStream = streamClassroomEvents(sessionId, {
+      onEvent(event, data) {
+        const d = data && typeof data === 'object' ? data : {}
+        if (event === 'outlines') {
+          prep.value.total = Number(d.slide_count || (Array.isArray(d.outlines) ? d.outlines.length : 0)) || 0
+        } else if (event === 'slide') {
+          prep.value.stage = 'content'
+          prep.value.done = Number(d.completed || 0)
+          prep.value.total = Number(d.total || prep.value.total || 0)
+        } else if (event === 'status') {
+          const status = String(d.status || '')
+          if (status === 'failed') {
+            prep.value.failed = String(d.error || d.message || '课堂生成失败')
+          } else if (status === 'ready') {
+            prep.value.stage = 'quality'
+            if (String(d.stage || '') === 'practice') prep.value.stage = 'practice'
+          } else if (status === 'generating') {
+            const stage = String(d.stage || '')
+            if (stage === 'content') prep.value.stage = 'content'
+            else if (stage === 'outline') prep.value.stage = 'outline'
+          }
+        }
+      },
+    })
+    prepStream.finished.then((result) => {
+      if (result && result.aborted) return
+      if (!prep.value.failed) {
+        prep.value.ready = true
+        refreshSnapshot()
+        syncPolling()
+      }
+    }).catch(() => {
+      // SSE 失败不伪造进度：保留轮询，学生仍能看到最终 ready/failed。
+    })
+  } catch {
+    prep.value.active = true
+  }
+}
 
 const instanceId = ++instanceSeq
 // 同步占位：首帧就明确“我是最新卡”，避免 mounted 前闪成只读。
@@ -379,10 +536,10 @@ const canExit = computed(
   () => ['active', 'paused', 'needs_review'].includes(snapshot.value.status),
 )
 const stageText = computed(() => {
-  if (snapshot.value.status === 'paused') return '旅程已暂停（进度已保存）'
-  if (snapshot.value.status === 'exited') return '旅程已退出'
+  if (snapshot.value.status === 'paused') return '精学已暂停（进度已保存）'
+  if (snapshot.value.status === 'exited') return '精学已退出'
   if (snapshot.value.status === 'needs_review') return '课堂质量未达交付标准，暂不能进入'
-  return MILESTONE_ZH[snapshot.value.milestone] || '学习旅程进行中'
+  return MILESTONE_ZH[snapshot.value.milestone] || '知识点精学进行中'
 })
 const stageIndex = computed(() => STAGE_INDEX[snapshot.value.milestone] ?? 0)
 
@@ -463,6 +620,12 @@ function applySnapshot(raw) {
   if (!variant.value && next.variant) variant.value = next.variant
   // 真实状态推进（版本变化）后清空报告缓存，避免展示过期结论。
   if (versionChanged) invalidateReport()
+  if (next.classroom_session_id && next.classroom_status === 'generating') {
+    if (!prep.value.active) startPrepStream(next.classroom_session_id)
+  } else if (next.classroom_status) {
+    stopPrepStream()
+    if (next.classroom_status === 'ready') prep.value.ready = true
+  }
   syncPolling()
 }
 
@@ -542,6 +705,7 @@ function onPrepare() {
     }
     invalidateReport()
     emit('prepare', { journeyId: journeyId.value, sessionId })
+    if (sessionId) startPrepStream(sessionId)
     await refreshSnapshot()
     syncPolling()
   })
@@ -679,11 +843,18 @@ onMounted(() => {
   if (!readOnly.value) {
     refreshSnapshot()
     syncPolling()
+    if (
+      snapshot.value.classroom_session_id
+      && snapshot.value.classroom_status === 'generating'
+    ) {
+      startPrepStream(snapshot.value.classroom_session_id)
+    }
   }
 })
 onBeforeUnmount(() => {
   disposed = true
   stopPolling()
+  stopPrepStream()
   // 释放 registry：最新卡卸载时把 latest 交接给仍挂载的旧卡（没有则清空）。
   releaseInstance(registeredJourneyId, instanceId)
 })
@@ -747,6 +918,37 @@ onBeforeUnmount(() => {
 .journey-card.is-done .jc-stage {
   color: #475467;
 }
+
+.jc-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: #475467;
+}
+.jc-profile-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-weight: 800;
+}
+.jc-profile-item {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-weight: 600;
+}
+.jc-profile-item.is-weak {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+
 .jc-title {
   margin-top: 9px;
   font-size: 14.5px;
@@ -802,6 +1004,69 @@ onBeforeUnmount(() => {
 .jc-step.done .jc-dot {
   background: #10b981;
 }
+
+.jc-prep {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid #dbe4ff;
+  background: linear-gradient(135deg, #f5f7ff 0%, #f0fdfa 100%);
+}
+.jc-prep-anim {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+}
+.jc-prep-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(79, 70, 229, 0.16);
+  border-top-color: #4f46e5;
+  animation: jc-spin 0.9s linear infinite;
+}
+.jc-prep-orb {
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: #06b6d4;
+  animation: jc-pulse 1.5s ease-in-out infinite;
+}
+.jc-prep-main { flex: 1; min-width: 0; }
+.jc-prep-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #312e81;
+}
+.jc-prep-sub {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+.jc-prep-bar {
+  margin-top: 7px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  overflow: hidden;
+}
+.jc-prep-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4f46e5, #06b6d4);
+  transition: width 0.35s ease;
+}
+@keyframes jc-spin { to { transform: rotate(360deg); } }
+@keyframes jc-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.7; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+
 .jc-reason {
   margin-top: 10px;
   padding: 8px 11px;
@@ -1039,6 +1304,68 @@ onBeforeUnmount(() => {
   font-weight: 700;
   color: #b45309;
 }
+
+.jc-summary {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed #dbe4ff;
+  background: #f8fafc;
+}
+.jc-summary-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #312e81;
+  margin-bottom: 6px;
+}
+.jc-summary-problem {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #344054;
+}
+.jc-summary-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #475467;
+}
+.jc-summary-line .jc-report-label { flex: 0 0 auto; }
+.jc-summary-line .jc-report-state { margin-left: 0; flex: 1; color: #475467; }
+.jc-summary-milestones {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #475467;
+}
+.jc-summary-milestones ol {
+  margin: 5px 0 0 18px;
+  padding: 0;
+}
+.jc-summary-milestones li {
+  margin: 2px 0;
+  line-height: 1.6;
+}
+.jc-summary-mstate {
+  margin-left: 8px;
+  font-size: 11px;
+  color: #98a2b3;
+}
+.jc-summary-kps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.jc-kp-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .jc-report {
   margin-top: 14px;
   padding: 12px 14px;

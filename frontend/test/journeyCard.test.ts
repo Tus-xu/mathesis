@@ -12,14 +12,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
-const { apiGetMock, apiPostMock, pushMock } = vi.hoisted(() => ({
+const { apiGetMock, apiPostMock, pushMock, streamMock } = vi.hoisted(() => ({
   apiGetMock: vi.fn(),
   apiPostMock: vi.fn(),
   pushMock: vi.fn(),
+  streamMock: vi.fn((_id: string, _options: any) => ({
+    abort: vi.fn(),
+    finished: Promise.resolve({ aborted: false }),
+  })),
 }))
 
 vi.mock('@/api/client', () => ({
   api: { get: apiGetMock, post: apiPostMock },
+}))
+
+vi.mock('@/api/sse', () => ({
+  streamClassroomEvents: streamMock,
 }))
 
 vi.mock('vue-router', () => ({
@@ -132,7 +140,7 @@ describe('journey_status 卡：阶段文案与 can_* 按钮可见性', () => {
   it('completed：仅保留报告入口（can_report），无暂停/退出/准备/变式/作答', async () => {
     const w = mountCard(journeyCard({ milestone: 'completed', status: 'completed', can_report: true }))
     await flushPromises()
-    expect(w.text()).toContain('旅程已完成')
+    expect(w.text()).toContain('精学已完成')
     expect(w.find('[data-journey-action="report"]').exists()).toBe(true)
     expect(w.find('[data-journey-action="pause"]').exists()).toBe(false)
     expect(w.find('[data-journey-action="exit"]').exists()).toBe(false)
@@ -156,6 +164,46 @@ describe('journey_status 卡：阶段文案与 can_* 按钮可见性', () => {
     expect(paused.find('[data-journey-action="exit"]').exists()).toBe(true)
   })
 })
+
+  it('展示已结合学情摘要（薄弱点/近7天错题）', async () => {
+    const w = mountCard(journeyCard({
+      can_prepare: true,
+      learning_profile: {
+        mastery_avg: 0.42,
+        weak_top3: [{ name: '双曲线定义', mastery: 0.3, error_count: 2 }],
+        error_recent: 3,
+      },
+    }))
+    await flushPromises()
+    expect(w.find('[data-journey-profile]').exists()).toBe(true)
+    expect(w.text()).toContain('已结合学情')
+    expect(w.text()).toContain('掌握度均值 42%')
+    expect(w.text()).toContain('薄弱：双曲线定义')
+    expect(w.text()).toContain('近 7 天错题 3 道')
+  })
+
+  it('准备课堂时订阅真实 SSE：显示阶段与已生成页数，不伪造百分比', async () => {
+    let opts: any
+    streamMock.mockImplementationOnce((id: string, options: any) => {
+      opts = options
+      return { abort: vi.fn(), finished: new Promise(() => {}) }
+    })
+    const w = mountCard(journeyCard({
+      milestone: 'classroom_pending',
+      classroom_session_id: 'sess-prep',
+      classroom_status: 'generating',
+      can_prepare: false,
+    }))
+    await flushPromises()
+    expect(w.find('[data-journey-prep]').exists()).toBe(true)
+    expect(w.text()).toContain('正在规划课堂结构')
+    opts.onEvent('status', { status: 'generating', stage: 'content' })
+    opts.onEvent('outlines', { slide_count: 8 })
+    opts.onEvent('slide', { completed: 3, total: 8 })
+    await nextTick()
+    expect(w.text()).toContain('已生成 3 / 8 页')
+    expect(w.find('[data-journey-prep] .jc-prep-bar i').attributes('style')).toContain('38%')
+  })
 
 describe('journey_status 卡：轮询', () => {
   it('非终态每 4s 轮询一次；终态停止轮询', async () => {
@@ -278,6 +326,13 @@ describe('journey_status 卡：报告', () => {
         return Promise.resolve({
           journey_id: 'j1',
           title: '解方程 2x+3=7',
+          question_summary: {
+            problem_text: '已知双曲线求离心率',
+            method: '几何法：等腰三角形 + 余弦定理',
+            final_answer: 'e=4/3',
+            milestones: [{ label: '确定 |FA|', status: 'done' }],
+            knowledge_points: ['双曲线定义'],
+          },
           stages: [
             { stage: 'guided', label: '引导解题', done: true, at: '2026-12-03T08:00:00+00:00' },
             { stage: 'classroom', label: '个性化课堂', done: true, at: '2026-12-03T08:20:00+00:00' },
@@ -302,6 +357,9 @@ describe('journey_status 卡：报告', () => {
     expect(w.text()).toContain('个性化课堂')
     expect(w.text()).toContain('针对性变式')
     expect(w.text()).toContain('真实作答')
+    expect(w.text()).toContain('本题回顾')
+    expect(w.text()).toContain('几何法：等腰三角形 + 余弦定理')
+    expect(w.text()).toContain('双曲线定义')
     expect(w.text()).toContain('课堂完成 ≠ 掌握')
   })
 })
@@ -443,12 +501,12 @@ describe('journey_status 卡：多实例并发与重新认领（review-findings 
     expect(apiGetMock.mock.calls.length).toBe(calls + 1)
   })
 
-  it('快照 404/403：停止轮询并显示“旅程不可用”', async () => {
+  it('快照 404/403：停止轮询并显示“精学不可用”', async () => {
     vi.useFakeTimers()
     apiGetMock.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }))
     const w = mountCard(journeyCard({ milestone: 'classroom_pending' }), { keepMock: true })
     await flushPromises()
-    expect(w.text()).toContain('旅程不可用')
+    expect(w.text()).toContain('精学不可用')
     await vi.advanceTimersByTimeAsync(8000)
     expect(apiGetMock).toHaveBeenCalledTimes(1)
   })

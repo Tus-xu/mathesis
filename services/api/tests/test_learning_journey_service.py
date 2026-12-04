@@ -91,6 +91,18 @@ async def test_create_and_snapshot_hides_answer(db):
     assert "analysis" not in snapshot.get("variant", {})
     assert "problem_text" not in snapshot
 
+    journey.evidence = {
+        "learning_profile": {
+            "mastery_avg": 0.42,
+            "weak_top3": [{"name": "双曲线定义", "mastery": 0.3, "error_count": 2}],
+            "error_total": 3,
+            "error_recent": 3,
+        }
+    }
+    profile_snapshot = public_snapshot(journey)
+    assert profile_snapshot["learning_profile"]["mastery_avg"] == 0.42
+    assert profile_snapshot["learning_profile"]["weak_top3"][0]["name"] == "双曲线定义"
+
 
 async def test_transition_cas_conflict(db):
     user = await _make_user(db)

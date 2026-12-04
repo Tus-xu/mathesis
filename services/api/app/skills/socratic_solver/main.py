@@ -81,7 +81,7 @@ logger = structlog.get_logger(__name__)
 
 
 def _learning_journey_enabled() -> bool:
-    """完整学习旅程 kill switch（每次动态读取，测试/回滚可即时生效）。"""
+    """知识点精学 kill switch（每次动态读取，测试/回滚可即时生效）。"""
     from app.config import settings as _settings
 
     return bool(getattr(_settings, "learning_journey_enabled", False))
@@ -241,7 +241,7 @@ class SocraticSolverExecutor(SkillExecutor):
         tutor_action = params.get("tutor_action")
         tutor_step_no = params.get("tutor_step_no")
         regenerate = bool(params.get("_regenerate"))
-        # 完整学习旅程（2026-12-03）：默认关；开启时新题入口创建/绑定 journey。
+        # 知识点精学（2026-12-03）：默认关；开启时新题入口创建/绑定 journey。
         # kill switch：LEARNING_JOURNEY_ENABLED=0 时即便前端仍传 journey_mode 也零变化。
         journey_mode = bool(params.get("journey_mode")) and _learning_journey_enabled()
         # V2（DESIGN §5.1）：client_msg_id 透传（学情事件幂等键 socratic_step:{sid}:{step}:{cmid}），
@@ -497,7 +497,7 @@ class SocraticSolverExecutor(SkillExecutor):
             with contextlib.suppress(Exception):
                 await t
 
-    # ========== 完整学习旅程（2026-12-03，默认关闭） ==========
+    # ========== 知识点精学（2026-12-03，默认关闭） ==========
     # 只做状态交接：创建/绑定 journey、写 plan["journey"]、发 journey_status 卡。
     # 不复制教学策略、不读写答案；任何失败只记日志，不阻断原回答。
 
@@ -511,6 +511,63 @@ class SocraticSolverExecutor(SkillExecutor):
             "card_type": "journey_status",
             **public_snapshot(journey),
         }
+
+    async def _attach_learning_profile(self, journey: Any, ctx: SkillContext) -> None:
+        """把真实学情摘要写进 journey.evidence，供前端展示“已结合学情”。
+
+        只存安全摘要（掌握度/薄弱点/近期错题 brief），不存完整画像文本；TA 侧
+        会独立用 learning_profile 服务懒加载完整画像。无数据/失败静默跳过。
+        """
+        try:
+            evidence = dict(getattr(journey, "evidence", None) or {})
+            if evidence.get("learning_profile"):
+                return
+            from app.services.learning_profile import get_learning_profile_service  # noqa: PLC0415
+
+            card = await get_learning_profile_service().build_profile_card(
+                ctx.db,
+                ctx.user_id,
+                role=getattr(ctx, "user_role", None) or "student",
+            )
+            if not card:
+                evidence["learning_profile"] = {
+                    "available": False,
+                    "reason": "no_profile_data",
+                }
+                journey.evidence = evidence
+                await ctx.db.flush()
+                return
+            weak = [
+                {
+                    "name": str(item.get("name") or item.get("code") or ""),
+                    "mastery": item.get("mastery"),
+                    "error_count": item.get("error_count"),
+                }
+                for item in (card.get("weak_top3") or [])[:3]
+                if isinstance(item, dict)
+            ]
+            summary = {
+                "available": True,
+                "mastery_avg": card.get("mastery_avg"),
+                "mastery_delta_7d": card.get("mastery_delta_7d"),
+                "weak_top3": weak,
+                "error_total": int(card.get("error_total") or 0),
+                "error_recent": int(card.get("error_recent") or 0),
+                "streak_current": int(card.get("streak_current") or 0),
+                "error_items": [
+                    {
+                        "brief": str(item.get("brief") or "")[:80],
+                        "wrong": int(item.get("wrong") or 1),
+                    }
+                    for item in (card.get("error_items") or [])[:3]
+                    if isinstance(item, dict) and item.get("brief")
+                ],
+            }
+            evidence["learning_profile"] = summary
+            journey.evidence = evidence
+            await ctx.db.flush()
+        except Exception as exc:  # noqa: BLE001 - 学情是增强，不阻断 journey
+            logger.warning("socratic.journey_profile_failed", error=str(exc)[:160])
 
     async def _create_journey_for_problem(
         self,
@@ -727,7 +784,7 @@ class SocraticSolverExecutor(SkillExecutor):
             }
         )
 
-        # ③.5 完整学习旅程：TutorSession 已落库后创建/绑定 journey，写 plan["journey"]，
+        # ③.5 知识点精学：TutorSession 已落库后创建/绑定 journey，写 plan["journey"]，
         # 并在 socratic_start 之后下发 journey_status 卡。默认关 → 零变化。
         # 旅程失败只记日志，绝不阻断原引导回答（卡片可缺，回答必须成功）。
         if journey_mode:
@@ -2501,7 +2558,7 @@ class SocraticSolverExecutor(SkillExecutor):
                 image_file_ids=image_file_ids or [],
             ):
                 yield ev
-            # 完整学习旅程：TA 真实收口（completed=掌握；revealed=看过答案）且
+            # 知识点精学：TA 真实收口（completed=掌握；revealed=看过答案）且
             # 旅程仍处于 guiding 时推进；旅程失败只记日志，绝不阻断原回答。
             if session.status in (STATUS_COMPLETED, STATUS_REVEALED):
                 journey_card: dict[str, Any] | None = None

@@ -35,7 +35,7 @@ const BRANCH_REFRESH_LIMIT = 50
 const STOP_CONFIRM_TIMEOUT_MS = 3000
 
 /**
- * 发送技能优先级（完整学习旅程 Task 7）：journey > guided > skillStore。
+ * 发送技能优先级（知识点精学 Task 7）：journey > guided > skillStore。
  * journey 与 guided 都走 socratic_solver；journey 由调用方额外点亮
  * `context.journey_mode=true`，后端据此创建/绑定 LearningJourney。
  * @param {{ journeyMode?: boolean, guidedMode?: boolean, activeKeys?: string[] }} [opts]
@@ -507,7 +507,7 @@ export function useChat({
         ...(skillIds.length ? { skills: skillIds } : {}),
         ...(sendThinking ? { thinking: thinkingOn.value } : {}),
         ...(optedIn ? { web_search_opt_in: true } : {}),
-        // 完整学习旅程（默认关）：开启时后端创建/绑定 journey 并下发 journey_status 卡；
+        // 知识点精学（默认关）：开启时后端创建/绑定 journey 并下发 journey_status 卡；
         // journey_id 供刷新/断线恢复，后端仍按会话归属复核。
         ...(journeyMode ? { journey_mode: true } : {}),
         ...(journeyMode && journeyId ? { journey_id: String(journeyId) } : {}),

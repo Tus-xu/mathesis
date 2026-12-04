@@ -170,6 +170,7 @@ ${solution_context}
 
 【题目一致性硬纪律】
 - 所有例题、求导、表格、图像、结论必须围绕上述唯一题目；禁止把其他函数/其他题目作为本课主例。
+- 若本课题目不含函数/导数，禁止出现 f(x)、f'(x)、导数、临界点、极值等无关内容。
 - 若给出了权威解答，必须沿用其关键步骤和最终答案；禁止另起解法或给出不同答案。
 - 只有标题含“易错/辨析”的页面可以引用其他函数作为反例，且必须明确标注“反例”，不得替换本课主例。
 - 若“本课唯一题目”为空，则按本页大纲主题独立讲解。
@@ -1281,7 +1282,7 @@ class SessionCreateRequest(BaseModel):
     source_ref: dict | None = (
         None  # 原件留存 {filename, page, region, raw_meta, status, retry_reason}
     )
-    # 完整学习旅程：绑定 journey 时以 journey.problem_text 作为生成主题
+    # 知识点精学：绑定 journey 时以 journey.problem_text 作为生成主题
     journey_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
@@ -2788,7 +2789,7 @@ def journey_problem_drift(slide: dict | Any, problem_text: str) -> str | None:
 def evaluate_journey_classroom_gate(
     session: ClassroomSession | Any,
 ) -> tuple[bool, str | None]:
-    """学习旅程金标就绪门（独立于旧 ``ready``）。
+    """知识点精学金标就绪门（独立于旧 ``ready``）。
 
     只有同时满足以下条件，课堂才可作为旅程的可交付课堂：
     - 会话状态为 ready；
@@ -3542,7 +3543,7 @@ async def create_session(
 ):
     """创建 AI 数学课堂会话（OpenMAIC 语义：topic 即可；course_id 可选增强）
 
-    完整学习旅程扩展：携带 journey_id 时校验归属，以 journey.problem_text 作为
+    知识点精学扩展：携带 journey_id 时校验归属，以 journey.problem_text 作为
     生成主题（完整原题，不截断），description 写入 source_ref 供生成使用；
     会话 commit 后绑定旅程，旅程进入 classroom_pending（等金标就绪门）。
     """
@@ -3659,7 +3660,7 @@ async def complete_session(
     - `LEARNING_JOURNEY_ENABLED=0` 时直接拒绝，绝不写完成事实（review-findings #8）。
     """
     if not settings.learning_journey_enabled:
-        return ApiResponse(code=50300, message="学习旅程功能未启用", data=None)
+        return ApiResponse(code=50300, message="知识点精学功能未启用", data=None)
     user_id = uuid.UUID(user["sub"])
     session = await db.get(ClassroomSession, session_id)
     if session is None or session.user_id != user_id or session.deleted_at is not None:
@@ -3680,7 +3681,7 @@ async def complete_session(
         )
     ).scalar_one_or_none()
     if journey is None:
-        return ApiResponse(code=40400, message="课堂未绑定学习旅程", data=None)
+        return ApiResponse(code=40400, message="课堂未绑定知识点精学", data=None)
 
     try:
         updated = await journey_service.complete_classroom(

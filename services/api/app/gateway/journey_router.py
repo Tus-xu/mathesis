@@ -1,4 +1,4 @@
-"""完整学习旅程读取/控制 API（Task 1）
+"""知识点精学读取/控制 API（Task 1）
 
 端点：
 - GET  /api/journeys/{journey_id}                    旅程快照（owner 校验）
@@ -39,14 +39,14 @@ def _ensure_enabled() -> None:
             detail={
                 "code": 50300,
                 "error_key": "LEARNING_JOURNEY_DISABLED",
-                "message": "学习旅程功能未启用",
+                "message": "知识点精学功能未启用",
             },
         )
 
 
 router = APIRouter(
     prefix="/api/journeys",
-    tags=["学习旅程"],
+    tags=["知识点精学"],
     dependencies=[Depends(_ensure_enabled)],
 )
 
@@ -93,7 +93,21 @@ async def _snapshot(db: AsyncSession, journey: LearningJourney) -> dict:
                 ClassroomSession.deleted_at.is_(None),
             )
         )
-    return journey_service.public_snapshot(journey, classroom_status=classroom_status)
+    snapshot = journey_service.public_snapshot(journey, classroom_status=classroom_status)
+    if not snapshot.get("learning_profile"):
+        try:
+            from app.services.learning_profile import get_learning_profile_service  # noqa: PLC0415
+
+            card = await get_learning_profile_service().build_profile_card(
+                db, journey.user_id, role="student"
+            )
+            snapshot["learning_profile"] = (
+                get_learning_profile_service().public_summary(card)
+            )
+        except Exception:
+            # 学情是增强信息：失败不影响旅程快照/操作。
+            snapshot["learning_profile"] = {"available": False, "reason": "profile_unavailable"}
+    return snapshot
 
 
 @router.get("/by-conversation/{conversation_id}")

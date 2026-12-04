@@ -1,4 +1,4 @@
-"""完整学习旅程（Learning Journey）领域模型
+"""知识点精学（Learning Journey）领域模型
 
 一条 journey 把「一道题」的完整学习闭环持久化：
 识题 → 引导 → 个性化课堂 → 返回原题 → 针对性变式 → 真实作答 → 学习报告。
@@ -68,7 +68,7 @@ MILESTONES = frozenset(
 
 
 class LearningJourney(Base, TimestampMixin, SoftDeleteMixin):
-    """单题完整学习旅程"""
+    """单题知识点精学"""
 
     __tablename__ = "learning_journeys"
     __table_args__ = (

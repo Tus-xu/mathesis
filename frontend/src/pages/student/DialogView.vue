@@ -180,7 +180,7 @@ try { guidedMode.value = localStorage.getItem('ma_guided_solving') === '1' } cat
 watch(guidedMode, (v) => {
   try { localStorage.setItem('ma_guided_solving', v ? '1' : '0') } catch { /* 隐私模式 */ }
 })
-// 完整学习旅程开关（Task 7）：默认关，localStorage 记忆；开启时引导式解题呈受控选中。
+// 知识点精学开关（Task 7）：默认关，localStorage 记忆；开启时引导式解题呈受控选中。
 const journeyMode = ref(false)
 try { journeyMode.value = localStorage.getItem('ma_learning_journey') === '1' } catch { /* 隐私模式 */ }
 watch(journeyMode, (v) => {
@@ -623,7 +623,7 @@ function onSend(text) {
   })
   const kbIds = selectedKbDocs.value.map((d) => d.id)
   pendingDraftText = text
-  // 发送优先级：完整学习旅程 > 引导式解题 > 已点亮技能（journey/guided 都走 socratic）
+  // 发送优先级：知识点精学 > 引导式解题 > 已点亮技能（journey/guided 都走 socratic）
   chat.doSend(text, {
     attachments: atts,
     displayText: text,

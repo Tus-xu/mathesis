@@ -2102,7 +2102,7 @@ class SmartQuizExecutor(SkillExecutor):
         *,
         context_block: str = "",
     ) -> tuple[dict | None, list[str]]:
-        """完整学习旅程：基于原题生成 1 道针对性变式（复用变式链生成与质量闸）。
+        """知识点精学：基于原题生成 1 道针对性变式（复用变式链生成与质量闸）。
 
         与对话内变式链共用 `_gen_one_variant`（同一出题内核、同一三闸 + 答案复核），
         差异只在：单题、进阶档、注入 journey context_block。
@@ -2134,7 +2134,7 @@ class SmartQuizExecutor(SkillExecutor):
     ) -> tuple[dict | None, list[str]]:
         """生成 1 道变式并过三闸 + 答案字母归一；失败带原因反馈重出 1 次，仍失败返回 (None, [])。
 
-        context_block：调用方补充的上下文（如完整学习旅程的原题/课堂教材证据/学生缺口），
+        context_block：调用方补充的上下文（如知识点精学的原题/课堂教材证据/学生缺口），
         原样注入 prompt 的【原题】之后；为空时行为与旧版完全一致。
         """
         retry_block = ""

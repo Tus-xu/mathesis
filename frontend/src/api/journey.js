@@ -1,5 +1,5 @@
 /**
- * 完整学习旅程 API 封装（Task 7）
+ * 知识点精学 API 封装（Task 7）
  *
  * 端点契约（docs/superpowers/plans/2026-12-03-ai-learning-journey.md）：
  *   GET  /journeys/{id}                      旅程公开快照（owner 校验）
