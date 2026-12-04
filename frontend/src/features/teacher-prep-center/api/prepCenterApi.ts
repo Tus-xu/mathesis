@@ -479,7 +479,7 @@ export function insertDrawingMessage(
     idempotencyKey: string
     expectedRevision: number
     message: string
-    attachmentKey: string
+    attachment: PrepSendAttachmentPayload
   },
   signal?: AbortSignal,
 ) {
@@ -491,7 +491,7 @@ export function insertDrawingMessage(
         idempotency_key: payload.idempotencyKey,
         expected_revision: payload.expectedRevision,
         message: payload.message,
-        attachment_key: payload.attachmentKey,
+        attachment: payload.attachment,
       }),
       signal,
     },

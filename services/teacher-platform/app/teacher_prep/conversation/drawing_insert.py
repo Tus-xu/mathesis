@@ -25,7 +25,6 @@ from .attachments import inspect_image_bytes
 from .catalog import validate_component
 from .models import ConversationMessageRow
 
-
 _PAGE_RE = re.compile(r"第\s*(\d{1,3})\s*页")
 _MAX_PNG_BYTES = 4 * 1024 * 1024
 
@@ -48,7 +47,9 @@ def resolve_drawing_target(message: str, slides: list[Any]) -> tuple[int, Any] |
     return matches[0] if len(matches) == 1 else None
 
 
-async def _deck_for_session(session: AsyncSession, session_id: uuid.UUID) -> tuple[PptV2DeckSpecRecord, Any]:
+async def _deck_for_session(
+    session: AsyncSession, session_id: uuid.UUID
+) -> tuple[PptV2DeckSpecRecord, Any]:
     projection = (
         await session.execute(
             select(SpecProjectionRow)
@@ -141,8 +142,11 @@ async def insert_drawing_message(
         asset_id = str(existing.id)
 
     old_assets = list(slide.assets or [])
-    assets = old_assets if asset_id in old_assets else [*old_assets, asset_id]
-    if asset_id not in old_assets:
+    # 课件渲染层每页只展示 1 张资产（SlideElements 既有不变量）。追加会留下
+    # “已插入但不可见”的资产，因此这里用替换语义：目标页最终只保留新图。
+    assets = [asset_id]
+    changed = asset_id not in old_assets or old_assets != assets
+    if changed:
         summary = f"把绘图插入第 {page_no} 页「{slide.title or slide.id}」"
         operations: list[dict[str, Any]] = []
         # deck 级 assets 已存在（例如同一 SHA 的上一版绘图）时不能再 add_asset，
@@ -210,11 +214,13 @@ async def insert_drawing_message(
         text=message,
         status="applied",
     )
-    assistant_text = (
-        f"已把绘图插入第 {page_no} 页「{slide.title or slide.id}」，原图保留。"
-        if asset_id not in old_assets
-        else f"第 {page_no} 页已经有这张图，未重复追加。"
-    )
+    replaced = bool(old_assets) and old_assets != assets
+    if asset_id in old_assets and not replaced:
+        assistant_text = f"第 {page_no} 页已经有这张图，未重复插入。"
+    elif replaced:
+        assistant_text = f"已把绘图插入第 {page_no} 页「{slide.title or slide.id}」，替换了原有图片。"
+    else:
+        assistant_text = f"已把绘图插入第 {page_no} 页「{slide.title or slide.id}」。"
     assistant = ConversationMessageRow(
         id=uuid.uuid4(),
         session_id=srow.id,
@@ -239,6 +245,6 @@ async def insert_drawing_message(
         "asset_id": asset_id,
         "user_message_id": str(user_msg.id),
         "assistant_message_id": str(assistant.id),
-        "inserted": asset_id not in old_assets,
+        "inserted": changed,
         "summary": summary,
     }

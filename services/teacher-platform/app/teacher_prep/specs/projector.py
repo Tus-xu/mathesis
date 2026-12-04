@@ -1988,6 +1988,9 @@ def project_deck_spec(
         ref = it.get("source_ref") if isinstance(it, dict) else None
         example_entries.append({"text": base, "solution": solution, "ref": ref})
     for idx, entry in enumerate(example_entries):
+        # 教学流程已把同一例题成页时，不再生成第二张“例题精讲”（跨来源去重）。
+        if _key(sanitize_deck_text(entry["text"]) or entry["text"]) in used_text_keys:
+            continue
         raws = [entry["text"], *entry["solution"]]
         label = re.match(r"(例\s*\d+)", entry["text"])
         title = "例题精讲" if idx == 0 else ("练一练" + (f"（{label.group(1).replace(' ', '')}）" if label else ""))

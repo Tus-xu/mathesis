@@ -387,14 +387,17 @@ export async function insertDeckDrawing(
     slideId: string
     asset: DeckDrawingAsset
     existingAssets?: string[]
+    deckAssets?: string[]
     replaceMathObject?: boolean
     summary?: string
   },
 ): Promise<DeckApplyResult> {
   const a = payload.asset
   const assets = Array.from(new Set([...(payload.existingAssets ?? []), a.asset_id]))
-  const operations: PatchOp[] = [
-    {
+  const operations: PatchOp[] = []
+  // add_asset 对 deck 级 asset id 不幂等；同一张图重复插入时跳过登记，只重挂页面。
+  if (!(payload.deckAssets ?? []).includes(a.asset_id)) {
+    operations.push({
       op: 'add_asset',
       target: a.asset_id,
       value: {
@@ -410,9 +413,9 @@ export async function insertDeckDrawing(
         preserve_original: true,
         source_ref: a.source_ref ?? null,
       },
-    },
-    { op: 'set_slide', target: payload.slideId, field: 'assets', value: assets },
-  ]
+    })
+  }
+  operations.push({ op: 'set_slide', target: payload.slideId, field: 'assets', value: assets })
   if (payload.replaceMathObject) {
     operations.push({ op: 'set_slide', target: payload.slideId, field: 'math_object', value: null })
   }

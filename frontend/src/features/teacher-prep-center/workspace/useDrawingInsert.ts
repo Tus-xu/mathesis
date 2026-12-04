@@ -12,7 +12,8 @@ import { useDeckEditorStore } from '@/features/teacher-prep-center/stores/deckEd
  *
  * - 自由画布 image / 公式可落；函数图/几何预设暂不做“结构化元素”，诚实提示改用自由画布，
  *   避免把 SVG 当 PNG 或静默丢弃。
- * - 有 math_object 的页面必须显式确认替换；返回上一版 assets/math_object 供调用方撤销。
+ * - 课件渲染层每页只展示 1 张资产（SlideElements 既有不变量）。追加多张会产生
+ *   “已插入但看不见”的假成功，因此插前明确确认替换，deck 只保留新图。
  */
 const lastDrawingFile = ref<File | null>(null)
 
@@ -62,8 +63,11 @@ export function useDrawingInsert() {
       return false
     }
     const slide = store.currentSlide
-    const replaceMathObject = !!slide.math_object
-    if (replaceMathObject && !window.confirm('本页已有数学图形，插入绘图将替换本页图形（可撤销）。继续？')) {
+    const hadFigure = (slide.assets?.length ?? 0) > 0 || !!slide.math_object
+    if (
+      hadFigure &&
+      !window.confirm('本页已有图片/数学图形，插入绘图将替换当前页图形（原图不再显示）。继续？')
+    ) {
       return false
     }
     busy.value = true
@@ -74,17 +78,22 @@ export function useDrawingInsert() {
         targetSlideId: slide.id,
         sourceRef: 'drawboard:free',
       })
+      // teaching_deck 是 deck spec 本体（assets 在顶层），不是 { spec: ... } 包装。
+      const deckAssets = ((store.deck as { assets?: { id?: string }[] } | null)?.assets ?? [])
+        .map((it) => String(it?.id || ''))
+        .filter(Boolean)
       await insertDeckDrawing(store.deckId, {
         expectedRevision: store.revision,
         slideId: slide.id,
         asset,
-        existingAssets: slide.assets ?? [],
-        replaceMathObject,
+        existingAssets: [],
+        deckAssets,
+        replaceMathObject: hadFigure,
         summary: `插入绘图到「${slide.title || slide.id}」`,
       })
       lastDrawingFile.value = file
       await store.refreshFromServer()
-      toast.success((slide.assets?.length ?? 0) > 0 ? '绘图已追加到当前页，原图保留' : '绘图已插入当前页')
+      toast.success(hadFigure ? '绘图已替换当前页图形' : '绘图已插入当前页')
       return true
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '绘图插入失败')

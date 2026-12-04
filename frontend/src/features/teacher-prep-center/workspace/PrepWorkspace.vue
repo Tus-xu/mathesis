@@ -310,8 +310,8 @@ watch(sessionId, () => {
 async function onCompanionInsert(ev: Event) {
   const d = (ev as CustomEvent).detail as { reqId?: string; kind?: string; draw?: V3DrawInsert } | undefined
   if (!d?.draw || d.kind !== 'figure') return
-  if (activeTab.value !== 'ppt' && activeTab.value !== 'pptedit') return
-  if (activeTab.value === 'ppt') {
+  if (!isStudio.value && activeTab.value !== 'pptedit') return
+  if (isStudio.value) {
     // Studio：不直接改 deck；先把绘图/公式快照挂到输入框附件，由教师描述页后发送给 Agent。
     try {
       const file = await toPngFile(d.draw)

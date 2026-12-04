@@ -10,11 +10,13 @@ describe('teacher v3 router contract', () => {
     '/teacher-v3/prep/w/:sessionId/:tab?', '/teacher-v3/prep/history',
     // tel PLAN §8.2（B5）：班级管理与批改工作台独立成页（8000 直调数据面）
     '/teacher-v3/classes', '/teacher-v3/grading',
+    // Round2：题库接入学生端高考真题底座，真题库作为 bank 的只读子页
+    '/teacher-v3/bank/real-exams',
   ]
 
-  it('defines exactly the 14 teacher-v3 workspaces nested under TeacherV3Layout', () => {
+  it('defines exactly the 15 teacher-v3 workspaces nested under TeacherV3Layout', () => {
     const v3Routes = router.getRoutes().filter((r) => r.meta?.teacherV3)
-    expect(v3Routes.length).toBe(14)
+    expect(v3Routes.length).toBe(15)
     const found = new Set(v3Routes.map((r) => r.path))
     for (const p of v3Paths) expect(found.has(p), `missing ${p}`).toBe(true)
     for (const r of v3Routes) {

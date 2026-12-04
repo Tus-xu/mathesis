@@ -99,3 +99,81 @@
 主链路——真实教材/KG 引用、上传题补充例题、绘图插入、AI 本页讲解、完整教案预览、真实 PPTX/PDF 产物——已完成并有证据。
 
 由于第 7 节第 1/2/4 项仍存在，**不宣布 `FINAL COMPLETE`**；当前状态为“主链路验收通过，产物/导出 UI 与 deck 去重仍需一轮收口”。
+
+---
+
+# Round2 追加验收（2026-12-04）
+
+- 分支：`feat/teacher-prep-round2`（基线 `main@4958eb6`）
+- 设计/计划：`docs/superpowers/specs/2026-12-04-teacher-prep-round2-design.md`、`docs/superpowers/plans/2026-12-04-teacher-prep-round2.md`
+- 证据目录：`docs/superpowers/evidence/teacher-prep-student-aligned/round2/`
+- 录制稿：`round2/DEMO-PATH.md`
+
+## 9. 本轮范围
+
+1. **Studio 绘图 → 图片附件 → Agent 插入**：自由画布 / 手写公式笔迹 / 立体几何 / 构图导演 / 函数图统一导出 PNG；插入后进入 composer 附件，教师用自然语言指定页码，`POST /prep/conversations/{sid}/drawing-insert` 确定性改 deck，不经过 LLM patch。
+2. **PPT 编辑器直插**：保留“插入当前页”；修复重复上传同一张图触发唯一约束 500；修复 `add_asset` 重复；按渲染层“每页 1 张资产”的既有不变量改为确认后替换，避免不可见图层。
+3. **教案图示**：`LessonPlanSpec.figures`（additive）；从 deck 复制字节到教案前缀；教案编辑器“同步图片”幂等追加；图带在五列教学过程表之外；PDF 真实嵌入图片。
+4. **高考真题库**：8100 只读代理 8000 `question_bank`（901 道学生可见题），不复制全量题；支持检索、详情（KaTeX）、按需导入教师题库。
+5. **上一轮遗留**：导出轮询瞬时错误退避重试；导出对话框真实切换“导出完成/下载文件”；PPT 投影按归一化题干跳过流程页已用例题，减少“例题精讲”重复页。
+
+## 10. 代码
+
+- `services/teacher-platform/app/teacher_prep/conversation/drawing_insert.py`
+- `services/teacher-platform/app/teacher_prep/conversation/router.py`
+- `services/teacher-platform/app/teacher_prep/conversation/attachments.py`
+- `services/teacher-platform/app/teacher_prep/specs/lesson_plan_schema.py`
+- `services/teacher-platform/app/teacher_prep/specs/lesson_plan_figures.py`
+- `services/teacher-platform/app/teacher_prep/specs/doc_render.py`
+- `services/teacher-platform/app/teacher_prep/specs/projector.py`
+- `services/teacher-platform/app/tasks/jobs/export_artifact_v2.py`
+- `services/teacher-platform/app/ppt_v2/api/router.py`
+- `services/teacher-platform/app/domains/bank/real_exam_router.py`
+- `frontend/src/components/mathx/draw/{DrawBoard,HandMode}.vue`
+- `frontend/src/components/mathx/director/GeometryDirector.vue`
+- `frontend/src/features/teacher-prep-center/workspace/useDrawingInsert.ts`
+- `frontend/src/features/teacher-prep-center/workspace/PrepWorkspace.vue`
+- `frontend/src/features/teacher-prep-center/workspace/plan/{PlanDocument,PlanToolbar}.vue`
+- `frontend/src/features/teacher-prep-center/workspace/LessonPlanPane.vue`
+- `frontend/src/pages/teacher-v3/RealExamBankView.vue`
+- `frontend/src/api/teacherV3.ts`
+- `frontend/src/router/index.js`
+
+## 11. 测试与构建
+
+| 检查 | 结果 |
+|---|---|
+| 后端全量单测 `pytest tests/unit -q` | **1417 passed, 18 skipped**（含新增同图重复上传幂等回归） |
+| 前端全量单测 `pnpm test` | **129 files / 1296 tests passed** |
+| `pnpm typecheck` | 通过 |
+| `pnpm build` | 通过 |
+| 真实浏览器链路（Playwright/msedge，1440×900） | 通过，0 console error / 0 network error |
+| 教案 PDF | 5 页，4 张嵌入图片，240,163 bytes，可打开 |
+| 真题库 | 列表 901 题；详情/导入 API 200 |
+
+浏览器验收 JSON：`round2/round2-acceptance.json`；视觉补拍：`round2/round2-visual.json`。
+
+## 12. 本轮真实链路与证据
+
+1. 自由画布画曲线 → 插入课件 → composer 出现 `drawing.png` 附件与预填提示（`r2-02`）。
+2. 发送“请把这张图插入到第 9 页「练一练」” → `drawing-insert` 200 → 对话回复“已把绘图插入第 9 页…” → deck v16（`r2-03`）。
+3. 手写公式笔迹 → 图片附件（`r2-04`）；构图导演真实渲染正方体截面 → 图片附件（`r2-05/06`）；函数图 → 图片附件（`r2-07`）。
+4. PPT 编辑器第 9 页 → 绘图 → 直插成功 → 页面出现曲线（`r2-08/09`）。
+5. 教案编辑器“同步图片” → 图带 4 张图，`naturalWidth=1280` 真实加载（`r2-10/23`）。
+6. 导出教案 PDF → 界面显示“导出完成”并给下载按钮（`r2-12`）；PDF 5 页含 4 图。
+7. 高考真题库 901 题 → 详情弹层（题干/选项/答案/解析 KaTeX）→ 导入教师题库（`r2-13/14/15/20`）。
+8. 响应式 1440/1280/800：题库列表与详情弹层均无溢出（`r2-16..22`）。
+
+## 13. Round2 已知限制
+
+1. 手写公式“识别为公式”仍是固定样例池演示，未接真实 OCR；可用路径是“插入笔迹图片”。
+2. 课件渲染层每页只展示 1 张资产（既有不变量）。本轮改为“确认后替换”，不再追加不可见图层；旧资产记录保留但不显示。
+3. 教案 figures 为幂等追加；同一页替换图片后，旧图仍留在教案图带（复制字节、防 deck 删除失联的设计取舍）。演示会话因此有 4 张历史图。
+4. 真题解析来自上游题库原文，个别公式定界符不完整时按 KaTeX 容错渲染；未清洗上游文本。
+5. 录制稿使用已有会话 `d25c...`，其中第 8 页“例题精讲”与第 10 页仍可能显得重复；新一轮生成已加入例题去重，但旧会话不会自动重排。
+
+## 14. Round2 交付判断
+
+本轮三项用户点名改造——绘图工作台的立体几何/手写公式/构图导演可用、绘图以图片附件进入会话并由 Agent 真实插入、题库接入学生端高考真题底座——全部完成真实链路验收。导出旧错误与重复绘图 500 也已修复。
+
+仍不宣布 `FINAL COMPLETE`：手写 OCR 是演示池、教案历史图不去重、旧会话 deck 仍有重复页；这些已明确记录为非阻塞限制。

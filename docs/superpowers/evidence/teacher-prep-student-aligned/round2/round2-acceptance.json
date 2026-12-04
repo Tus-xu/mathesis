@@ -1,0 +1,259 @@
+{
+  "started_at": "2026-12-04T05:03:01.955Z",
+  "base": "http://127.0.0.1:5178",
+  "session": "d25c4077-367d-4a14-a6c1-82e47d18c622",
+  "steps": [
+    {
+      "step": "r2-00-studio-initial",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-00-studio-initial.png",
+      "at": "2026-12-04T05:03:07.297Z"
+    },
+    {
+      "step": "r2-01-drawboard-free",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-01-drawboard-free.png",
+      "at": "2026-12-04T05:03:09.703Z"
+    },
+    {
+      "step": "r2-02-composer-attachment",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-02-composer-attachment.png",
+      "at": "2026-12-04T05:03:10.275Z"
+    },
+    {
+      "step": "r2-03-sent-inserted",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-03-sent-inserted.png",
+      "at": "2026-12-04T05:03:11.786Z"
+    },
+    {
+      "step": "r2-04-hand-attachment",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-04-hand-attachment.png",
+      "at": "2026-12-04T05:03:13.738Z"
+    },
+    {
+      "step": "r2-05-director",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-05-director.png",
+      "at": "2026-12-04T05:03:15.878Z"
+    },
+    {
+      "step": "r2-06-director-attachment",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-06-director-attachment.png",
+      "at": "2026-12-04T05:03:16.267Z"
+    },
+    {
+      "step": "r2-07-fx-attachment",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-07-fx-attachment.png",
+      "at": "2026-12-04T05:03:19.652Z"
+    },
+    {
+      "step": "r2-08-editor-before",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-08-editor-before.png",
+      "at": "2026-12-04T05:03:23.979Z"
+    },
+    {
+      "step": "r2-09-editor-inserted",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-09-editor-inserted.png",
+      "at": "2026-12-04T05:03:27.185Z"
+    },
+    {
+      "step": "r2-10-plan-figures",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-10-plan-figures.png",
+      "at": "2026-12-04T05:03:32.851Z"
+    },
+    {
+      "step": "r2-11-export-dialog",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-11-export-dialog.png",
+      "at": "2026-12-04T05:03:33.117Z"
+    },
+    {
+      "step": "r2-12-export-done",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-12-export-done.png",
+      "at": "2026-12-04T05:03:35.770Z"
+    },
+    {
+      "step": "r2-13-bank-list",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-13-bank-list.png",
+      "at": "2026-12-04T05:03:38.698Z"
+    },
+    {
+      "step": "r2-14-bank-detail",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-14-bank-detail.png",
+      "at": "2026-12-04T05:03:39.680Z"
+    },
+    {
+      "step": "r2-15-bank-imported",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-15-bank-imported.png",
+      "at": "2026-12-04T05:03:41.114Z"
+    },
+    {
+      "step": "r2-16-bank-1280",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-16-bank-1280.png",
+      "at": "2026-12-04T05:03:43.889Z"
+    },
+    {
+      "step": "r2-17-bank-800",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-17-bank-800.png",
+      "at": "2026-12-04T05:03:44.956Z"
+    },
+    {
+      "step": "r2-18-studio-1280",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-18-studio-1280.png",
+      "at": "2026-12-04T05:03:48.527Z"
+    },
+    {
+      "step": "r2-19-studio-800",
+      "file": "D:\\mathesis-teacher-ui\\docs\\superpowers\\evidence\\teacher-prep-student-aligned\\round2\\r2-19-studio-800.png",
+      "at": "2026-12-04T05:03:49.560Z"
+    }
+  ],
+  "checks": {
+    "login": {
+      "value": true
+    },
+    "studio-attachment-draft-prefilled": {
+      "value": true,
+      "detail": "请把这张图插入到第几页？（例如：插入到第 3 页例题下方）",
+      "at": "2026-12-04T05:03:09.952Z"
+    },
+    "studio-drawing-inserted-message": {
+      "value": true,
+      "at": "2026-12-04T05:03:11.605Z"
+    },
+    "studio-attachment-cleared": {
+      "value": true,
+      "at": "2026-12-04T05:03:11.611Z"
+    },
+    "hand-attachment-ready": {
+      "value": true,
+      "at": "2026-12-04T05:03:13.553Z"
+    },
+    "director-attachment-ready": {
+      "value": true,
+      "at": "2026-12-04T05:03:16.083Z"
+    },
+    "fx-attachment-ready": {
+      "value": true,
+      "at": "2026-12-04T05:03:19.507Z"
+    },
+    "editor-direct-insert": {
+      "value": true,
+      "at": "2026-12-04T05:03:27.021Z"
+    },
+    "plan-figures-visible": {
+      "value": true,
+      "detail": {
+        "beforeFigs": 4,
+        "afterFigs": 4
+      },
+      "at": "2026-12-04T05:03:32.535Z"
+    },
+    "plan-figure-bytes-loaded": {
+      "value": true,
+      "detail": [
+        {
+          "w": 1280,
+          "h": 960,
+          "src": "http://127.0.0.1:9000/teacher-assets/lesson-plans/d25c4077-367d-4a14-a6c1-82e47d"
+        },
+        {
+          "w": 1280,
+          "h": 960,
+          "src": "http://127.0.0.1:9000/teacher-assets/lesson-plans/d25c4077-367d-4a14-a6c1-82e47d"
+        },
+        {
+          "w": 1280,
+          "h": 960,
+          "src": "http://127.0.0.1:9000/teacher-assets/lesson-plans/d25c4077-367d-4a14-a6c1-82e47d"
+        },
+        {
+          "w": 1280,
+          "h": 960,
+          "src": "http://127.0.0.1:9000/teacher-assets/lesson-plans/d25c4077-367d-4a14-a6c1-82e47d"
+        }
+      ],
+      "at": "2026-12-04T05:03:32.666Z"
+    },
+    "plan-pdf-downloaded": {
+      "value": true,
+      "detail": {
+        "size": 240163,
+        "suggested": "5.4.1 正弦函数、余弦函数的图象-教案-r6.pdf"
+      },
+      "at": "2026-12-04T05:03:35.586Z"
+    },
+    "real-exam-list-loaded": {
+      "value": true,
+      "detail": {
+        "rows": 50,
+        "totalText": "共 901 题 · 数据来自学生端高考真题底座"
+      },
+      "at": "2026-12-04T05:03:38.497Z"
+    },
+    "real-exam-detail-modal": {
+      "value": true,
+      "detail": "高考真题详情×\n\n4. (5 分) (x+y)(2x−y)\n5\n 的展开式中的 x\n3\ny\n3\n 系数为 ()\n\nA. -80\n\nB. -40\n\nC. 40\n\nD. 80\n\n答案：C\n\n解析：解: $(2 x-y)^{5}$ 的展开式的通项公式: $T_{r+1}=\\left[_{5}^{r}(2 x)^{5-r}(-y)^{r}=2^{5-r}\\right.$ $(-1){ }^{r}\\left",
+      "at": "2026-12-04T05:03:39.521Z"
+    },
+    "real-exam-imported": {
+      "value": true,
+      "at": "2026-12-04T05:03:40.871Z"
+    }
+  },
+  "console_errors": [],
+  "network_errors": [],
+  "api": [
+    {
+      "url": "/api/teacher-v3/prep/conversations/d25c4077-367d-4a14-a6c1-82e47d18c622/drawing-insert",
+      "status": 200,
+      "method": "POST",
+      "at": "2026-12-04T05:03:10.479Z"
+    },
+    {
+      "url": "/api/teacher-v3/prep/conversations/d25c4077-367d-4a14-a6c1-82e47d18c622/lesson-plan/sync-figures",
+      "status": 200,
+      "method": "POST",
+      "at": "2026-12-04T05:03:30.054Z"
+    },
+    {
+      "url": "/api/teacher-v3/artifacts/lesson-plans/fb20c2b0-a883-40b2-ac46-876a1b23fb2f/exports",
+      "status": 200,
+      "method": "POST",
+      "at": "2026-12-04T05:03:33.231Z"
+    },
+    {
+      "url": "/api/teacher-v3/artifacts/exports/ef39c39f-3d7a-4efb-9e9e-5b95ffa7d311",
+      "status": 200,
+      "method": "GET",
+      "at": "2026-12-04T05:03:33.257Z"
+    },
+    {
+      "url": "/api/teacher-v3/artifacts/exports/ef39c39f-3d7a-4efb-9e9e-5b95ffa7d311",
+      "status": 200,
+      "method": "GET",
+      "at": "2026-12-04T05:03:34.783Z"
+    },
+    {
+      "url": "/api/teacher-v3/bank/real-exams?page_size=50",
+      "status": 200,
+      "method": "GET",
+      "at": "2026-12-04T05:03:36.661Z"
+    },
+    {
+      "url": "/api/teacher-v3/bank/real-exams/qb%3A3f8899bd-6136-4719-9e2d-4697b1f7ddb1",
+      "status": 200,
+      "method": "GET",
+      "at": "2026-12-04T05:03:38.849Z"
+    },
+    {
+      "url": "/api/teacher-v3/bank/real-exams/qb%3A3f8899bd-6136-4719-9e2d-4697b1f7ddb1/import",
+      "status": 200,
+      "method": "POST",
+      "at": "2026-12-04T05:03:39.808Z"
+    },
+    {
+      "url": "/api/teacher-v3/bank/real-exams?page_size=50",
+      "status": 200,
+      "method": "GET",
+      "at": "2026-12-04T05:03:41.927Z"
+    }
+  ],
+  "finished_at": "2026-12-04T05:03:49.560Z"
+}

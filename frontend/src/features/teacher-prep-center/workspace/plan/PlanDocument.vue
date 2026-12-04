@@ -288,12 +288,12 @@ defineExpose({ applyFormat, scrollToSection, finishEdit, isEditing: editing })
     </section>
 
     <!-- 图带：图片不进教学过程表单元格，按教学环节锚定在表外 -->
-    <section v-if="figures.length" class="pc-sec pc-doc__figures" data-section="figures">
+    <section v-if="figures.length" class="pc-sec pc-doc__figure-section" data-section="figures">
       <div class="pc-sec__head">
         <span class="pc-sec__badge">图</span>
         <h2 class="pc-sec__title">教学图示</h2>
       </div>
-      <div class="pc-doc__figures">
+      <div class="pc-doc__figure-list">
         <figure v-for="fig in figures" :key="fig.asset_id" class="pc-doc__figure">
           <img
             v-if="figureUrls[fig.asset_id]"
@@ -594,7 +594,7 @@ defineExpose({ applyFormat, scrollToSection, finishEdit, isEditing: editing })
   font-size: 12px;
   color: var(--pc-danger);
 }
-.pc-doc__figures {
+.pc-doc__figure-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;

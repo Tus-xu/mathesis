@@ -190,7 +190,13 @@ async function applyLib(it: V3FigureLibraryItem) {
 }
 
 function startSave() {
-  const desc = mode.value === 'free' ? freeRef.value?.describe() : mode.value === 'geom' ? geomRef.value?.describe() : fxRef.value?.describe()
+  const desc = mode.value === 'free'
+    ? freeRef.value?.describe()
+    : mode.value === 'geom'
+      ? geomRef.value?.describe()
+      : mode.value === 'fx'
+        ? fxRef.value?.describe()
+        : null
   if (!desc) {
     saveToast.value = '当前画布为空，先画点内容再保存'
     window.setTimeout(() => { saveToast.value = '' }, 1800)

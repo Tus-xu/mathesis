@@ -19,6 +19,13 @@
           data-testid="mxd-hand-recognize"
           @click="recognize"
         >{{ recognizing ? '识别中…' : '✦ 识别为公式' }}</button>
+        <button
+          class="tv3-btn tv3-btn--sm"
+          type="button"
+          :disabled="!strokes.length"
+          data-testid="mxd-hand-insert-image"
+          @click="onInsertImage"
+        >插入笔迹图片</button>
       </div>
 
       <div
@@ -56,7 +63,6 @@
         <div class="mxd-hand__acts">
           <button class="tv3-btn tv3-btn--sm" type="button" @click="recognize">重新识别</button>
           <div class="tv3-card__spacer" />
-          <button class="tv3-btn tv3-btn--sm" type="button" data-testid="mxd-hand-insert-image" @click="onInsertImage">插入笔迹图片</button>
           <button class="tv3-btn tv3-btn--primary" type="button" data-testid="mxd-hand-insert" @click="onInsert">插入到课件</button>
         </div>
       </template>

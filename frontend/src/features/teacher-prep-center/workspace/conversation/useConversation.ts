@@ -1093,7 +1093,13 @@ export async function submitDrawingDraft(): Promise<boolean> {
       idempotencyKey: newIdempotencyKey(),
       expectedRevision: revision,
       message: text,
-      attachmentKey: drawing.key,
+      attachment: {
+        key: drawing.key,
+        name: drawing.name,
+        content_type: drawing.content_type,
+        size: drawing.size,
+        kind: 'drawing',
+      },
     })
     state.draft = ''
     state.attachments = []

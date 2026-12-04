@@ -77,5 +77,70 @@
     "Hand drawing is a raster asset on the slide, not a parameterized math_object.",
     "Some deck pages still repeat or are filler; no deck-level dedupe pass.",
     "800px Studio uses an explicit '展开成果' switch instead of three simultaneous columns."
-  ]
+  ],
+  "round2": {
+    "date": "2026-12-04",
+    "branch": "feat/teacher-prep-round2",
+    "base": "main@4958eb6",
+    "session_id": "d25c4077-367d-4a14-a6c1-82e47d18c622",
+    "artifacts": [
+      {
+        "file": "round2/teacher-prep-round2-plan-with-figures.pdf",
+        "kind": "pdf",
+        "bytes": 240163,
+        "sha256": "a9f6909f6759f81c5df895880c43c6a770963554e032bfc3672bda976d3f23fc",
+        "pages": 5,
+        "embedded_images": 4,
+        "openable": true
+      }
+    ],
+    "screenshots": [
+      "round2/r2-00-studio-initial.png",
+      "round2/r2-01-drawboard-free.png",
+      "round2/r2-02-composer-attachment.png",
+      "round2/r2-03-sent-inserted.png",
+      "round2/r2-04-hand-attachment.png",
+      "round2/r2-05-director.png",
+      "round2/r2-06-director-attachment.png",
+      "round2/r2-07-fx-attachment.png",
+      "round2/r2-08-editor-before.png",
+      "round2/r2-09-editor-inserted.png",
+      "round2/r2-10-plan-figures.png",
+      "round2/r2-11-export-dialog.png",
+      "round2/r2-12-export-done.png",
+      "round2/r2-13-bank-list.png",
+      "round2/r2-14-bank-detail.png",
+      "round2/r2-15-bank-imported.png",
+      "round2/r2-16-bank-1280.png",
+      "round2/r2-17-bank-800.png",
+      "round2/r2-18-studio-1280.png",
+      "round2/r2-19-studio-800.png",
+      "round2/r2-20-bank-detail-1440.png",
+      "round2/r2-21-bank-detail-1280.png",
+      "round2/r2-22-bank-detail-800.png",
+      "round2/r2-23-plan-figures-view.png"
+    ],
+    "tests": {
+      "backend": "1417 passed, 18 skipped",
+      "frontend": "129 files / 1296 tests passed",
+      "typecheck": "passed",
+      "build": "passed"
+    },
+    "session_facts": {
+      "deck_revision": 21,
+      "deck_slides": 10,
+      "deck_assets": 5,
+      "plan_revision": 6,
+      "plan_figures": 4,
+      "drawing_insert_api": "POST /prep/conversations/{sid}/drawing-insert -> 200",
+      "real_exam_total": 901,
+      "real_exam_imported": "qb:3f8899bd-6136-4719-9e2d-4697b1f7ddb1"
+    },
+    "known_limitations": [
+      "手写公式“识别为公式”仍是固定样例演示，未接入真实 OCR；本轮以“插入笔迹图片”作为可用路径。",
+      "课件渲染层每页只展示 1 张资产，因此插入采用替换语义（编辑器会确认）；旧图仍保留在 asset 记录中但不显示。",
+      "教案 figures 为追加/幂等同步：同一页替换图片后，旧图仍保留在教案图带中（复制字节的设计取舍）。",
+      "答疑题目解析来自学生端题库原数据，个别公式定界符不完整时 KaTeX 会按容错渲染，未清洗上游文本。"
+    ]
+  }
 }
