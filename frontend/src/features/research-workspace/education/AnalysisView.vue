@@ -104,6 +104,19 @@
               {{ kindLabel(resultKind) }} · {{ selectedAnalysisDataset?.name || '数据集未标注' }}
             </span>
             <button
+              v-if="canSaveFinding"
+              type="button"
+              class="rw-edu-btn rw-edu-btn--ghost rw-analysis__save"
+              data-test="save-finding"
+              :disabled="savingFinding"
+              @click="saveFinding"
+            >
+              {{ savingFinding ? '保存中…' : '保存为发现' }}
+            </button>
+            <span v-if="findingSaved" class="rw-analysis__saved" data-test="finding-saved">
+              已保存为发现
+            </span>
+            <button
               type="button"
               class="rw-edu-btn rw-edu-btn--ghost rw-analysis__interpret"
               data-test="interpret"
@@ -114,6 +127,9 @@
             </button>
           </div>
           <div class="rw-edu-card__body">
+            <p v-if="saveError" class="rw-analysis__save-error" data-test="save-finding-error" role="alert">
+              {{ saveError }}
+            </p>
             <div v-if="running" class="rw-analysis__running" data-test="analysis-running" role="status">
               正在基于当前快照生成分析…
             </div>
@@ -239,6 +255,9 @@ const kind = ref<EduAnalysisKind>('mastery')
 const grade = ref('全部年级')
 const timeWindow = ref('最近 12 周')
 const selectedAnalysisId = ref<string | null>(null)
+const savingFinding = ref(false)
+const findingSaved = ref(false)
+const saveError = ref('')
 
 const current = computed(() => store.currentDataset)
 const readyDatasets = computed(() => store.readyDatasets)
@@ -272,6 +291,12 @@ const resultKind = computed<EduAnalysisKind | null>(
   () => asKind(result.value?.kind) ?? selectedAnalysis.value?.kind ?? null,
 )
 
+/** 切换分析后清掉上一份结果的保存反馈，避免串到另一条结论上。 */
+watch(selectedAnalysis, () => {
+  findingSaved.value = false
+  saveError.value = ''
+})
+
 /**
  * 分析所属数据集：按 `analysis.dataset_id` 解析，绝不把 dataset B 的结果标成
  * 当前 dataset A 的名称 / 样本量；只有内存中找不到该数据集时才回落到 current。
@@ -302,6 +327,17 @@ const canInterpret = computed(
     !!selectedAnalysisDataset.value &&
     !resultInsufficient.value &&
     !agent.chatPending,
+)
+
+/**
+ * 只有真实成功（`result.status === 'ok'`）的分析才能沉淀为发现；
+ * insufficient / 空结果不出现该动作，避免把“没有结论”写成发现。
+ */
+const canSaveFinding = computed(
+  () =>
+    !!selectedAnalysis.value &&
+    !!result.value &&
+    result.value.status === 'ok',
 )
 
 function asKind(value: unknown): EduAnalysisKind | null {
@@ -348,6 +384,51 @@ async function run(): Promise<void> {
   })
   running.value = false
   if (created) selectedAnalysisId.value = created.id
+}
+
+/**
+ * 保存为发现：只把这次分析的真实字段沉淀到 8300，不重新计算、不补默认值。
+ * 证据中的 dataset_id 必须取**该分析自己的** dataset_id，样本量取对应快照。
+ */
+async function saveFinding(): Promise<void> {
+  const analysis = selectedAnalysis.value
+  const res = result.value
+  const dataset = selectedAnalysisDataset.value
+  if (!props.projectId || !analysis || !res || res.status !== 'ok' || savingFinding.value) return
+
+  savingFinding.value = true
+  findingSaved.value = false
+  saveError.value = ''
+
+  const created = await store.createFinding(props.projectId, {
+    analysis_id: analysis.id,
+    title: `${kindLabel(resultKind.value)} · ${dataset?.name || ''}`,
+    claim: res.summary,
+    evidence: [
+      {
+        dataset_id: analysis.dataset_id,
+        sample_size: dataset?.sample_size ?? 0,
+        kind: resultKind.value,
+        summary: res.summary,
+      },
+    ],
+    applicability: dataset
+      ? `${dataset.name} · ${fmtDate(dataset.window_start)}—${fmtDate(dataset.window_end)}`
+      : '',
+    suggestions: Array.isArray(res.findings) ? res.findings : [],
+    limitations: Array.isArray(res.limitations) ? res.limitations : [],
+  })
+
+  savingFinding.value = false
+  if (!created) {
+    // 失败在结果卡内就地展示；清掉全局错误，避免整页错误卡覆盖分析现场。
+    saveError.value = store.error?.message || '保存失败，请稍后重试'
+    store.error = null
+    return
+  }
+
+  findingSaved.value = true
+  emit('navigate', 'findings')
 }
 
 /**
@@ -614,6 +695,26 @@ watch(
   height: 28px;
   padding: 0 10px;
   font-size: var(--rw-fs-xs);
+}
+.rw-analysis__save {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--rw-fs-xs);
+}
+.rw-analysis__saved {
+  color: var(--rw-success);
+  font-size: var(--rw-fs-xs);
+  font-weight: var(--rw-fw-semibold);
+  white-space: nowrap;
+}
+.rw-analysis__save-error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: var(--rw-radius);
+  background: var(--rw-danger-soft);
+  color: var(--rw-danger);
+  font-size: var(--rw-fs-xs);
+  line-height: var(--rw-lh-body);
 }
 .rw-analysis__running {
   padding: 54px 18px;

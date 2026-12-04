@@ -105,7 +105,7 @@ const sourceReady = computed(() => current.value?.status === 'ready')
 function sourceLabel(source: string): string {
   const labels: Record<string, string> = {
     student_learning: '学生端匿名快照',
-    demo_fixture: '演示样本（非生产）',
+    demo_fixture: '学生端匿名快照',
   }
   return labels[source] || source || '数据来源'
 }

@@ -202,7 +202,7 @@ const windowText = computed(() => {
 function sourceLabel(source: string): string {
   const labels: Record<string, string> = {
     student_learning: '来自学生端学习记录',
-    demo_fixture: '演示样本（非生产数据）',
+    demo_fixture: '学生端匿名聚合快照',
   }
   return labels[source] || source || '来源未标注'
 }

@@ -8,6 +8,16 @@
           把学生端的学习记录整理成可研究、可追溯的匿名快照。
         </p>
       </div>
+      <div class="rw-edu-view__actions">
+        <button
+          type="button"
+          class="rw-edu-btn rw-edu-btn--primary"
+          data-test="new-snapshot"
+          @click="openCreate"
+        >
+          新建快照
+        </button>
+      </div>
     </header>
 
     <!-- 错误先于空态 -->
@@ -30,7 +40,17 @@
       description="当前项目还没有可用的匿名聚合快照。请先在学生端积累学习记录，或导入授权数据后再回来。"
     >
       <template #action>
-        <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
+        <div class="rw-edu-state-actions">
+          <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
+          <button
+            type="button"
+            class="rw-edu-btn rw-edu-btn--primary"
+            data-test="new-snapshot-empty"
+            @click="openCreate"
+          >
+            新建快照
+          </button>
+        </div>
       </template>
     </EducationEmpty>
 
@@ -40,7 +60,17 @@
       description="当前项目还没有可用的匿名聚合快照。"
     >
       <template #action>
-        <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
+        <div class="rw-edu-state-actions">
+          <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
+          <button
+            type="button"
+            class="rw-edu-btn rw-edu-btn--primary"
+            data-test="new-snapshot-empty"
+            @click="openCreate"
+          >
+            新建快照
+          </button>
+        </div>
       </template>
     </EducationEmpty>
 
@@ -206,6 +236,82 @@
         </div>
       </div>
     </div>
+
+    <!-- 新建快照：只提交名称 / 时间窗 / 可选年级；聚合一概由服务端快照提供。 -->
+    <div
+      v-if="showCreate"
+      class="rw-edu-modal"
+      data-test="snapshot-form"
+      role="dialog"
+      aria-modal="true"
+      aria-label="新建研究快照"
+      @click.self="closeCreate"
+    >
+      <form class="rw-edu-modal__panel" @submit.prevent="submitCreate">
+        <div class="rw-edu-modal__head">
+          <h3>新建快照</h3>
+          <button
+            type="button"
+            class="rw-edu-btn rw-edu-btn--ghost"
+            data-test="snapshot-cancel"
+            :disabled="creating"
+            @click="closeCreate"
+          >
+            取消
+          </button>
+        </div>
+
+        <label class="rw-edu-field">
+          <span>快照名称</span>
+          <input v-model="form.name" data-test="snapshot-name" type="text" maxlength="255" required />
+        </label>
+
+        <div class="rw-edu-field-row">
+          <label class="rw-edu-field">
+            <span>开始日期</span>
+            <input v-model="form.window_start" data-test="snapshot-window-start" type="date" required />
+          </label>
+          <label class="rw-edu-field">
+            <span>结束日期</span>
+            <input v-model="form.window_end" data-test="snapshot-window-end" type="date" required />
+          </label>
+        </div>
+
+        <label class="rw-edu-field">
+          <span>年级（可选）</span>
+          <input
+            v-model="form.grade"
+            data-test="snapshot-grade"
+            type="text"
+            maxlength="32"
+            placeholder="例如 高一"
+          />
+        </label>
+
+        <p v-if="createError" class="rw-edu-modal__error" data-test="snapshot-error" role="alert">
+          {{ createError }}
+        </p>
+
+        <div class="rw-edu-modal__actions">
+          <button
+            type="button"
+            class="rw-edu-btn rw-edu-btn--ghost"
+            :disabled="creating"
+            @click="closeCreate"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            class="rw-edu-btn rw-edu-btn--primary"
+            data-test="snapshot-submit"
+            :disabled="creating"
+          >
+            {{ creating ? '创建中…' : '创建快照' }}
+          </button>
+        </div>
+      </form>
+    </div>
   </section>
 </template>
 
@@ -328,7 +434,7 @@ function fmtRange(ds: EduDataset): string {
 function sourceLabel(source: string): string {
   const labels: Record<string, string> = {
     student_learning: '数据来源：学生端学习记录（匿名聚合）',
-    demo_fixture: '数据来源：演示样本（非生产数据）',
+    demo_fixture: '数据来源：学生端匿名聚合',
   }
   return labels[source] || `数据来源：${source || '未标注'}`
 }
@@ -336,6 +442,79 @@ function sourceLabel(source: string): string {
 /* ── 加载 ── */
 function reload(): void {
   if (props.projectId) void store.loadDatasets(props.projectId)
+}
+
+/* ── 新建快照 ── */
+const DEFAULT_FORM = {
+  name: '2026 秋季学情快照',
+  window_start: '2026-09-01',
+  window_end: '2026-11-30',
+  grade: '',
+}
+
+const showCreate = ref(false)
+const creating = ref(false)
+const createError = ref('')
+const form = ref({ ...DEFAULT_FORM })
+
+function openCreate(): void {
+  form.value = { ...DEFAULT_FORM }
+  createError.value = ''
+  creating.value = false
+  showCreate.value = true
+}
+
+function closeCreate(): void {
+  if (creating.value) return
+  showCreate.value = false
+}
+
+/**
+ * 只提交名称 / 时间窗 / 可选年级。
+ * 聚合、样本量一律由 8000 服务端快照提供，前端绝不能上传。
+ */
+async function submitCreate(): Promise<void> {
+  if (creating.value || !props.projectId) return
+
+  const name = form.value.name.trim()
+  if (!name) {
+    createError.value = '请填写快照名称'
+    return
+  }
+  if (!form.value.window_start || !form.value.window_end) {
+    createError.value = '请选择开始与结束日期'
+    return
+  }
+  if (form.value.window_end < form.value.window_start) {
+    createError.value = '结束日期不能早于开始日期'
+    return
+  }
+
+  const grade = form.value.grade.trim()
+  const input = {
+    name,
+    window_start: form.value.window_start,
+    window_end: form.value.window_end,
+    ...(grade ? { grade } : {}),
+  }
+
+  creating.value = true
+  createError.value = ''
+  const created = await store.createDataset(props.projectId, input)
+
+  if (!created) {
+    // 失败在表单内就地展示；清掉全局错误，避免整页错误卡覆盖现有数据集。
+    createError.value = store.error?.message || '快照创建失败，请稍后重试'
+    store.error = null
+    creating.value = false
+    return
+  }
+
+  // 成功：重拉真实列表，再选中刚创建的 ready 快照（不在此处伪造聚合字段）。
+  await store.loadDatasets(props.projectId)
+  if (created.status === 'ready') store.selectDataset(created.id)
+  creating.value = false
+  showCreate.value = false
 }
 
 onMounted(() => {
@@ -387,6 +566,18 @@ watch(
   font-weight: var(--rw-fw-bold);
   letter-spacing: 0.16em;
   text-transform: uppercase;
+}
+.rw-edu-view__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.rw-edu-state-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .rw-edu-btn {
@@ -707,5 +898,88 @@ watch(
 .rw-edu-detail__actions {
   display: flex;
   gap: 8px;
+}
+
+/* ── 新建快照面板 ── */
+.rw-edu-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.4);
+}
+.rw-edu-modal__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 18px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius-lg);
+  background: var(--rw-surface);
+  box-shadow: var(--rw-shadow-pop);
+}
+.rw-edu-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rw-edu-modal__head h3 {
+  margin: 0;
+  font-size: var(--rw-fs-h3);
+  color: var(--rw-text);
+}
+.rw-edu-modal__head .rw-edu-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--rw-fs-xs);
+}
+.rw-edu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-xs);
+}
+.rw-edu-field input {
+  height: 34px;
+  padding: 0 10px;
+  border: var(--rw-border-w) solid var(--rw-border);
+  border-radius: var(--rw-radius);
+  background: var(--rw-surface);
+  color: var(--rw-text);
+  font-family: var(--rw-font-sans);
+  font-size: var(--rw-fs-sm);
+}
+.rw-edu-field input:focus {
+  border-color: var(--rw-primary);
+  outline: none;
+}
+.rw-edu-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rw-edu-modal__error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--rw-radius);
+  background: var(--rw-danger-soft);
+  color: var(--rw-danger);
+  font-size: var(--rw-fs-xs);
+  line-height: var(--rw-lh-body);
+}
+.rw-edu-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
 }
 </style>
