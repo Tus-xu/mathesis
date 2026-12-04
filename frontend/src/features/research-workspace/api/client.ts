@@ -21,6 +21,11 @@ export interface RvError {
   message: string
   taskId?: string
   retryable: boolean
+  /**
+   * 后端原始 message（不直接展示给 READ/WRITE；教育科研错误映射需要它来做
+   * `PACK_NOT_APPROVED` 等具体原因的文案）。
+   */
+  detail?: string
 }
 
 export class RvApiError extends Error {
@@ -28,6 +33,7 @@ export class RvApiError extends Error {
   status: number
   taskId?: string
   retryable: boolean
+  detail?: string
 
   constructor(e: RvError) {
     super(e.message)
@@ -36,6 +42,7 @@ export class RvApiError extends Error {
     this.status = e.status
     this.taskId = e.taskId
     this.retryable = e.retryable
+    this.detail = e.detail
   }
 
   toError(): RvError {
@@ -45,6 +52,7 @@ export class RvApiError extends Error {
       message: this.message,
       taskId: this.taskId,
       retryable: this.retryable,
+      detail: this.detail,
     }
   }
 }
@@ -115,10 +123,95 @@ export function mapResearchError(raw: RawResearchError = {}): RvError {
 export function toRvError(err: unknown): RvError {
   if (err instanceof RvApiError) return err.toError()
   if (err && typeof err === 'object') {
-    const e = err as { code?: string | number; status?: number; message?: string; taskId?: string }
+    const e = err as { code?: string | number; status?: number; message?: string; taskId?: string; detail?: string }
     return mapResearchError({ code: e.code, status: e.status, message: e.message, taskId: e.taskId })
   }
   return mapResearchError({})
+}
+
+/**
+ * 教育科研专用错误映射（final review I9）。
+ *
+ * READ/WRITE 的通用文案（「文件已在别处修改…」「你的论文已保存。」）对数据集 /
+ * 知识包语义错误是误导；教育科研按 `code` / status 给独立文案：
+ *  - 已知教育错误码（PACK_NOT_APPROVED / PACK_NOT_PUBLISHABLE / SNAPSHOT_FAILED /
+ *    KB_PUBLISH_FAILED / INVALID_INPUT / NOT_FOUND）优先用后端 `message`；
+ *  - 其它 4xx/5xx 用中性的教育科研文案，**不复用** READ/WRITE 的论文措辞；
+ *  - 不改动全局 `mapResearchError`（READ/WRITE 行为保持不变）。
+ */
+const EDUCATION_KNOWN_CODES = new Set([
+  'PACK_NOT_APPROVED',
+  'PACK_NOT_PUBLISHABLE',
+  'PACK_NOT_FOUND',
+  'SNAPSHOT_FAILED',
+  'KB_PUBLISH_FAILED',
+  'INVALID_INPUT',
+  'NOT_FOUND',
+])
+
+export function mapEducationError(raw: RawResearchError = {}): RvError {
+  const code = raw.code ?? -1
+  const status = raw.status ?? 0
+  const detail = (raw.message || '').trim()
+  const taskId = raw.taskId
+
+  if (status === 401 || Number(code) === 401) {
+    return { code, status: 401, message: '登录已过期，请重新登录。', taskId, retryable: false }
+  }
+  if (status === 403 || Number(code) === 403) {
+    return { code, status: 403, message: '你没有该项目的访问权限。', taskId, retryable: false }
+  }
+  if (status === 429 || Number(code) === 429) {
+    return { code, status: 429, message: '操作过于频繁，请稍后重试。', taskId, retryable: true }
+  }
+  if (EDUCATION_KNOWN_CODES.has(String(code)) && detail) {
+    return {
+      code,
+      status: status || 0,
+      message: detail,
+      taskId,
+      retryable: false,
+      detail,
+    }
+  }
+  if (status === 404 || Number(code) === 404) {
+    return { code, status: 404, message: '内容不存在或已被删除。', taskId, retryable: false }
+  }
+  if (status === 409 || Number(code) === 409) {
+    return {
+      code,
+      status: 409,
+      message: '知识包状态已变化，已为你刷新最新状态。',
+      taskId,
+      retryable: false,
+    }
+  }
+  if (status >= 500 || isLlmUnavailable(code, status)) {
+    return {
+      code,
+      status: status || 503,
+      message: '科研服务暂时不可用，请稍后重试。',
+      taskId,
+      retryable: true,
+    }
+  }
+  return { code, status: status || 0, message: '操作未能完成，请稍后重试。', taskId, retryable: false }
+}
+
+/** 教育科研 store 用：优先保留 `RvApiError` 携带的后端原始 message。 */
+export function toEducationError(err: unknown): RvError {
+  if (err instanceof RvApiError) {
+    return mapEducationError({ code: err.code, status: err.status, message: err.detail })
+  }
+  if (err && typeof err === 'object') {
+    const e = err as { code?: string | number; status?: number; message?: string; detail?: string }
+    return mapEducationError({
+      code: e.code,
+      status: e.status,
+      message: e.detail ?? e.message,
+    })
+  }
+  return mapEducationError({})
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>
@@ -227,18 +320,22 @@ async function request<T>(
   if (json && typeof json === 'object' && typeof (json as Record<string, unknown>).code !== 'undefined') {
     const env = json as { code: number | string; message?: string; data?: unknown; task_id?: string }
     if (Number(env.code) === 0) return (env.data ?? null) as T
-    throw new RvApiError(
-      mapResearchError({
-        code: env.code,
-        status: res.status,
-        message: env.message,
-        taskId: env.task_id,
-      }),
-    )
+    const mapped = mapResearchError({
+      code: env.code,
+      status: res.status,
+      message: env.message,
+      taskId: env.task_id,
+    })
+    mapped.detail = env.message || undefined
+    throw new RvApiError(mapped)
   }
 
   if (!res.ok) {
-    throw new RvApiError(mapResearchError(extractRawError(json, res.status)))
+    const raw = extractRawError(json, res.status)
+    const mapped = mapResearchError(raw)
+    // 保留后端原始 message：教育科研按 code 映射文案时需要具体原因（I9）。
+    mapped.detail = raw.message?.trim() ? raw.message : undefined
+    throw new RvApiError(mapped)
   }
   if (res.status === 204 || !text) return null as T
   return json as T

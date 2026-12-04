@@ -32,7 +32,8 @@ export default defineConfig({
     ? undefined
     : mockMode
       ? {
-          command: `cross-env VITE_USE_MOCK=1 VITE_MOCK_ROLE=teacher${harness} vite --port ${e2ePort} --strictPort`,
+          // 教育科研 E2E 依赖 landing 入口与第三段工作区；mock dev server 必须显式开 flag。
+          command: `cross-env VITE_USE_MOCK=1 VITE_MOCK_ROLE=teacher VITE_EDUCATION_RESEARCH_ENABLED=1${harness} vite --port ${e2ePort} --strictPort`,
           url: baseURL,
           reuseExistingServer: false,
           timeout: 60_000,

@@ -63,7 +63,7 @@
     <p v-else class="rw-review__doc rw-review__doc--empty">尚未发布到知识库</p>
 
     <p v-if="store.error" class="rw-review__error" role="alert">{{ store.error.message }}</p>
-    <p class="rw-review__note">审核人：{{ livePack.reviewer || '未提交' }}</p>
+    <p class="rw-review__note" data-test="reviewer">审核人：{{ reviewerLabel }}</p>
   </section>
 </template>
 
@@ -123,6 +123,29 @@ watch(
 
 const busy = ref(false)
 const message = ref('')
+
+/** 切换知识包时清掉上一个包的反馈，避免「已发布」等文案串到另一个包（M3）。 */
+watch(
+  () => livePack.value.id,
+  () => {
+    message.value = ''
+    busy.value = false
+  },
+)
+
+/**
+ * 审核人展示：后端写入的是网关注入的 actor id（UUID），不是显示名。
+ * 已审核（approved / rejected / published）的包绝不显示「未提交」（I5 / M4）。
+ */
+const reviewerLabel = computed(() => {
+  const reviewer = (livePack.value.reviewer || '').trim()
+  if (reviewer) return reviewer.length > 12 ? `${reviewer.slice(0, 8)}…` : reviewer
+  const status = livePack.value.status
+  if (status === 'approved' || status === 'published' || status === 'rejected') {
+    return '已记录'
+  }
+  return '未提交'
+})
 
 const allChecks = computed(() => CHECKS.every((check) => checks.value[check.key] === true))
 const isPublished = computed(() => livePack.value.status === 'published')

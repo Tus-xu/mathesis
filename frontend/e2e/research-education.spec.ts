@@ -9,9 +9,10 @@
  * 本 spec 用 `page.route` 模拟 `/api/auth/*` 与 `/api/research-vnext/*`，
  * 验证**真实前端渲染、路由、写链路与状态更新**；截图写入 SDD evidence 目录（不提交）。
  *
- * 注意：Task 9/10 的「科研成果」没有“手动保存发现”的 UI（发现由后端分析工作流产出），
- * 因此旅程中的「保存发现」由 mock 后端在分析完成后返回真实 `GET /findings` 结果来表达；
- * 前端仍走真实 `loadFindings` → `createPack` → `reviewPack` → `publishPack` 链路。
+ * 旅程覆盖两个由 UI 发起的写动作（final review I11）：
+ *   - 研究数据集「新建快照」（真实 `POST /edu/datasets` → 列表出现新行）；
+ *   - 分析结果「保存为发现」（真实 `POST /edu/findings` → 成果视图出现新发现）。
+ * 其余知识包 / 审核 / 发布仍走真实 `createPack` → `reviewPack` → `publishPack` 链路。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -87,13 +88,14 @@ const FINDING = {
 type Json = Record<string, any>
 
 interface MockState {
+  datasets: Json[]
   analyses: Json[]
   findings: Json[]
   packs: Json[]
 }
 
 function emptyState(): MockState {
-  return { analyses: [], findings: [], packs: [] }
+  return { datasets: [DATASET, DATASET_2], analyses: [], findings: [], packs: [] }
 }
 
 const EVIDENCE_DIR = path.resolve(
@@ -157,7 +159,23 @@ async function installMocks(page: Page, state: MockState = emptyState()) {
         return json(route, { project: PROJECT })
       }
       if (p === '/api/research-vnext/projects/p1/edu/datasets') {
-        return json(route, { items: [DATASET, DATASET_2] })
+        if (method === 'POST') {
+          const input = route.request().postDataJSON() as Json
+          const dataset: Json = {
+            ...DATASET,
+            id: `ds-${state.datasets.length + 1}`,
+            name: input.name,
+            window_start: input.window_start,
+            window_end: input.window_end,
+            version: 'v1',
+            status: 'ready',
+            created_at: nowIso(),
+            updated_at: nowIso(),
+          }
+          state.datasets = [dataset, ...state.datasets]
+          return json(route, { dataset }, 201)
+        }
+        return json(route, { items: state.datasets })
       }
 
       const root = '/api/research-vnext/projects/p1/edu'
@@ -184,8 +202,6 @@ async function installMocks(page: Page, state: MockState = emptyState()) {
             created_at: nowIso(),
           }
           state.analyses = [analysis]
-          // Task 9/10 无“手动保存发现”UI；分析完成后由后端工作流产出发现。
-          state.findings = [{ ...FINDING, updated_at: nowIso() }]
           return json(route, { analysis })
         }
         return json(route, { items: state.analyses })
@@ -350,11 +366,20 @@ test.describe('education research · landing + agent', () => {
     await page.setViewportSize({ width: 1440, height: 960 })
     await page.goto('/research-workspace/p1/education', { waitUntil: 'domcontentloaded' })
 
-    // 1. 数据集：选中第二份 ready 快照
+    // 1. 数据集：先通过 UI「新建快照」（真实 POST /edu/datasets），再选第二份 ready 快照
     await page.locator('[data-edu-nav]').nth(1).click()
     await expect(page.locator('[data-edu-view="datasets"]')).toBeVisible({ timeout: 20_000 })
     const snapshots = page.locator('[data-edu-snapshot]')
     await expect(snapshots).toHaveCount(2)
+
+    await page.locator('[data-test="new-snapshot"]').click()
+    await page.locator('[data-test="snapshot-name"]').fill('十二月学情快照')
+    await page.locator('[data-test="snapshot-submit"]').click()
+    await expect(snapshots).toHaveCount(3, { timeout: 20_000 })
+    await expect(
+      page.locator('[data-edu-snapshot]').filter({ hasText: '十二月学情快照' }),
+    ).toHaveCount(1)
+
     await snapshots.filter({ hasText: '十一月学情快照' }).click()
     await expect(page.locator('[data-edu-dataset-detail]')).toContainText('十一月学情快照')
     await page.locator('[data-edu-create-analysis]').click()
@@ -368,9 +393,9 @@ test.describe('education research · landing + agent', () => {
     await expect(page.locator('.rw-analysis__summary')).toContainText('辅助角公式缺口 0.31')
     await expect(page.locator('[data-test="gap-row"]')).toHaveCount(1)
 
-    // 3. 发现：进入科研成果，读取后端分析工作流产出的发现（真实 GET /findings）
-    await page.locator('[data-edu-nav]').nth(3).click()
-    await expect(page.locator('[data-edu-view="findings"]')).toBeVisible()
+    // 3. 发现：分析结果「保存为发现」（真实 POST /findings），保存后自动进入成果视图
+    await page.locator('[data-test="save-finding"]').click()
+    await expect(page.locator('[data-edu-view="findings"]')).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('[data-test="finding-row"]')).toHaveCount(1, { timeout: 20_000 })
     await expect(page.locator('[data-test="finding-detail"]')).toContainText('辅助角公式缺口')
 
@@ -399,7 +424,8 @@ test.describe('education research · landing + agent', () => {
     await expect(preview).toBeVisible()
     await expect(preview).toContainText('已进入知识库')
     await expect(page.locator('[data-test="student-card"]')).toContainText('辅助角公式缺口')
-    await expect(page.locator('[data-test="teacher-card"]')).toContainText('高一三角函数复习')
+    // 适用范围来自「保存为发现」时的分析快照，而不是任何硬编码文案。
+    await expect(page.locator('[data-test="teacher-card"]')).toContainText('十一月学情快照')
     await preview.screenshot({
       path: path.join(EVIDENCE_DIR, 'education-journey-consumption-1440.png'),
     })

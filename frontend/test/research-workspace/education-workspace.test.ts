@@ -158,13 +158,41 @@ describe('education workspace · 路由', () => {
     expect(rec?.meta.requiresRole).toBe('researcher')
   })
 
-  it('顶栏分段控件提供第三项「教育科研」并 emit education', async () => {
-    const wrapper = mount(SegmentedWorkspace, { props: { modelValue: 'read' } })
-    const items = wrapper.findAll('.rw-seg__item')
-    expect(items.map((item) => item.text())).toEqual(['阅读', '写作', '教育科研'])
+  it('flag 开启时顶栏分段控件提供第三项「教育科研」并 emit education', async () => {
+    vi.stubEnv('VITE_EDUCATION_RESEARCH_ENABLED', '1')
+    try {
+      const wrapper = mount(SegmentedWorkspace, { props: { modelValue: 'read' } })
+      const items = wrapper.findAll('.rw-seg__item')
+      expect(items.map((item) => item.text())).toEqual(['阅读', '写作', '教育科研'])
 
-    await items[2].trigger('click')
-    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['education'])
+      await items[2].trigger('click')
+      expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['education'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('flag 关闭时隐藏教育科研段（避免进入端点全部 404 的工作区）', () => {
+    vi.stubEnv('VITE_EDUCATION_RESEARCH_ENABLED', '0')
+    try {
+      const wrapper = mount(SegmentedWorkspace, { props: { modelValue: 'read' } })
+      const items = wrapper.findAll('.rw-seg__item')
+      expect(items.map((item) => item.text())).toEqual(['阅读', '写作'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('flag 关闭但当前就在教育科研（深链接）时仍保留该段为选中项', () => {
+    vi.stubEnv('VITE_EDUCATION_RESEARCH_ENABLED', '0')
+    try {
+      const wrapper = mount(SegmentedWorkspace, { props: { modelValue: 'education' } })
+      const items = wrapper.findAll('.rw-seg__item')
+      expect(items.map((item) => item.text())).toEqual(['阅读', '写作', '教育科研'])
+      expect(items[2].classes()).toContain('rw-seg__item--active')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
@@ -199,7 +227,7 @@ describe('EducationOverview · 诚实空态', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('AI 服务暂时不可用')
+    expect(wrapper.text()).toContain('科研服务暂时不可用')
     expect(wrapper.text()).not.toContain('样本不足')
     expect(wrapper.find('[data-edu-empty]').exists()).toBe(false)
   })

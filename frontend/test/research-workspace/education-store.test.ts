@@ -255,8 +255,8 @@ describe('education store · 错误映射', () => {
 
     await store.loadDatasets('p1')
 
-    // 裸异常（无 code/status）→ toRvError 按网络 / AI 不可用兜底，不透出 stack。
-    expect(store.error?.message).toBe('AI 服务暂时不可用。你的论文已保存。')
+    // 裸异常（无 code/status，如网络失败）→ 教育科研中性兜底，不透出 stack 或论文措辞。
+    expect(store.error?.message).toBe('科研服务暂时不可用，请稍后重试。')
     expect(store.error?.retryable).toBe(true)
   })
 
@@ -370,5 +370,198 @@ describe('education store · 审核与发布', () => {
     expect(store.packs[0].status).toBe('published')
     expect(store.packs[0].knowledge_doc_id).toBe('kd-canonical')
     expect(store.error?.status).toBe(409)
+  })
+})
+
+describe('education store · 教育科研错误文案（I9）', () => {
+  function apiError(code: string | number, status: number, detail: string): RvApiError {
+    return new RvApiError({ ...mapResearchError({ code, status }), detail })
+  }
+
+  it('PACK_NOT_APPROVED 409 → 展示后端原因，而不是「文件已在别处修改」', async () => {
+    io.rwPost.mockRejectedValue(
+      apiError('PACK_NOT_APPROVED', 409, "知识包必须审核通过（approved）后才能发布，当前状态：'draft'"),
+    )
+    io.rwGet.mockResolvedValue({ items: [] })
+    const store = useEducationStore()
+    store.packs = [makePack({ status: 'approved' })]
+
+    await store.publishPack('p1', 'pack-1')
+
+    expect(store.error?.message).toContain('审核通过')
+    expect(store.error?.message).not.toContain('文件已在别处修改')
+  })
+
+  it('KB_PUBLISH_FAILED 503 → 展示知识库写入失败，而不是「你的论文已保存」', async () => {
+    io.rwPost.mockRejectedValue(
+      apiError('KB_PUBLISH_FAILED', 503, '知识库写入失败，请稍后重试'),
+    )
+    const store = useEducationStore()
+    store.packs = [makePack({ status: 'approved' })]
+
+    await store.publishPack('p1', 'pack-1')
+
+    expect(store.error?.message).toContain('知识库写入失败')
+    expect(store.error?.message).not.toContain('论文已保存')
+  })
+
+  it('feature-off 404 → 展示「教育科研功能未启用」，而不是泛化的「内容不存在」', async () => {
+    io.rwGet.mockRejectedValue(apiError('NOT_FOUND', 404, '教育科研功能未启用'))
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.error?.message).toBe('教育科研功能未启用')
+  })
+
+  it('无 code 的 5xx → 中性教育科研文案', async () => {
+    io.rwGet.mockRejectedValue(new RvApiError(mapResearchError({ code: 500, status: 500 })))
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.error?.message).toBe('科研服务暂时不可用，请稍后重试。')
+  })
+})
+
+describe('education store · 写响应在项目切换后丢弃（I6）', () => {
+  async function switchTo(store: ReturnType<typeof useEducationStore>, pid: string) {
+    io.rwGet.mockResolvedValue({ items: [] })
+    await store.loadDatasets(pid)
+  }
+
+  it('createDataset 迟到响应不写入新项目', async () => {
+    const write = deferred<{ dataset: EduDataset }>()
+    io.rwPost.mockReturnValue(write.promise)
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+
+    const pending = store.createDataset('p1', {
+      name: '快照',
+      window_start: '2026-09-01T00:00:00+00:00',
+      window_end: '2026-11-01T00:00:00+00:00',
+    })
+    await switchTo(store, 'p2')
+
+    write.resolve({ dataset: makeDataset({ id: 'ds-p1', project_id: 'p1' }) })
+
+    expect(await pending).toBeNull()
+    expect(store.activeProjectId).toBe('p2')
+    expect(store.datasets).toEqual([])
+  })
+
+  it('runAnalysis 迟到响应不写入新项目', async () => {
+    const write = deferred<{ analysis: unknown }>()
+    io.rwPost.mockReturnValue(write.promise)
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+
+    const pending = store.runAnalysis('p1', { dataset_id: 'ds-1', kind: 'mastery' })
+    await switchTo(store, 'p2')
+
+    write.resolve({
+      analysis: {
+        id: 'a-p1',
+        project_id: 'p1',
+        dataset_id: 'ds-1',
+        kind: 'mastery',
+        params: {},
+        result: {},
+        status: 'ok',
+        created_at: '',
+      },
+    })
+
+    expect(await pending).toBeNull()
+    expect(store.analyses).toEqual([])
+  })
+
+  it('createFinding 迟到响应不写入新项目', async () => {
+    const write = deferred<{ finding: unknown }>()
+    io.rwPost.mockReturnValue(write.promise)
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+
+    const pending = store.createFinding('p1', {
+      analysis_id: 'a-1',
+      title: '发现',
+      claim: '结论',
+      evidence: [],
+      applicability: '',
+      suggestions: [],
+      limitations: [],
+    })
+    await switchTo(store, 'p2')
+
+    write.resolve({ finding: { id: 'f-p1', project_id: 'p1' } })
+
+    expect(await pending).toBeNull()
+    expect(store.findings).toEqual([])
+  })
+
+  it('createPack 迟到响应不写入新项目', async () => {
+    const write = deferred<{ pack: EduPack }>()
+    io.rwPost.mockReturnValue(write.promise)
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+
+    const pending = store.createPack('p1', {
+      finding_id: 'f-1',
+      title: '包',
+      claim: '结论',
+      evidence: [],
+      applicability: '',
+      suggestions: [],
+      limitations: [],
+    })
+    await switchTo(store, 'p2')
+
+    write.resolve({ pack: makePack({ id: 'pack-p1', project_id: 'p1' }) })
+
+    expect(await pending).toBeNull()
+    expect(store.packs).toEqual([])
+  })
+
+  it('reviewPack 迟到响应不写入新项目', async () => {
+    const write = deferred<{ pack: EduPack }>()
+    io.rwPost.mockReturnValue(write.promise)
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+    store.packs = [makePack()]
+
+    const pending = store.reviewPack('p1', 'pack-1', {
+      checks: { authenticity: true, math_correctness: true, applicability: true },
+      decision: 'approve',
+    })
+    await switchTo(store, 'p2')
+
+    write.resolve({ pack: makePack({ id: 'pack-1', status: 'approved' }) })
+
+    expect(await pending).toBeNull()
+    expect(store.packs).toEqual([])
+  })
+
+  it('publishPack 409 恢复不再把 activeProjectId 翻回旧项目', async () => {
+    let rejectWrite!: (e: unknown) => void
+    io.rwPost.mockReturnValue(
+      new Promise((_, reject) => {
+        rejectWrite = reject
+      }),
+    )
+    const store = useEducationStore()
+    await switchTo(store, 'p1')
+    store.packs = [makePack({ status: 'approved' })]
+
+    const pending = store.publishPack('p1', 'pack-1')
+    await switchTo(store, 'p2')
+
+    rejectWrite(new RvApiError(mapResearchError({ code: 409, status: 409 })))
+    const result = await pending
+
+    expect(result).toBeNull()
+    expect(store.activeProjectId).toBe('p2')
+    expect(store.error).toBeNull()
+    // 409 恢复只允许重拉当前项目；旧项目的 packs 列表绝不能回来。
+    expect(io.rwGet.mock.calls.some((c) => String(c[0]).includes('knowledge-packs'))).toBe(false)
   })
 })

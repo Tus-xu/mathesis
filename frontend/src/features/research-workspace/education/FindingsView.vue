@@ -366,23 +366,37 @@ async function createPackFromFinding(): Promise<void> {
   }
 }
 
-function reload(): void {
-  if (!props.projectId) return
-  void Promise.all([store.loadFindings(props.projectId), store.loadPacks(props.projectId)])
+/**
+ * 进入视图 / 重试 / 切项目时的加载顺序：**先恢复 datasets，再加载 findings / packs**。
+ * 否则数据集加载失败后，仅重拉 findings/packs 会用成功响应清掉 `store.error`，
+ * 而 `loaded` 仍是 false，Overview / Dataset / Analysis 会永久停在 loading（I7）。
+ */
+async function boot(pid: string): Promise<void> {
+  booting.value = true
+  try {
+    if (!store.loaded || store.activeProjectId !== pid) await store.loadDatasets(pid)
+    if (!store.loaded) return
+    await Promise.all([store.loadFindings(pid), store.loadPacks(pid)])
+  } finally {
+    booting.value = false
+  }
 }
 
-onMounted(async () => {
+function reload(): void {
+  if (!props.projectId) return
+  void boot(props.projectId)
+}
+
+onMounted(() => {
   if (!props.autoLoad || !props.projectId) return
-  booting.value = true
-  await Promise.all([store.loadFindings(props.projectId), store.loadPacks(props.projectId)])
-  booting.value = false
+  void boot(props.projectId)
 })
 
 watch(
   () => props.projectId,
   (pid) => {
     if (!props.autoLoad || !pid) return
-    void Promise.all([store.loadFindings(pid), store.loadPacks(pid)])
+    void boot(pid)
   },
 )
 </script>

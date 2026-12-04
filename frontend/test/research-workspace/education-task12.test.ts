@@ -291,7 +291,7 @@ describe('DatasetView · 新建快照', () => {
 
     expect(wrapper.find('[data-test="snapshot-form"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="snapshot-error"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="snapshot-error"]').text()).toContain('AI 服务暂时不可用')
+    expect(wrapper.find('[data-test="snapshot-error"]').text()).toContain('科研服务暂时不可用')
     expect(wrapper.find('[data-edu-error]').exists()).toBe(false)
     expect(store.error).toBeNull()
   })
@@ -530,5 +530,87 @@ describe('AnalysisView · 保存为发现', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="save-finding"]').exists()).toBe(false)
+  })
+})
+
+/* ───────────────────────── D · insufficient 快照可见（I8） ───────────────────────── */
+
+describe('DatasetView · insufficient 快照可见', () => {
+  it('空项目新建快照返回 insufficient → 列表出现该快照 + 仅作记录说明', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.datasets = []
+    store.loaded = true
+
+    const created = makeDataset({
+      id: 'ds-insufficient',
+      name: '样本不足快照',
+      status: 'insufficient',
+      sample_size: 0,
+      record_count: 0,
+      kps_count: 0,
+      aggregates: { kps: [], errors: [], gaps: [], trend: {} },
+    })
+    io.createDataset.mockResolvedValue(created)
+    io.listDatasets.mockResolvedValue([created])
+
+    const wrapper = mount(DatasetView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    // 空项目 → 空态；从空态打开新建面板。
+    await wrapper.get('[data-test="new-snapshot-empty"]').trigger('click')
+    await wrapper.get('[data-test="snapshot-name"]').setValue('样本不足快照')
+    await wrapper.get('[data-test="snapshot-submit"]').trigger('submit')
+    await flushPromises()
+    await flushPromises()
+
+    expect(io.createDataset).toHaveBeenCalledTimes(1)
+    const rows = wrapper.findAll('[data-edu-snapshot]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('样本不足快照')
+    expect(rows[0].text()).toContain('样本不足')
+    expect(wrapper.find('[data-test="dataset-insufficient-detail"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('仅作记录')
+    // 不得退化成「没有可用的匿名聚合快照」的整页空态（那会让用户重复创建）。
+    expect(wrapper.find('[data-edu-empty]').exists()).toBe(false)
+  })
+})
+
+/* ───────────────────────── E · Findings 重试先恢复 datasets（I7） ───────────────────────── */
+
+describe('FindingsView · 数据集失败后的重试出口', () => {
+  it('重试先加载 datasets，再加载 findings/packs，不再永久停在 loading', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.loaded = false
+    store.error = { code: 'E503', status: 503, message: '科研服务暂时不可用', retryable: true }
+
+    io.listDatasets.mockResolvedValue([makeDataset()])
+    io.listFindings.mockResolvedValue([makeFinding()])
+    io.listPacks.mockResolvedValue([])
+
+    const wrapper = mount(FindingsView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+
+    await wrapper.get('[data-edu-error] button').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(io.listDatasets).toHaveBeenCalledWith('p1')
+    expect(io.listFindings).toHaveBeenCalledWith('p1')
+    expect(io.listPacks).toHaveBeenCalledWith('p1')
+    expect(store.loaded).toBe(true)
+    expect(store.error).toBeNull()
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('正在读取科研成果')
+    expect(wrapper.find('[data-test="finding-row"]').exists()).toBe(true)
   })
 })

@@ -2,7 +2,8 @@
  * 教育科研 store（RV19 · Task 8）。
  *
  * Pinia setup 写法，与 `stores/project.ts` 一致：
- *   - 错误经 `toRvError` 收敛为**中文人话** `RvError`，由视图渲染诚实空态；
+ *   - 错误经 `toEducationError` 收敛为**中文人话** `RvError`（教育科研专属文案，
+ *     不复用 READ/WRITE 的论文措辞），由视图渲染诚实空态；
  *   - `insufficient` 只在**成功加载后**为 true：数据集为空，或全部返回
  *     `status="insufficient"`；初始 / 加载失败**不得**读成「样本不足」；
  *     **禁止**用占位数字冒充样本 / 结论；
@@ -12,7 +13,7 @@
  */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { toRvError, type RvError } from '../api/client'
+import { toEducationError, type RvError } from '../api/client'
 import {
   createAnalysis,
   createDataset as createDatasetApi,
@@ -104,9 +105,15 @@ export const useEducationStore = defineStore('rw.education', () => {
     loaded.value = false
   }
 
-  /** 响应回来时项目已切换 → 丢弃（防旧项目覆盖新项目状态）。 */
+  /**
+   * 响应回来时项目已切换 → 丢弃（防旧项目覆盖新项目状态）。
+   *
+   * 尚未绑定项目（`activeProjectId === null`）时视为「没有切换」：写动作可能在
+   * `loadDatasets` 之前就发出，不能因此丢弃合法结果；一旦绑定到别的项目，
+   * 迟到的读 / 写 / 409 恢复都不得再改当前项目状态。
+   */
   function isStale(projectId: string): boolean {
-    return activeProjectId.value !== projectId
+    return activeProjectId.value !== null && activeProjectId.value !== projectId
   }
 
   async function loadDatasets(projectId: string): Promise<EduDataset[]> {
@@ -122,7 +129,7 @@ export const useEducationStore = defineStore('rw.education', () => {
       return items
     } catch (e) {
       if (!isStale(projectId)) {
-        error.value = toRvError(e)
+        error.value = toEducationError(e)
         loaded.value = false
       }
       return []
@@ -139,12 +146,14 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const created = await createDatasetApi(projectId, input)
+      // 写响应可能在用户切换到别的项目后才到；此时绝不写入旧项目的数据。
+      if (isStale(projectId)) return null
       datasets.value = [...datasets.value, created]
       normalizeSelection()
       loaded.value = true
       return created
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return null
     } finally {
       loading.value = false
@@ -161,7 +170,7 @@ export const useEducationStore = defineStore('rw.education', () => {
       analyses.value = items
       return items
     } catch (e) {
-      if (!isStale(projectId)) error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return []
     } finally {
       loading.value = false
@@ -176,10 +185,11 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const created = await createAnalysis(projectId, input)
+      if (isStale(projectId)) return null
       analyses.value = [...analyses.value, created]
       return created
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return null
     } finally {
       loading.value = false
@@ -196,7 +206,7 @@ export const useEducationStore = defineStore('rw.education', () => {
       findings.value = items
       return items
     } catch (e) {
-      if (!isStale(projectId)) error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return []
     } finally {
       loading.value = false
@@ -211,10 +221,11 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const created = await createFinding(projectId, input)
+      if (isStale(projectId)) return null
       findings.value = [...findings.value, created]
       return created
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return null
     } finally {
       loading.value = false
@@ -231,7 +242,7 @@ export const useEducationStore = defineStore('rw.education', () => {
       packs.value = items
       return items
     } catch (e) {
-      if (!isStale(projectId)) error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return []
     } finally {
       loading.value = false
@@ -246,10 +257,11 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const created = await createPack(projectId, input)
+      if (isStale(projectId)) return null
       packs.value = [...packs.value, created]
       return created
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return null
     } finally {
       loading.value = false
@@ -276,10 +288,11 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const updated = await reviewPack(projectId, packId, input)
+      if (isStale(projectId)) return null
       replacePack(updated)
       return updated
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toEducationError(e)
       return null
     } finally {
       loading.value = false
@@ -294,6 +307,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     error.value = null
     try {
       const result = await publishPack(projectId, packId)
+      if (isStale(projectId)) return null
       // 发布成功 = 8000 已写知识库并回调 8300 标 published；就地反映真实结果。
       const idx = packs.value.findIndex((p) => p.id === packId)
       if (idx >= 0) {
@@ -303,9 +317,12 @@ export const useEducationStore = defineStore('rw.education', () => {
       }
       return result
     } catch (e) {
-      const rv = toRvError(e)
+      const rv = toEducationError(e)
       // 409 = 状态冲突（未审核通过 / 已在别处发布）：先重拉权威状态再报错。
-      if (rv.status === 409) await loadPacks(projectId)
+      // 只在项目未切换时重拉 —— 否则 loadPacks(oldProjectId) 的 beginProject
+      // 会把 activeProjectId 翻回旧项目并清掉新项目状态（final review I6）。
+      if (rv.status === 409 && !isStale(projectId)) await loadPacks(projectId)
+      if (isStale(projectId)) return null
       error.value = rv
       return null
     } finally {

@@ -35,29 +35,9 @@
     </div>
 
     <EducationEmpty
-      v-else-if="store.insufficient"
+      v-else-if="!sortedDatasets.length"
       title="样本不足，先积累数据"
       description="当前项目还没有可用的匿名聚合快照。请先在学生端积累学习记录，或导入授权数据后再回来。"
-    >
-      <template #action>
-        <div class="rw-edu-state-actions">
-          <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
-          <button
-            type="button"
-            class="rw-edu-btn rw-edu-btn--primary"
-            data-test="new-snapshot-empty"
-            @click="openCreate"
-          >
-            新建快照
-          </button>
-        </div>
-      </template>
-    </EducationEmpty>
-
-    <EducationEmpty
-      v-else-if="!current"
-      title="样本不足，先积累数据"
-      description="当前项目还没有可用的匿名聚合快照。"
     >
       <template #action>
         <div class="rw-edu-state-actions">
@@ -83,10 +63,10 @@
           type="button"
           class="rw-edu-snapshot-card"
           :class="{
-            'rw-edu-snapshot-card--active': ds.id === current.id,
+            'rw-edu-snapshot-card--active': ds.id === current?.id,
             'rw-edu-snapshot-card--disabled': ds.status !== 'ready',
           }"
-          :aria-pressed="ds.id === current.id"
+          :aria-pressed="ds.id === current?.id"
           :disabled="ds.status !== 'ready'"
           :title="ds.status === 'ready' ? ds.name : '样本不足，不能作为研究依据'"
           data-edu-snapshot
@@ -115,8 +95,9 @@
         </button>
       </div>
 
-      <!-- 选中快照详情 -->
+      <!-- 选中快照详情：insufficient 快照也留在列表里，并给出诚实的「仅作记录」说明 -->
       <div class="rw-edu-detail" data-edu-dataset-detail>
+        <template v-if="current">
         <section class="rw-edu-card">
           <div class="rw-edu-card__head">
             <h3>{{ current.name }}</h3>
@@ -234,6 +215,19 @@
             用此快照创建分析
           </button>
         </div>
+        </template>
+
+        <section v-else class="rw-edu-card" data-test="dataset-insufficient-detail">
+          <div class="rw-edu-card__head">
+            <h3>该快照样本不足</h3>
+            <span class="rw-edu-pill rw-edu-pill--warning">仅作记录</span>
+          </div>
+          <div class="rw-edu-card__body">
+            <p class="rw-edu-note">
+              该快照样本不足，仅作记录，不能作为研究依据。请扩大时间窗或先在学生端积累学习记录后再新建快照。
+            </p>
+          </div>
+        </section>
       </div>
     </div>
 

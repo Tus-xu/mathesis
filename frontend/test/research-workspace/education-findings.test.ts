@@ -732,3 +732,72 @@ describe('chartPaletteFrom · 从 data-research-app 读 --rw-*', () => {
     expect(palette.border).toBeTruthy()
   })
 })
+
+/* ───────────────────────── ReviewPanel · 审核人与反馈隔离（I5/M3/M4） ───────────────────────── */
+
+describe('ReviewPanel · 审核人展示与跨包反馈', () => {
+  const allTrue = { authenticity: true, math_correctness: true, applicability: true }
+
+  it('已审核（approved）但没有显示名时显示「已记录」，绝不显示「未提交」', () => {
+    const pack = makePack({ status: 'approved', reviewer: '', review_checks: allTrue })
+    const pinia = freshPinia()
+    useEducationStore().packs = [pack]
+
+    const wrapper = mount(ReviewPanel, {
+      props: { pack, projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+
+    expect(wrapper.get('[data-test="reviewer"]').text()).toContain('已记录')
+    expect(wrapper.get('[data-test="reviewer"]').text()).not.toContain('未提交')
+  })
+
+  it('审核人是 actor id 时展示短 id', () => {
+    const actor = 'a1b2c3d4-0000-0000-0000-000000000000'
+    const pack = makePack({ status: 'approved', reviewer: actor, review_checks: allTrue })
+    const pinia = freshPinia()
+    useEducationStore().packs = [pack]
+
+    const wrapper = mount(ReviewPanel, {
+      props: { pack, projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+
+    expect(wrapper.get('[data-test="reviewer"]').text()).toContain('a1b2c3d4')
+  })
+
+  it('未审核的草稿仍显示「未提交」', () => {
+    const pack = makePack({ status: 'draft', reviewer: '' })
+    const pinia = freshPinia()
+    useEducationStore().packs = [pack]
+
+    const wrapper = mount(ReviewPanel, {
+      props: { pack, projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+
+    expect(wrapper.get('[data-test="reviewer"]').text()).toContain('未提交')
+  })
+
+  it('切换知识包时清掉上一个包的发布反馈', async () => {
+    const packA = makePack({ id: 'pack-a', status: 'approved', review_checks: allTrue })
+    const packB = makePack({ id: 'pack-b', status: 'approved', review_checks: allTrue })
+    io.publishPack.mockResolvedValue({ knowledge_doc_id: 'doc-a', pack_id: 'pack-a' })
+    const pinia = freshPinia()
+    useEducationStore().packs = [packA, packB]
+
+    const wrapper = mount(ReviewPanel, {
+      props: { pack: packA, projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+
+    await wrapper.get('[data-test="publish"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('已发布到知识库')
+
+    await wrapper.setProps({ pack: packB })
+    await flushPromises()
+
+    expect(wrapper.find('.rw-review__message').exists()).toBe(false)
+  })
+})
