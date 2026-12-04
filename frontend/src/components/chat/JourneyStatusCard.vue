@@ -251,7 +251,7 @@
       <div v-if="report.question_summary" class="jc-summary" data-journey-summary>
         <div class="jc-summary-title">本题回顾</div>
         <div class="jc-summary-problem">
-          <MarkdownView :text="report.question_summary.problem_text" :zoomable="false" />
+          <MarkdownView :text="autoWrapInlineMath(report.question_summary.problem_text)" :zoomable="false" />
         </div>
         <div v-if="report.question_summary.method" class="jc-summary-line">
           <span class="jc-report-label">核心方法</span>
@@ -265,7 +265,7 @@
           <span class="jc-report-label">关键步骤</span>
           <ol>
             <li v-for="(m, mi) in report.question_summary.milestones" :key="mi">
-              <span>{{ m.label }}</span>
+              <span><LatexText :text="autoWrapInlineMath(m.label)" /></span>
               <span class="jc-summary-mstate">{{ m.status === 'done' ? '已完成' : '未完成' }}</span>
             </li>
           </ol>
@@ -336,9 +336,10 @@ function releaseInstance(journeyId, instanceId) {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import MarkdownView from '@/components/MarkdownView.vue'
+import LatexText from '@/components/LatexText.vue'
 import { journeyApi, publicVariant } from '@/api/journey'
 import { streamClassroomEvents } from '@/api/sse'
-import { wrapBareLatex } from '@/utils/latex'
+import { autoWrapInlineMath, wrapBareLatex } from '@/utils/latex'
 import { uuid } from '@/utils/uuid'
 
 const POLL_MS = 4000

@@ -50,6 +50,28 @@ export function wrapMathOnce(value) {
 }
 
 /**
+ * 把自然语言题干里的裸公式包成行内数学（仅报告“本题回顾”等展示场景）。
+ * 以中文为天然边界，只处理连续 ASCII 数学片段，避免改写正文。
+ */
+export function autoWrapInlineMath(text) {
+  const source = String(text ?? '')
+  if (!source) return ''
+  return source.replace(/[A-Za-z0-9|√∠()[\].^_=+\-*/, °<>≤≥]+/g, (raw) => {
+    const expr = raw.trim()
+    if (!expr) return raw
+    const hasMathMarker = /[=^/|∠√]/.test(expr)
+    const singleVariable = /^[A-Za-z]$/.test(expr)
+    if (!hasMathMarker && !singleVariable) return raw
+    const normalized = normalizeCompactLatex(
+      expr.replace(/∠/g, '\\angle ').replace(/°/g, '^\\circ')
+    )
+    const lead = raw.match(/^\s*/)?.[0] || ''
+    const tail = raw.match(/\s*$/)?.[0] || ''
+    return `${lead}$${normalized}$${tail}`
+  })
+}
+
+/**
  * 嵌套/碎片化 $ 定界符归一化（题库 AGIEval/GAOKAO-Bench 原始语料治理）。
  * 病灶样例（DB 实拍）：
  *   $(x $\sqrt{y}$-y $\sqrt{x}$)^{4}$          → $(x \sqrt{y}-y \sqrt{x})^{4}$
