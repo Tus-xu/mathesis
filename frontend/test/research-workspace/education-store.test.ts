@@ -1,0 +1,237 @@
+/**
+ * Task 8 · 教育科研前端 API client + store 单测。
+ *
+ * 锁住四条纪律：
+ *   1. 列表响应 `{items}` 必须解包成数组；创建响应 `{dataset|analysis|finding|pack}` 解包成对象；
+ *   2. `createDataset` **绝不**发送 aggregates / sample_size 等聚合字段（网关只采信窗口与年级，
+ *      聚合由服务端快照提供）；发布只发 `{client_request_id}`（≥8 字符）；
+ *   3. 数据集为空或全部 `insufficient` 时 store `insufficient=true`，**不填占位数字**；
+ *   4. 错误经 `toRvError` 收敛为中文 `RvError`，不把裸错误码暴露给 UI。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+const io = vi.hoisted(() => ({
+  rwGet: vi.fn(),
+  rwPost: vi.fn(),
+}))
+
+vi.mock('@/features/research-workspace/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/research-workspace/api/client')>()
+  return { ...actual, rwGet: io.rwGet, rwPost: io.rwPost }
+})
+
+import { RvApiError, mapResearchError } from '@/features/research-workspace/api/client'
+import { useEducationStore } from '@/features/research-workspace/stores/education'
+import type { EduDataset, EduPack } from '@/features/research-workspace/api/types'
+
+function makeDataset(overrides: Partial<EduDataset> = {}): EduDataset {
+  return {
+    id: 'ds-1',
+    project_id: 'p1',
+    name: '天津高一学情快照',
+    source: 'student_learning',
+    window_start: '2026-09-01T00:00:00+00:00',
+    window_end: '2026-11-01T00:00:00+00:00',
+    sample_size: 412,
+    record_count: 980,
+    kps_count: 18,
+    variables: [{ name: 'kp_code', type: 'string', description: '知识点编码' }],
+    aggregates: { kps: [], errors: [], gaps: [], trend: {} },
+    version: 'v1',
+    status: 'ready',
+    created_at: '2026-11-02T00:00:00+00:00',
+    updated_at: '2026-11-02T00:00:00+00:00',
+    ...overrides,
+  }
+}
+
+function makePack(overrides: Partial<EduPack> = {}): EduPack {
+  return {
+    id: 'pack-1',
+    project_id: 'p1',
+    finding_id: 'finding-1',
+    title: '辅助角公式缺口',
+    claim: '辅助角公式在 n=412 样本中缺口显著',
+    evidence: [],
+    applicability: '高一年级',
+    suggestions: ['增加单调性变式训练'],
+    limitations: ['仅覆盖本学期数据'],
+    review_checks: {},
+    status: 'approved',
+    reviewer: '',
+    knowledge_doc_id: null,
+    created_at: '2026-11-02T00:00:00+00:00',
+    updated_at: '2026-11-02T00:00:00+00:00',
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  io.rwGet.mockReset()
+  io.rwPost.mockReset()
+})
+
+describe('education store · 诚实空态', () => {
+  it('空数据集 → insufficient=true，且不填占位数字', async () => {
+    io.rwGet.mockResolvedValue({ items: [] })
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.datasets).toEqual([])
+    expect(store.insufficient).toBe(true)
+    expect(store.loading).toBe(false)
+    expect(store.error).toBeNull()
+  })
+
+  it('全部数据集 insufficient → insufficient=true', async () => {
+    io.rwGet.mockResolvedValue({
+      items: [makeDataset({ id: 'ds-a', status: 'insufficient', sample_size: 0 }), makeDataset({ id: 'ds-b', status: 'insufficient' })],
+    })
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.datasets).toHaveLength(2)
+    expect(store.insufficient).toBe(true)
+  })
+
+  it('存在 ready 数据集 → insufficient=false，并解包 {items}', async () => {
+    const ds = makeDataset()
+    io.rwGet.mockResolvedValue({ items: [ds] })
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(io.rwGet).toHaveBeenCalledWith('/projects/p1/edu/datasets')
+    expect(store.datasets).toEqual([ds])
+    expect(store.insufficient).toBe(false)
+  })
+})
+
+describe('education store · 创建数据集', () => {
+  it('不发送 aggregates，并更新 datasets 状态', async () => {
+    const created = makeDataset({ id: 'ds-new' })
+    io.rwPost.mockResolvedValue({ dataset: created })
+    const store = useEducationStore()
+
+    const result = await store.createDataset('p1', {
+      name: '天津高一学情快照',
+      window_start: '2026-09-01T00:00:00+00:00',
+      window_end: '2026-11-01T00:00:00+00:00',
+    })
+
+    expect(result).toEqual(created)
+    const [path, body] = io.rwPost.mock.calls[0]
+    expect(path).toBe('/projects/p1/edu/datasets')
+    expect(Object.keys(body as Record<string, unknown>).sort()).toEqual(['name', 'window_end', 'window_start'])
+    expect(body).not.toHaveProperty('aggregates')
+    expect(body).not.toHaveProperty('sample_size')
+    expect(body).not.toHaveProperty('record_count')
+    // 创建响应解包 {dataset}
+    expect(store.datasets).toEqual([created])
+    expect(store.insufficient).toBe(false)
+  })
+})
+
+describe('education store · 列表解包', () => {
+  it('analyses / findings / packs 各自解包 {items}', async () => {
+    const analysis = {
+      id: 'a1',
+      project_id: 'p1',
+      dataset_id: 'ds-1',
+      kind: 'gaps',
+      params: {},
+      result: { kind: 'gaps', status: 'ok', summary: '缺口 0.31', series: [], findings: [], limitations: [] },
+      status: 'ok',
+      created_at: '2026-11-02T00:00:00+00:00',
+    }
+    io.rwGet
+      .mockResolvedValueOnce({ items: [analysis] })
+      .mockResolvedValueOnce({ items: [{ id: 'f1', title: '发现' }] })
+      .mockResolvedValueOnce({ items: [makePack()] })
+    const store = useEducationStore()
+
+    await store.loadAnalyses('p1')
+    await store.loadFindings('p1')
+    await store.loadPacks('p1')
+
+    expect(store.analyses).toEqual([analysis])
+    expect(store.findings).toEqual([{ id: 'f1', title: '发现' }])
+    expect(store.packs).toHaveLength(1)
+    expect(io.rwGet.mock.calls.map((c) => c[0])).toEqual([
+      '/projects/p1/edu/analyses',
+      '/projects/p1/edu/findings',
+      '/projects/p1/edu/knowledge-packs',
+    ])
+  })
+})
+
+describe('education store · 错误映射', () => {
+  it('403 映射为中文 RvError，loading 复位', async () => {
+    io.rwGet.mockRejectedValue(new RvApiError(mapResearchError({ code: 403, status: 403 })))
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.loading).toBe(false)
+    expect(store.error).not.toBeNull()
+    expect(store.error?.status).toBe(403)
+    expect(store.error?.message).toBe('你没有该项目的访问权限。')
+    expect(store.datasets).toEqual([])
+  })
+
+  it('未知异常也收敛为中文兜底文案', async () => {
+    io.rwGet.mockRejectedValue(new Error('boom'))
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    // 裸异常（无 code/status）→ toRvError 按网络 / AI 不可用兜底，不透出 stack。
+    expect(store.error?.message).toBe('AI 服务暂时不可用。你的论文已保存。')
+    expect(store.error?.retryable).toBe(true)
+  })
+})
+
+describe('education store · 审核与发布', () => {
+  it('reviewPack 解包 {pack} 并就地更新', async () => {
+    const reviewed = makePack({ status: 'approved', reviewer: '教研组' })
+    io.rwPost.mockResolvedValue({ pack: reviewed })
+    const store = useEducationStore()
+    store.packs = [makePack({ status: 'review' })]
+
+    const result = await store.reviewPack('p1', 'pack-1', {
+      checks: { authenticity: true, math_correctness: true, applicability: true },
+      decision: 'approve',
+    })
+
+    expect(result).toEqual(reviewed)
+    const [path, body] = io.rwPost.mock.calls[0]
+    expect(path).toBe('/projects/p1/edu/knowledge-packs/pack-1/review')
+    expect(body).toMatchObject({
+      decision: 'approve',
+      checks: { authenticity: true, math_correctness: true, applicability: true },
+    })
+    expect(store.packs[0]).toEqual(reviewed)
+  })
+
+  it('publishPack 只发 ≥8 字符 client_request_id，并记录 knowledge_doc_id', async () => {
+    io.rwPost.mockResolvedValue({ knowledge_doc_id: 'kd-1', pack_id: 'pack-1' })
+    const store = useEducationStore()
+    store.packs = [makePack()]
+
+    const result = await store.publishPack('p1', 'pack-1')
+
+    expect(result).toEqual({ knowledge_doc_id: 'kd-1', pack_id: 'pack-1' })
+    const [path, body] = io.rwPost.mock.calls[0]
+    expect(path).toBe('/projects/p1/edu/knowledge-packs/pack-1/publish')
+    expect(Object.keys(body as Record<string, unknown>)).toEqual(['client_request_id'])
+    const key = (body as { client_request_id: string }).client_request_id
+    expect(typeof key).toBe('string')
+    expect(key.length).toBeGreaterThanOrEqual(8)
+    expect(store.packs[0].knowledge_doc_id).toBe('kd-1')
+    expect(store.packs[0].status).toBe('published')
+  })
+})
