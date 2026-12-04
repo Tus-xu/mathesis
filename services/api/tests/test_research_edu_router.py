@@ -186,6 +186,17 @@ async def test_feature_flag_off_returns_404(client, monkeypatch) -> None:
     assert rec.calls == []
 
 
+async def test_anonymous_flag_off_returns_404(monkeypatch) -> None:
+    """router 级 flag 依赖必须早于鉴权：匿名调用者也得到 404，而不是 401。"""
+    monkeypatch.setattr(settings, "education_research_enabled", False, raising=False)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.post(DATASET_PATH, json=_dataset_body())
+
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "NOT_FOUND"
+
+
 # ── 2. 客户端 aggregates 被忽略 ─────────────────────────────────────────
 
 
@@ -273,6 +284,26 @@ async def test_insufficient_snapshot_forwards_insufficient_status(client, monkey
     }
 
 
+async def test_snapshot_failure_returns_503_envelope(client, monkeypatch) -> None:
+    """聚合异常必须收敛为 503 SNAPSHOT_FAILED，不得泄漏 app 级 500。"""
+    ac, _session = client
+
+    async def _boom(db, **kwargs):  # noqa: ANN001, ANN202
+        raise RuntimeError("db exploded")
+
+    fake = Fake8300(
+        lambda method, path, body: httpx.Response(200, json={"project": {"id": PROJECT_ID}})
+    )
+    monkeypatch.setattr(edu, "build_snapshot", _boom, raising=False)
+    monkeypatch.setattr(edu, "_call_8300", fake, raising=False)
+
+    resp = await ac.post(DATASET_PATH, json=_dataset_body())
+
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "SNAPSHOT_FAILED"
+    assert [c["method"] for c in fake.calls] == ["GET"]
+
+
 # ── 3. 先授权，后聚合 ───────────────────────────────────────────────────
 
 
@@ -337,6 +368,24 @@ async def test_publish_pack_not_found_passes_through(client, monkeypatch) -> Non
 
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "PACK_NOT_FOUND"
+
+
+async def test_publish_malformed_pack_json_returns_502(client, monkeypatch) -> None:
+    """8300 返回 200 但 body 不是 JSON → 502 网关信封，而不是泛化 500。"""
+    ac, _session = client
+    fake = Fake8300(
+        lambda method, path, body: httpx.Response(
+            200,
+            content=b"not-json",
+            headers={"content-type": "application/json"},
+        )
+    )
+    monkeypatch.setattr(edu, "_call_8300", fake, raising=False)
+
+    resp = await ac.post(f"{PACK_PATH}/publish")
+
+    assert resp.status_code == 502
+    assert resp.json()["error"]["code"] == "UPSTREAM_UNAVAILABLE"
 
 
 # ── 5. 8300 回调失败 → rollback ────────────────────────────────────────

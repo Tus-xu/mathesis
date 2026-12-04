@@ -52,6 +52,30 @@ logger = structlog.get_logger(__name__)
 
 router = APIRouter(tags=["research-education-gateway"])
 
+
+class EducationResearchDisabled(Exception):
+    """教育科研能力关闭（router 级依赖抛出，早于鉴权/DB 依赖）。"""
+
+
+async def require_education_research_enabled() -> None:
+    """路由级 feature gate：关闭时对匿名 / 非 researcher 调用者同样返回 404。
+
+    FastAPI 先解析 router 的显式依赖，再解析处理器参数里的鉴权依赖，因此这里
+    能保证 flag-off 的 404 优先于 401/403。
+    """
+    if not settings.education_research_enabled:
+        raise EducationResearchDisabled()
+
+
+def education_research_disabled_response(
+    _request: Request, _exc: Exception
+) -> JSONResponse:
+    return _error(404, "NOT_FOUND", "教育科研功能未启用")
+
+
+router.dependencies.append(Depends(require_education_research_enabled))
+
+
 DATASETS_PATH = "/api/research-vnext/projects/{project_id}/edu/datasets"
 PACK_PUBLISH_PATH = (
     "/api/research-vnext/projects/{project_id}/edu/knowledge-packs/{pack_id}/publish"
@@ -150,12 +174,6 @@ async def _call_upstream(
         return _error(502, "UPSTREAM_UNAVAILABLE", f"科研端不可达：{type(e).__name__}")
 
 
-def _feature_disabled() -> JSONResponse | None:
-    if not settings.education_research_enabled:
-        return _error(404, "NOT_FOUND", "教育科研功能未启用")
-    return None
-
-
 @router.post(DATASETS_PATH)
 async def create_education_dataset(
     project_id: str,
@@ -164,10 +182,6 @@ async def create_education_dataset(
     identity: CurrentIdentity = Depends(require_role("researcher")),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    disabled = _feature_disabled()
-    if disabled is not None:
-        return disabled
-
     trace_id = _trace_id(request)
 
     # 1) 对象级授权：项目不存在 / 不属于当前研究者 → 直接透传，绝不先聚合学生数据。
@@ -183,13 +197,17 @@ async def create_education_dataset(
         return _pass_through(auth)
 
     # 2) 只使用客户端窗口/年级；聚合字段完全由服务端快照提供。
-    snapshot = await build_snapshot(
-        db,
-        window_start=payload.window_start,
-        window_end=payload.window_end,
-        grade=payload.grade,
-        min_sample=settings.education_research_min_sample,
-    )
+    try:
+        snapshot = await build_snapshot(
+            db,
+            window_start=payload.window_start,
+            window_end=payload.window_end,
+            grade=payload.grade,
+            min_sample=settings.education_research_min_sample,
+        )
+    except Exception:  # noqa: BLE001 - 聚合失败必须收敛为网关错误，不得泄漏 500
+        logger.exception("research_edu.snapshot_failed", project_id=project_id)
+        return _error(503, "SNAPSHOT_FAILED", "学情快照聚合失败，请稍后重试")
 
     upstream_body = {
         "name": payload.name,
@@ -226,10 +244,6 @@ async def publish_education_pack(
     identity: CurrentIdentity = Depends(require_role("researcher")),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    disabled = _feature_disabled()
-    if disabled is not None:
-        return disabled
-
     trace_id = _trace_id(request)
 
     # 1) 先从 8300 读取 pack（对象级授权由 8300 完成；404/403 原样透传）。
@@ -244,7 +258,11 @@ async def publish_education_pack(
     if fetched.status_code != 200:
         return _pass_through(fetched)
 
-    pack = (fetched.json() or {}).get("pack")
+    try:
+        fetched_body = fetched.json()
+    except ValueError:
+        return _error(502, "UPSTREAM_UNAVAILABLE", "科研端返回了非法的知识包响应")
+    pack = fetched_body.get("pack") if isinstance(fetched_body, dict) else None
     if not isinstance(pack, dict):
         return _error(502, "UPSTREAM_UNAVAILABLE", "科研端返回了非法的知识包响应")
     if pack.get("status") != "approved":
