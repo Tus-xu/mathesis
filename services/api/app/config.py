@@ -248,6 +248,11 @@ class Settings(BaseSettings):
     # insufficient=True 时，快照回退到冻结 fixture（source="demo_fixture"）；
     # 真实数据充足时永不回退。生产必须保持 False，禁止静默伪造学情数据。
     education_research_demo_data: bool = False
+    # 教育科研网关（8000 → 8300）：默认关闭；关闭时 edu 数据集/知识包发布端点
+    # 一律 404（不暴露能力，也不读取任何学生数据）。
+    education_research_enabled: bool = False
+    # 匿名快照聚合的最小样本量（低于阈值只进 suppressed，绝不生成占位数字）。
+    education_research_min_sample: int = 30
 
     # -------------------- Feature Profile（阶段 1：M2/M4 路由面隔离） --------------------
     # 控制 F14（wf_verify_derivation）在**管理后台工作流列表**中是否可见

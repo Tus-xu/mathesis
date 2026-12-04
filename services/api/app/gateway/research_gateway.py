@@ -145,7 +145,7 @@ def _platform_tenant_id() -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "math-arena:research:tenant"))
 
 
-def _derive_access_context(identity: CurrentIdentity, *, trace_id: str) -> dict[str, Any]:
+def derive_access_context(identity: CurrentIdentity, *, trace_id: str) -> dict[str, Any]:
     """由 8000 权威身份派生 AccessContext。
 
     **不采信任何客户端字段**：`actor_id` 来自已校验 JWT 的 `sub`，`tenant_id`
@@ -174,7 +174,11 @@ def _sign(secret: str, payload: str) -> str:
     return hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _build_signed_headers(identity: CurrentIdentity, *, trace_id: str) -> dict[str, str]:
+def build_signed_headers(identity: CurrentIdentity, trace_id: str) -> dict[str, str]:
+    """为 8300 注入 AccessContext + HMAC 签名头（公开 helper，供其它网关路由复用）。
+
+    只信任 8000 权威身份；密钥缺失时 fail closed（503），绝不伪造无签名上下文。
+    """
     secret = settings.research_gateway_hmac_secret.strip()
     if not secret:
         # fail closed：没有密钥就**不能**伪造一个无签名的 AccessContext。
@@ -183,10 +187,15 @@ def _build_signed_headers(identity: CurrentIdentity, *, trace_id: str) -> dict[s
             "ACCESS_CONTEXT_MISSING",
             "网关注入密钥未配置（RESEARCH_GATEWAY_HMAC_SECRET），科研端不可用",
         )
-    ctx = _derive_access_context(identity, trace_id=trace_id)
+    ctx = derive_access_context(identity, trace_id=trace_id)
     # 紧凑 JSON（separators）以保证 payload 稳定、可审计；签名覆盖的是这**同一串**。
     raw = _b64url_no_pad(json.dumps(ctx, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     return {ACCESS_CONTEXT_HEADER: raw, ACCESS_SIG_HEADER: _sign(secret, raw)}
+
+
+# 向后兼容：旧私有名保留为公开 helper 的别名（既有调用方/测试无需改动）。
+_derive_access_context = derive_access_context
+_build_signed_headers = build_signed_headers
 
 
 def _trace_id(request: Request) -> str:
