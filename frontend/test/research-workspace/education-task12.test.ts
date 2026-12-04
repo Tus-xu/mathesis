@@ -49,9 +49,11 @@ import EducationSidebar from '@/features/research-workspace/education/EducationS
 import EducationOverview from '@/features/research-workspace/education/EducationOverview.vue'
 import DatasetView from '@/features/research-workspace/education/DatasetView.vue'
 import AnalysisView from '@/features/research-workspace/education/AnalysisView.vue'
+import FindingsView from '@/features/research-workspace/education/FindingsView.vue'
 import type {
   EduAnalysis,
   EduDataset,
+  EduEvidenceRef,
   EduFinding,
 } from '@/features/research-workspace/api/types'
 
@@ -324,12 +326,22 @@ describe('AnalysisView · 保存为发现', () => {
       analysis_id: 'analysis-1',
       title: '掌握度 · 天津高二学情快照',
       claim: analysis.result.summary,
+      // 证据同时带结构化字段与 FindingsView 可渲染的 analysis_id / metric / value。
       evidence: [
         {
+          analysis_id: 'analysis-1',
           dataset_id: 'ds-1',
           sample_size: 412,
           kind: 'mastery',
           summary: analysis.result.summary,
+          metric: 'sample_size',
+          value: 412,
+        },
+        {
+          analysis_id: 'analysis-1',
+          dataset_id: 'ds-1',
+          metric: 'dataset',
+          value: '天津高二学情快照',
         },
       ],
       applicability: '天津高二学情快照 · 2026-09-01—2026-11-01',
@@ -338,6 +350,112 @@ describe('AnalysisView · 保存为发现', () => {
     })
     expect(wrapper.emitted('navigate')?.[0]).toEqual(['findings'])
     expect(wrapper.find('[data-test="finding-saved"]').exists()).toBe(true)
+  })
+
+  it('保存的证据能在现有科研成果视图中真实渲染，而非退化成「证据引用」', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    const analysis = makeAnalysis()
+    store.datasets = [makeDataset()]
+    store.analyses = [analysis]
+    store.loaded = true
+    io.createFinding.mockResolvedValue(makeFinding())
+
+    const analysisWrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+    await analysisWrapper.get('[data-test="save-finding"]').trigger('click')
+    await flushPromises()
+
+    const input = io.createFinding.mock.calls[0][1] as {
+      evidence: EduEvidenceRef[]
+    }
+    store.findings = [makeFinding({ evidence: input.evidence })]
+
+    const findingsWrapper = mount(FindingsView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    const detail = findingsWrapper.get('[data-test="finding-detail"]').text()
+    expect(detail).toContain('sample_size')
+    expect(detail).toContain('412')
+    expect(detail).toContain('dataset')
+    expect(detail).toContain('天津高二学情快照')
+    expect(detail).not.toContain('证据引用')
+  })
+
+  it('分析数据集与当前选中数据集不同时，证据取分析自己的数据集而非当前快照', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    const current = makeDataset({
+      id: 'ds-a',
+      name: '当前快照 A',
+      sample_size: 100,
+      window_start: '2026-09-01T00:00:00+00:00',
+      window_end: '2026-11-01T00:00:00+00:00',
+    })
+    const analysisDataset = makeDataset({
+      id: 'ds-b',
+      name: '历史快照 B',
+      sample_size: 900,
+      window_start: '2026-03-01T00:00:00+00:00',
+      window_end: '2026-06-30T00:00:00+00:00',
+      updated_at: '2026-11-01T00:00:00+00:00',
+    })
+    store.datasets = [current, analysisDataset]
+    store.analyses = [makeAnalysis({ dataset_id: 'ds-b' })]
+    store.loaded = true
+    io.createFinding.mockResolvedValue(makeFinding())
+
+    const wrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(store.currentDataset?.id).toBe('ds-a')
+
+    await wrapper.get('[data-test="save-finding"]').trigger('click')
+    await flushPromises()
+
+    const input = io.createFinding.mock.calls[0][1] as {
+      title: string
+      evidence: EduEvidenceRef[]
+      applicability: string
+    }
+    expect(input.title).toContain('历史快照 B')
+    expect(input.evidence[0]).toMatchObject({
+      analysis_id: 'analysis-1',
+      dataset_id: 'ds-b',
+      sample_size: 900,
+      metric: 'sample_size',
+      value: 900,
+    })
+    expect(input.evidence[0].sample_size).not.toBe(100)
+    expect(input.applicability).toContain('历史快照 B')
+    expect(input.applicability).toContain('2026-03-01—2026-06-30')
+    expect(input.applicability).not.toContain('当前快照 A')
+  })
+
+  it('分析自己的数据集无法解析时不出现保存动作，绝不回落当前快照', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.datasets = [makeDataset({ id: 'ds-current', name: '当前快照' })]
+    store.analyses = [makeAnalysis({ dataset_id: 'ds-missing' })]
+    store.loaded = true
+
+    const wrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="save-finding"]').exists()).toBe(false)
+    expect(io.createFinding).not.toHaveBeenCalled()
   })
 
   it('保存中按钮禁用且不重复提交', async () => {

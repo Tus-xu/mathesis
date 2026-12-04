@@ -222,7 +222,7 @@ import TrendChart from './components/TrendChart.vue'
 import GapList from './components/GapList.vue'
 import { useEducationStore } from '../stores/education'
 import { useRwAgentStore } from '../stores/agent'
-import type { EduAnalysis, EduAnalysisKind } from '../api/types'
+import type { EduAnalysis, EduAnalysisKind, EduDataset } from '../api/types'
 import type { EducationSection } from './EducationSidebar.vue'
 
 const KIND_OPTIONS: { kind: EduAnalysisKind; label: string }[] = [
@@ -312,6 +312,16 @@ function datasetForAnalysis(item: EduAnalysis | null) {
 
 const selectedAnalysisDataset = computed(() => datasetForAnalysis(selectedAnalysis.value))
 
+/**
+ * 保存发现时**严格**按 `analysis.dataset_id` 解析数据集，绝不回落到 currentDataset。
+ * 解析不到就不允许保存，避免把别的快照样本量 / 时间窗写进证据。
+ */
+const saveDataset = computed<EduDataset | null>(() => {
+  const id = selectedAnalysis.value?.dataset_id
+  if (!id) return null
+  return store.datasets.find((ds) => ds.id === id) ?? null
+})
+
 const series = computed<Array<Record<string, unknown>>>(() =>
   Array.isArray(result.value?.series) ? result.value.series : [],
 )
@@ -330,14 +340,15 @@ const canInterpret = computed(
 )
 
 /**
- * 只有真实成功（`result.status === 'ok'`）的分析才能沉淀为发现；
- * insufficient / 空结果不出现该动作，避免把“没有结论”写成发现。
+ * 只有真实成功（`result.status === 'ok'`）且能解析到**该分析自己的**数据集时
+ * 才能沉淀为发现；insufficient / 空结果 / 数据集缺失都不出现该动作。
  */
 const canSaveFinding = computed(
   () =>
     !!selectedAnalysis.value &&
     !!result.value &&
-    result.value.status === 'ok',
+    result.value.status === 'ok' &&
+    !!saveDataset.value,
 )
 
 function asKind(value: unknown): EduAnalysisKind | null {
@@ -393,8 +404,17 @@ async function run(): Promise<void> {
 async function saveFinding(): Promise<void> {
   const analysis = selectedAnalysis.value
   const res = result.value
-  const dataset = selectedAnalysisDataset.value
-  if (!props.projectId || !analysis || !res || res.status !== 'ok' || savingFinding.value) return
+  const dataset = saveDataset.value
+  if (
+    !props.projectId ||
+    !analysis ||
+    !res ||
+    res.status !== 'ok' ||
+    !dataset ||
+    savingFinding.value
+  ) {
+    return
+  }
 
   savingFinding.value = true
   findingSaved.value = false
@@ -402,19 +422,28 @@ async function saveFinding(): Promise<void> {
 
   const created = await store.createFinding(props.projectId, {
     analysis_id: analysis.id,
-    title: `${kindLabel(resultKind.value)} · ${dataset?.name || ''}`,
+    title: `${kindLabel(resultKind.value)} · ${dataset.name}`,
     claim: res.summary,
+    // FindingsView 只渲染 analysis_id / metric / value；结构化字段同时保留，
+    // 保证证据在现有成果视图中可见，而不是退化成「证据引用」。
     evidence: [
       {
-        dataset_id: analysis.dataset_id,
-        sample_size: dataset?.sample_size ?? 0,
+        analysis_id: analysis.id,
+        dataset_id: dataset.id,
+        sample_size: dataset.sample_size,
         kind: resultKind.value,
         summary: res.summary,
+        metric: 'sample_size',
+        value: dataset.sample_size,
+      },
+      {
+        analysis_id: analysis.id,
+        dataset_id: dataset.id,
+        metric: 'dataset',
+        value: dataset.name,
       },
     ],
-    applicability: dataset
-      ? `${dataset.name} · ${fmtDate(dataset.window_start)}—${fmtDate(dataset.window_end)}`
-      : '',
+    applicability: `${dataset.name} · ${fmtDate(dataset.window_start)}—${fmtDate(dataset.window_end)}`,
     suggestions: Array.isArray(res.findings) ? res.findings : [],
     limitations: Array.isArray(res.limitations) ? res.limitations : [],
   })
