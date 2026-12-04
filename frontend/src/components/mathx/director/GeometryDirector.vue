@@ -57,17 +57,19 @@
         <!-- 预览（GeoFigure 自带参数滑杆，参数即步骤中的量） -->
         <div class="gdir__preview">
           <div class="gdir__sec">实时预览（拖动滑杆 = 执行对应步骤的量）</div>
-          <GeoFigure
-            :key="task.presetId"
-            :preset-id="task.presetId"
-            :params="params"
-            :interactive="true"
-            :height="300"
-            boxed
-            show-badge
-            data-testid="gdir-preview"
-            @update:params="params = $event"
-          />
+          <div ref="previewHost">
+            <GeoFigure
+              :key="task.presetId"
+              :preset-id="task.presetId"
+              :params="params"
+              :interactive="true"
+              :height="300"
+              boxed
+              show-badge
+              data-testid="gdir-preview"
+              @update:params="params = $event"
+            />
+          </div>
         </div>
       </div>
 
@@ -88,6 +90,7 @@
  */
 import { computed, ref } from 'vue'
 import GeoFigure from '../GeoFigure.vue'
+import { boardSvgToDataUrl } from '../draw/drawCore'
 import {
   DIRECTOR_TASKS, SUPPORTED_SUMMARY, parseDirectorInput, taskDefaults, taskPreset,
   type DirectorStep, type DirectorTask,
@@ -104,6 +107,7 @@ const task = ref<DirectorTask | null>(null)
 const nlText = ref('')
 const nlFallback = ref(false)
 const params = ref<Record<string, number>>({})
+const previewHost = ref<HTMLElement | null>(null)
 const savingRecipe = ref(false)
 let toast: ReturnType<typeof useToastStore> | null = null
 const toastOf = () => (toast ??= useToastStore())
@@ -130,11 +134,16 @@ function runNL() {
 
 function onInsert() {
   if (!task.value) return
+  const svg = previewHost.value?.querySelector('svg')
+  const src = svg ? boardSvgToDataUrl(svg as unknown as SVGSVGElement).src : ''
+  const box = previewHost.value?.getBoundingClientRect()
   const payload: V3DrawInsert = {
     type: 'geometry',
     preset_id: task.value.presetId,
     params: { ...params.value },
     label: task.value.title,
+    src: src || undefined,
+    aspect: box && box.height > 0 ? box.width / box.height : 16 / 9,
   }
   emit('insert', payload)
 }

@@ -8,7 +8,10 @@
 import { reactive } from 'vue'
 
 const props = defineProps<{ enabled: boolean }>()
-const emit = defineEmits<{ (e: 'command', cmd: string, value?: string): void }>()
+const emit = defineEmits<{
+  (e: 'command', cmd: string, value?: string): void
+  (e: 'sync-figures'): void
+}>()
 
 const menu = reactive<{ open: 'format' | 'size' | null }>({ open: null })
 
@@ -128,6 +131,8 @@ function run(cmd: string, value?: string) {
     <button type="button" class="pc-toolbar__btn" :disabled="!enabled" title="插入链接" @click="promptLink">
       <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7.4 9.9 10.6 6.7M6.6 6.4l1.3-1.3a2.7 2.7 0 0 1 3.8 3.8l-1.3 1.3M11.4 11.6l-1.3 1.3a2.7 2.7 0 0 1-3.8-3.8l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg>
     </button>
+    <span class="pc-toolbar__sep" aria-hidden="true"></span>
+    <button type="button" class="pc-toolbar__btn pc-toolbar__btn--sync" :disabled="!enabled" title="从 PPT 同步图片到教案" @click="emit('sync-figures')">同步图片</button>
   </div>
 </template>
 
@@ -158,6 +163,14 @@ function run(cmd: string, value?: string) {
 .pc-toolbar__btn svg {
   width: 17px;
   height: 17px;
+}
+.pc-toolbar__btn--sync {
+  width: auto;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--pc-primary);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .pc-toolbar__btn--text {
   font-size: 15px;

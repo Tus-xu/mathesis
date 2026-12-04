@@ -5,6 +5,7 @@
         <router-link to="/teacher-v3/bank" class="tv3-seg__btn is-active" data-testid="tv3-tab-bank">题库</router-link>
         <router-link to="/teacher-v3/quiz" class="tv3-seg__btn" data-testid="tv3-bank-to-quiz">组卷</router-link>
       </div>
+      <router-link to="/teacher-v3/bank/real-exams" class="tv3-btn tv3-btn--sm" data-testid="tv3-bank-real-exams">高考真题库</router-link>
       <span class="tv3-tag tv3-tag--gold">图片题原样入库 · 不强转文字公式</span>
     </TeacherPageHeader>
 

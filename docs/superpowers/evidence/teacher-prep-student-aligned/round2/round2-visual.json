@@ -1,0 +1,30 @@
+{
+  "errors": [],
+  "report": {
+    "before": 6,
+    "after": 5,
+    "pdf_bytes": 299488,
+    "api": [
+      {
+        "url": "/api/teacher-v3/prep/conversations/d25c4077-367d-4a14-a6c1-82e47d18c622/lesson-plan/sync-figures",
+        "status": 200,
+        "method": "POST"
+      },
+      {
+        "url": "/api/teacher-v3/artifacts/lesson-plans/fb20c2b0-a883-40b2-ac46-876a1b23fb2f/exports",
+        "status": 200,
+        "method": "POST"
+      },
+      {
+        "url": "/api/teacher-v3/artifacts/exports/a8fb332e-cc02-4e97-aab5-60aa2a0066d2",
+        "status": 200,
+        "method": "GET"
+      },
+      {
+        "url": "/api/teacher-v3/artifacts/exports/a8fb332e-cc02-4e97-aab5-60aa2a0066d2",
+        "status": 200,
+        "method": "GET"
+      }
+    ]
+  }
+}

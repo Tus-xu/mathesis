@@ -99,3 +99,94 @@
 主链路——真实教材/KG 引用、上传题补充例题、绘图插入、AI 本页讲解、完整教案预览、真实 PPTX/PDF 产物——已完成并有证据。
 
 由于第 7 节第 1/2/4 项仍存在，**不宣布 `FINAL COMPLETE`**；当前状态为“主链路验收通过，产物/导出 UI 与 deck 去重仍需一轮收口”。
+
+---
+
+# Round2 追加验收（2026-12-04）
+
+- 分支：`feat/teacher-prep-round2`（基线 `main@4958eb6`）
+- 设计/计划：`docs/superpowers/specs/2026-12-04-teacher-prep-round2-design.md`、`docs/superpowers/plans/2026-12-04-teacher-prep-round2.md`
+- 证据目录：`docs/superpowers/evidence/teacher-prep-student-aligned/round2/`
+- 录制稿：`round2/DEMO-PATH.md`
+
+## 9. 本轮范围
+
+1. **Studio 绘图 → 图片附件 → Agent 插入**：自由画布 / 手写公式笔迹 / 立体几何 / 构图导演 / 函数图统一导出 PNG；插入后进入 composer 附件，教师用自然语言指定页码，`POST /prep/conversations/{sid}/drawing-insert` 确定性改 deck，不经过 LLM patch。
+2. **PPT 编辑器直插**：保留“插入当前页”；修复重复上传同一张图触发唯一约束 500；修复 `add_asset` 重复；按渲染层“每页 1 张资产”的既有不变量改为确认后替换，避免不可见图层。
+3. **教案图示**：`LessonPlanSpec.figures`（additive）；从 deck 复制字节到教案前缀；教案编辑器“同步图片”幂等追加；图带在五列教学过程表之外；PDF 真实嵌入图片。
+4. **高考真题库**：8100 只读代理 8000 `question_bank`（901 道学生可见题），不复制全量题；支持检索、详情（KaTeX）、按需导入教师题库。
+5. **上一轮遗留**：导出轮询瞬时错误退避重试；导出对话框真实切换“导出完成/下载文件”；PPT 投影按归一化题干跳过流程页已用例题，减少“例题精讲”重复页。
+
+## 10. 代码
+
+- `services/teacher-platform/app/teacher_prep/conversation/drawing_insert.py`
+- `services/teacher-platform/app/teacher_prep/conversation/router.py`
+- `services/teacher-platform/app/teacher_prep/conversation/attachments.py`
+- `services/teacher-platform/app/teacher_prep/specs/lesson_plan_schema.py`
+- `services/teacher-platform/app/teacher_prep/specs/lesson_plan_figures.py`
+- `services/teacher-platform/app/teacher_prep/specs/doc_render.py`
+- `services/teacher-platform/app/teacher_prep/specs/projector.py`
+- `services/teacher-platform/app/tasks/jobs/export_artifact_v2.py`
+- `services/teacher-platform/app/ppt_v2/api/router.py`
+- `services/teacher-platform/app/domains/bank/real_exam_router.py`
+- `frontend/src/components/mathx/draw/{DrawBoard,HandMode}.vue`
+- `frontend/src/components/mathx/director/GeometryDirector.vue`
+- `frontend/src/features/teacher-prep-center/workspace/useDrawingInsert.ts`
+- `frontend/src/features/teacher-prep-center/workspace/PrepWorkspace.vue`
+- `frontend/src/features/teacher-prep-center/workspace/plan/{PlanDocument,PlanToolbar}.vue`
+- `frontend/src/features/teacher-prep-center/workspace/LessonPlanPane.vue`
+- `frontend/src/pages/teacher-v3/RealExamBankView.vue`
+- `frontend/src/api/teacherV3.ts`
+- `frontend/src/router/index.js`
+
+## 11. 测试与构建
+
+| 检查 | 结果 |
+|---|---|
+| 后端全量单测 `pytest tests/unit -q` | **1428 passed, 18 skipped**（含手写识别/同图上传幂等回归） |
+| 前端全量单测 `pnpm test` | **129 files / 1302 tests passed** |
+| `pnpm typecheck` | 通过 |
+| `pnpm build` | 通过 |
+| 真实浏览器链路（Playwright/msedge，1440×900） | 通过；acceptance 1 次导出 409（revision 过期）由 UI 刷新后重试成功；修复后定向复测 sync 200 / export 200，无 409 |
+| 教案 PDF | 5 页，5 张嵌入图片，299,488 bytes，可打开 |
+| 真题库 | 列表 901 题；详情/导入 API 200 |
+
+浏览器验收 JSON：`round2/round2-acceptance.json`；视觉补拍：`round2/round2-visual.json`。
+
+GitHub CI：Frontend Typecheck/Test/Build 与 Protocol Consistency 通过；`Backend Lint` 在 `services/api` 的 10 个既有文件上失败（`main@4958eb6` 同样失败，属学生端未格式化文件），本 PR 未触碰这些文件。
+
+## 12. 本轮真实链路与证据
+
+1. 自由画布画曲线 → 插入课件 → composer 出现 `drawing.png` 附件与预填提示（`r2-02`）。
+2. 发送“请把这张图插入到第 9 页「练一练」” → `drawing-insert` 200 → 对话回复“已把绘图插入第 9 页…” → deck v16（`r2-03`）。
+3. 手写公式笔迹 → 图片附件（`r2-04`）；构图导演真实渲染正方体截面 → 图片附件（`r2-05/06`）；函数图 → 图片附件（`r2-07`）。
+4. PPT 编辑器第 9 页 → 绘图 → 直插成功 → 页面出现曲线（`r2-08/09`）。
+5. 教案编辑器“同步图片” → 图带 5 张图，`naturalWidth=1280` 真实加载；同步同时移除 1 张被替换旧图（`r2-10/23`）。
+6. 导出教案 PDF → 界面显示“导出完成”并给下载按钮（`r2-12`）；最终 PDF 5 页含 5 图（`teacher-prep-round2-plan-after-reconcile.pdf`）。
+7. 高考真题库 901 题 → 详情弹层（题干/选项/答案/解析 KaTeX）→ 导入教师题库（`r2-13/14/15/20`）。
+8. 响应式 1440/1280/800：题库列表与详情弹层均无溢出（`r2-16..22`）。
+
+## 13. Round2 已知限制
+
+1. 手写公式“识别为公式”已接统一视觉网关（deepseek profile → deepseek-flash），真实浏览器识别验证通过：手写 × → `	imes`，MathField 可审查后插入；服务失败时 UI 显示产品化错误，不返回假 LaTeX。
+2. 课件渲染层每页只展示 1 张资产（既有不变量）。本轮改为“确认后替换”，不再追加不可见图层；旧资产记录保留但不显示。
+3. 教案 figures 同步会移除“源页仍存在但图片已被替换”的旧图；源页被删除时保留（复制字节、防 deck 删除失联的设计取舍）。
+4. 真题解析来自上游题库原文，个别公式定界符不完整时按 KaTeX 容错渲染；未清洗上游文本。
+5. 录制稿使用已有会话 `d25c...`，其中第 8 页“例题精讲”与第 10 页仍可能显得重复；新一轮生成已加入例题去重，但旧会话不会自动重排。
+
+## 14. Round2 交付判断
+
+本轮三项用户点名改造——绘图工作台的立体几何/手写公式/构图导演可用、绘图以图片附件进入会话并由 Agent 真实插入、题库接入学生端高考真题底座——全部完成真实链路验收。导出旧错误与重复绘图 500 也已修复。
+
+仍不宣布 `FINAL COMPLETE`：旧会话 deck 仍有重复页；这些已明确记录为非阻塞限制。
+
+## 15. 手写公式真实识别接入（2026-12-04 追加）
+
+- 复用 `LlmGateway.vision`；`active_profile=deepseek` 时解析到 `deepseek-flash`，未新建第二套 OCR/RAG/模型网关。
+- 前端把原始笔迹坐标 `[[[x,y],...],...]` 发给 `POST /api/teacher-v3/draw/hand-recognize`；后端栅格化为白底黑线 PNG（960×480），再调用视觉模型。
+- SSE 序列：`meta` → `recognizing` → `result {latex, confidence, model}` → `done`；失败返回产品化 `error`，绝不返回假 LaTeX。
+- 识别结果只进 MathField 审查（标签「视觉模型识别 · deepseek-flash · 请核验」），不直接落库/入课件。
+- 测试：`tests/unit/domains/test_hand_recognize.py` 10 passed；`tests/contract/test_sse_sequences.py` 手写识别 3 passed（成功/供应商失败/非法笔迹）；前端 `v3Draw.test.ts` 38 passed。
+- 真实调用（本机 8100，DeepSeek 额度恢复后）：`meta → recognizing → result {latex:"\times", confidence:0.95, model:"deepseek-flash"} → done`；浏览器截图 `r2-24-hand-ocr-real-success.png`，`hand-ocr.json`。
+- 真实失败态仍保留证据：`r2-24-hand-ocr-real-402.png`（额度不足时 UI 显示产品化提示，无假结果）。
+- 边界：当前真实调用验证的是简单手写 ×；复杂多符号公式仍需教师逐项核验。

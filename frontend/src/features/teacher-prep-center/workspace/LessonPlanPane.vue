@@ -10,6 +10,8 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { usePrepSessionStore } from '@/features/teacher-prep-center/stores/prepSession'
+import { useToastStore } from '@/stores/toast'
+import { syncLessonPlanFigures } from '@/features/teacher-prep-center/api/prepCenterApi'
 import PlanOutline from './plan/PlanOutline.vue'
 import PlanToolbar from './plan/PlanToolbar.vue'
 import PlanDocument from './plan/PlanDocument.vue'
@@ -19,6 +21,7 @@ import { PLAN_CHAPTERS, stripSectionNo, usePlanEditor, type AiSuggestion, type C
 
 const store = usePrepSessionStore()
 const editor = usePlanEditor()
+const toast = useToastStore()
 
 const docRef = ref<InstanceType<typeof PlanDocument> | null>(null)
 const activeSection = ref<ChapterKey>('objectives')
@@ -47,6 +50,24 @@ async function loadAll() {
 
 watch(specId, () => void loadAll())
 onMounted(loadAll)
+
+async function onSyncFigures() {
+  const sid = sessionId.value
+  if (!sid) return
+  try {
+    const r = await syncLessonPlanFigures(sid)
+    // 同步会推进教案 revision：同时刷新工作区快照，避免导出仍用旧 revision 触发 409。
+    await Promise.all([loadAll(), store.refreshCurrent(sid)])
+    if (r.added > 0 || r.removed > 0) {
+      const removed = r.removed > 0 ? `，移除 ${r.removed} 张旧图` : ''
+      toast.success(`已同步 ${r.added} 张图片到教案${removed}`)
+    } else {
+      toast.success('教案图片已是最新')
+    }
+  } catch {
+    toast.error('同步 PPT 图片失败，请稍后重试')
+  }
+}
 
 /* ── 元信息（真实字段；缺省段省略） ───────────────────────────────────── */
 const className = computed(() => store.currentCourseMeta.className)
@@ -188,7 +209,7 @@ function onRetryBlock() {
 
     <!-- 中区：工具条 + 文档纸 -->
     <div class="pc-plan__main">
-      <PlanToolbar :enabled="toolbarEnabled" @command="onCommand" />
+      <PlanToolbar :enabled="toolbarEnabled" @command="onCommand" @sync-figures="onSyncFigures" />
       <div class="pc-plan__scroll">
         <PlanDocument
           v-if="spec"
@@ -201,6 +222,7 @@ function onRetryBlock() {
           :lesson-tag="lessonTag"
           :saving="editor.saving.value"
           :save-error="editor.saveError.value"
+          :session-id="sessionId"
           @save-reflection="onSaveReflection"
           @section-visible="onSectionVisible"
         />

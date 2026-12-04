@@ -345,6 +345,23 @@ function pickArtifactId(job: ExportJobView, format: ExportFormat): string | null
   return job.artifact_id ?? job.pptx_artifact_id ?? job.pdf_artifact_id ?? null
 }
 
+/** 作业轮询对瞬时网络/5xx 重试；后台 job 完成但一次读失败时不能把旧错误固化。 */
+async function getExportJobResilient(jobId: string, signal?: AbortSignal): Promise<ExportJobView> {
+  let last: unknown
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (signal?.aborted) throw abortError()
+    try {
+      return await getExportJob(jobId, signal)
+    } catch (e) {
+      last = e
+      if ((e as Error)?.name === 'AbortError') throw e
+      if (attempt === 3) throw e
+      await sleep(350 * (attempt + 1), signal)
+    }
+  }
+  throw last instanceof Error ? last : new Error('导出作业读取失败')
+}
+
 /**
  * 导出闭环编排：受理 → 轮询至终态（间隔 1.5s / 上限 5 分钟）→ 签票 → 下载字节。
  * 取消能力：传入 AbortSignal 即中止后续请求与等待（抛 AbortError）。
@@ -365,7 +382,7 @@ export async function runExport(opts: RunExportOptions): Promise<RunExportResult
   let job: ExportJobView | null = null
   for (;;) {
     if (signal?.aborted) throw abortError()
-    job = await getExportJob(jobId, signal)
+    job = await getExportJobResilient(jobId, signal)
     onStage?.(exportStageLabel(job))
     if (job.status === 'done') break
     if (job.status === 'failed' || job.status === 'cancelled') {

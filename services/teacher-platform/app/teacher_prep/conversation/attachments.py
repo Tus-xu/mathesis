@@ -72,6 +72,7 @@ class AttachmentProp(BaseModel):
     height: int | None = Field(default=None, ge=1, le=100_000)
     analysis_status: Literal["pending", "done", "failed"] = "pending"
     analysis: str | None = Field(default=None, max_length=MAX_ANALYSIS_CHARS)
+    kind: Literal["image", "drawing"] = "image"
 
 
 def _reject(message: str) -> None:
@@ -148,6 +149,7 @@ def validate_attachment_items(actor_id: str, items: list[Any]) -> list[dict[str,
                 "content_type": mime,
                 "size": size,
                 "analysis_status": "pending",
+                "kind": str(_field(item, "kind") or "image"),
             }
         )
     return props

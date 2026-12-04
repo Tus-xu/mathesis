@@ -427,11 +427,13 @@ describe('HandMode：手写公式识别（识别不定稿红线）', () => {
   })
 
   it('手写 → SSE 识别 → 结果载入编辑器 → 插入 formula 载荷', async () => {
-    handRecFn.mockImplementation((_body: unknown, onEvent: (e: string, d: any) => void) => {
+    handRecFn.mockImplementation((body: any, onEvent: (e: string, d: any) => void) => {
+      expect(Array.isArray(body.strokes)).toBe(true)
+      expect(body.strokes[0].length).toBeGreaterThan(1)
       onEvent('meta', { model: 'mock-hand-latex', strokes: 1 })
-      onEvent('recognizing', { stage: '笔迹分割', progress: 40 })
-      onEvent('result', { latex: 'a^{2}+b^{2}=c^{2}', confidence: 0.9 })
-      onEvent('done', { editable: true })
+      onEvent('recognizing', { stage: '视觉模型识别', progress: 40 })
+      onEvent('result', { latex: 'a^{2}+b^{2}=c^{2}', confidence: 0.9, model: 'mock-hand-latex' })
+      onEvent('done', { editable: true, finish_reason: 'stop' })
       return { abort: () => {} }
     })
     const w = mount(HandMode)
@@ -442,7 +444,9 @@ describe('HandMode：手写公式识别（识别不定稿红线）', () => {
     await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="mxd-hand-result-field"]').text()).toContain('a^{2}+b^{2}=c^{2}')
-    expect(w.text()).toContain('识别演示（未接入真实识别服务）') // B0：不显示伪造置信度
+    expect(w.text()).toContain('视觉模型识别') // 不展示未校准的精确置信度
+    expect(w.text()).toContain('mock-hand-latex')
+    expect(w.text()).toContain('请核验')
     expect(w.text()).toContain('原笔迹')
 
     await w.find('[data-testid="mxd-hand-insert"]').trigger('click')
@@ -451,6 +455,109 @@ describe('HandMode：手写公式识别（识别不定稿红线）', () => {
     const payload = ev![0][0] as any
     expect(payload.type).toBe('formula')
     expect(payload.latex).toBe('a^{2}+b^{2}=c^{2}')
+  })
+
+  it('多笔公式：完整发送每笔坐标，不只发第一笔', async () => {
+    let captured: any = null
+    handRecFn.mockImplementation((body: any, onEvent: (e: string, d: any) => void) => {
+      captured = body
+      onEvent('error', { message: 'mock' })
+      return { abort: () => {}, finished: Promise.resolve({}) }
+    })
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    expect(captured.strokes).toHaveLength(2)
+    for (const stroke of captured.strokes) {
+      expect(Array.isArray(stroke)).toBe(true)
+      for (const pt of stroke) {
+        expect(Number.isFinite(pt[0])).toBe(true)
+        expect(Number.isFinite(pt[1])).toBe(true)
+      }
+    }
+  })
+
+  it('识别中保持“识别中…”禁用态，直到结果/错误/结束', async () => {
+    let cb: ((e: string, d: any) => void) | null = null
+    handRecFn.mockImplementation((_b: unknown, onEvent: (e: string, d: any) => void) => {
+      cb = onEvent
+      return { abort: () => {}, finished: new Promise(() => {}) }
+    })
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="mxd-hand-recognize"]').text()).toContain('识别中')
+    expect(w.get('[data-testid="mxd-hand-recognize"]').attributes('disabled')).toBeDefined()
+    cb!('result', { latex: 'x^{2}+y^{2}=1', confidence: 0.9 })
+    await flushPromises()
+    expect(w.get('[data-testid="mxd-hand-recognize"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('后端 error 事件：显示产品化文案，不出现结果面板/插入按钮', async () => {
+    handRecFn.mockImplementation((_b: unknown, onEvent: (e: string, d: any) => void) => {
+      onEvent('meta', { model: 'deepseek-flash', strokes: 1 })
+      onEvent('recognizing', { stage: '视觉模型识别' })
+      onEvent('error', { code: 50300, message: '视觉模型额度不足，暂时无法识别' })
+      onEvent('done', { finish_reason: 'error' })
+      return { abort: () => {}, finished: Promise.resolve({}) }
+    })
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[data-testid="mxd-hand-stage"]').text()).toContain('额度不足')
+    expect(w.find('[data-testid="mxd-hand-result-field"]').exists()).toBe(false)
+    expect(w.find('[data-testid="mxd-hand-insert"]').exists()).toBe(false)
+  })
+
+  it('卸载时中止在途识别，避免泄漏 SSE 连接', async () => {
+    const abort = vi.fn()
+    handRecFn.mockImplementation(() => ({ abort, finished: new Promise(() => {}) }))
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    w.unmount()
+    expect(abort).toHaveBeenCalled()
+  })
+
+  it('SSE HTTP/连接失败：finished reject 时显示连接失败，不卡在提交笔迹', async () => {
+    handRecFn.mockImplementation(() => ({
+      abort: () => {},
+      finished: Promise.reject(new Error('HTTP 401')),
+    }))
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    await flushTick()
+    expect(w.get('[data-testid="mxd-hand-stage"]').text()).toContain('连接失败')
+  })
+
+  it('识别在途时继续手写 → 旧请求结果被丢弃，不覆盖新笔迹', async () => {
+    let cb: ((e: string, d: any) => void) | null = null
+    handRecFn.mockImplementation((_b: unknown, onEvent: (e: string, d: any) => void) => {
+      cb = onEvent
+      return { abort: () => {} }
+    })
+    const w = mount(HandMode)
+    await flushPromises()
+    await handWrite(w)
+    await w.find('[data-testid="mxd-hand-recognize"]').trigger('click')
+    await flushPromises()
+    await handWrite(w) // 新笔迹使上一请求失效
+    cb!('result', { latex: 'x^{2}+y^{2}=1', confidence: 0.9 })
+    await flushPromises()
+    expect(w.find('[data-testid="mxd-hand-result-field"]').exists()).toBe(false)
+    expect(w.find('.mxd-hand__guide').exists()).toBe(true)
   })
 
   it('识别后继续手写 → 旧结果清除（不残留误插）', async () => {

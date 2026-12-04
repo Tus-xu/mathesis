@@ -129,7 +129,37 @@ export interface V3PlanSummary {
   updated_at: string
 }
 
+export interface V3RealExamItem {
+  id: string
+  stem: string
+  q_type: string
+  difficulty: string | null
+  source: string | null
+  year: number | null
+  is_real_exam: boolean
+  kp_codes: string[]
+  kp_names: string[]
+  has_image: boolean
+}
+
+export interface V3RealExamDetail extends V3RealExamItem {
+  options: Record<string, string> | string[] | null
+  answer: string
+  analysis: string
+  image: string[]
+}
+
 export const v3Api = {
+  /* ==================== 高考真题（8000 question_bank 只读代理） ==================== */
+  realExamBank: {
+    list: (query?: { q?: string; q_type?: string; difficulty?: string; kp_code?: string; year?: number; page?: number; page_size?: number }) =>
+      teacherGet<{ total: number; items: V3RealExamItem[]; page: number; page_size: number }>(
+        '/teacher-v3/bank/real-exams', query as Record<string, unknown>),
+    detail: (id: string) => teacherGet<V3RealExamDetail>(`/teacher-v3/bank/real-exams/${encodeURIComponent(id)}`),
+    importOne: (id: string) => teacherPost<{ question_id: string; imported: boolean; reason?: string }>(
+      `/teacher-v3/bank/real-exams/${encodeURIComponent(id)}/import`, {}),
+  },
+
   /* ==================== catalog 基础目录域 ==================== */
   catalog: {
     today: (signal?: AbortSignal) => teacherGet<V3TodayData>('/teacher-v3/today', undefined, signal),
@@ -309,7 +339,7 @@ export const v3Api = {
      * 识别结果必须载入 MathField 审查修改后才可入课件（R2：识别不直接定稿）
      */
     handRecognize: (
-      body: { strokes: number; hint?: string },
+      body: { strokes: number | number[][][]; hint?: string },
       onEvent: (event: string, data: any) => void,
       signal?: AbortSignal,
     ) => v3Sse('POST', '/teacher-v3/draw/hand-recognize', body, onEvent, signal),

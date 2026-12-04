@@ -797,6 +797,14 @@ async def _run_lesson_plan_export(task_id: str, publisher: EventPublisher, paylo
         if row is None:
             raise RuntimeError(f"LessonPlanSpec {spec_id} 不存在")
         spec = LessonPlanSpec.model_validate(row.body)
+        figure_bytes: dict[str, bytes] = {}
+        for figure in spec.figures:
+            try:
+                figure_bytes[figure.object_key] = get_storage().get_bytes(
+                    "teacher-assets", figure.object_key
+                )
+            except Exception:  # noqa: BLE001 —— 缺图跳过，不破坏文档
+                continue
         lineage_base = {
             "spec_id": spec_id,
             "spec_revision": row.revision,
@@ -809,7 +817,7 @@ async def _run_lesson_plan_export(task_id: str, publisher: EventPublisher, paylo
 
     await _emit(publisher, task_id, seq, "stage", {"stage": "render", "format": fmt, "spec_kind": "lesson_plan"})
     if fmt == "pdf":
-        data, filename = render_lesson_plan_pdf(spec)
+        data, filename = render_lesson_plan_pdf(spec, meta={"figure_bytes": figure_bytes})
         kind, media = "pdf", _PDF_MEDIA
         if not data.startswith(b"%PDF-"):
             raise RuntimeError("教案 PDF 渲染结果不是 PDF 字节")
@@ -819,7 +827,7 @@ async def _run_lesson_plan_export(task_id: str, publisher: EventPublisher, paylo
         text, filename = render_lesson_plan_markdown(spec, meta={"locator_labels": locator_labels})
         data, kind, media = text.encode("utf-8"), "markdown", _MD_MEDIA
     elif fmt == "docx":
-        data, filename = render_lesson_plan_docx(spec)
+        data, filename = render_lesson_plan_docx(spec, meta={"figure_bytes": figure_bytes})
         kind, media = "docx", _DOCX_MEDIA
         # docx 是 OOXML 包：必须以 PK zip 魔数开头（拒绝改后缀冒充）
         if not data.startswith(b"PK\x03\x04"):

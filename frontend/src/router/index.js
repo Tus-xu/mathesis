@@ -85,6 +85,7 @@ const routes = [
       /* Checkpoint 9：恢复成熟旧课件编辑器作为正式 Teacher UI；VNext deck kernel 通过 adapter 接入。 */
       { path: 'slides', name: 'tv3-slides', component: () => import('@/pages/teacher-v3/SlidesCompatRedirect.vue'), meta: { teacher: true, teacherV3: true, requiresRole: 'teacher', scene: 'teacher.v3.slides', title: '备课产物兼容入口' } },
       { path: 'bank', name: 'tv3-bank', component: () => import('@/pages/teacher-v3/BankView.vue'), meta: { teacher: true, teacherV3: true, requiresRole: 'teacher', scene: 'teacher.v3.bank', title: '题库' } },
+      { path: 'bank/real-exams', name: 'tv3-bank-real-exams', component: () => import('@/pages/teacher-v3/RealExamBankView.vue'), meta: { teacher: true, teacherV3: true, requiresRole: 'teacher', scene: 'teacher.v3.bank', title: '高考真题库' } },
       { path: 'quiz', name: 'tv3-quiz', component: () => import('@/pages/teacher-v3/QuizView.vue'), meta: { teacher: true, teacherV3: true, requiresRole: 'teacher', scene: 'teacher.v3.quiz', title: '组卷中心' } },
       { path: 'assign', name: 'tv3-assign', component: () => import('@/pages/teacher-v3/AssignView.vue'), meta: { teacher: true, teacherV3: true, requiresRole: 'teacher', scene: 'teacher.v3.assign', title: '作业与批改' } },
       /* tel PLAN §1.2①③：班级管理（建班/成员确认）与批改工作台（题聚焦/原图/终审）独立成页 */

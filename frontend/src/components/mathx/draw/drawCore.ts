@@ -9,10 +9,10 @@ import type { V3DrawRecord } from '@/types/teacherV3'
 export type Pt = [number, number]
 
 export type V3DrawInsert =
-  | { type: 'functionPlot'; expr: string; params: Record<string, { value: number; min: number; max: number; step: number }>; domain: [number, number] }
-  | { type: 'formula'; latex: string }
+  | { type: 'functionPlot'; expr: string; params: Record<string, { value: number; min: number; max: number; step: number }>; domain: [number, number]; src?: string; aspect?: number }
+  | { type: 'formula'; latex: string; src?: string; aspect?: number }
   | { type: 'image'; src: string; records: V3DrawRecord[]; aspect: number }
-  | { type: 'geometry'; preset_id: string; params: Record<string, number>; label: string }
+  | { type: 'geometry'; preset_id: string; params: Record<string, number>; label: string; src?: string; aspect?: number }
 
 function dist(a: Pt, b: Pt): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1])

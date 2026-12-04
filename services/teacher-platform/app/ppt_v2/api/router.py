@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
 from PIL import Image
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, get_session
@@ -176,6 +177,34 @@ async def upload_deck_drawing_asset(
         get_storage().put_bytes("teacher-assets", object_key, data, "image/png")
     except Exception as exc:  # noqa: BLE001
         raise ApiError(ErrorCode.DEPENDENCY_UNAVAILABLE, f"资产存储不可用：{type(exc).__name__}") from exc
+    # 同一张图重复插入是正常教师操作；按 (deck, object_key) 幂等返回旧资产，
+    # 避免唯一约束 500 让“再插一次”直接失败。
+    existing = (
+        await session.execute(
+            select(PptV2DeckAssetRecord).where(
+                PptV2DeckAssetRecord.deck_id == row.id,
+                PptV2DeckAssetRecord.object_key == object_key,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return ok(
+            {
+                "asset_id": str(existing.id),
+                "kind": existing.kind,
+                "object_key": existing.object_key,
+                "sha256": existing.sha256,
+                "mime_type": existing.mime_type,
+                "size_bytes": existing.size_bytes,
+                "width": existing.width,
+                "height": existing.height,
+                "rights_status": existing.rights_status,
+                "preserve_original": existing.preserve_original,
+                "source_ref": existing.source_ref,
+                "target_slide_id": target_slide_id,
+            },
+            request_id=_rid(request),
+        )
     asset_id = str(uuid.uuid4())
     record = PptV2DeckAssetRecord(
         id=uuid.UUID(asset_id),

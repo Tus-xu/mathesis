@@ -18,6 +18,7 @@ import { reactive } from 'vue'
 import {
   PrepCenterApiError,
   getWorkspace,
+  insertDrawingMessage,
   listMessages,
   sendMessage,
   type PrepBlueprintStage,
@@ -50,6 +51,8 @@ export interface DraftAttachment {
   /** 真实上传进度（0-1）；服务端中转路由无分片进度时不设置（不造百分比）。 */
   progress?: number
   error?: string
+  /** 绘图工作台生成的附件：发送时走 drawing-insert，而不是普通续备消息。 */
+  kind?: 'image' | 'drawing'
 }
 
 /** 随消息发送的附件元数据（key 来自 `/teacher-v3/upload/file`）。 */
@@ -60,6 +63,7 @@ export interface PrepSendAttachment {
   size?: number
   /** 仅本地乐观展示用的预览 URL（deliver 构造请求体时必须剥离）。 */
   url?: string
+  kind?: 'image' | 'drawing'
 }
 
 /** 服务端消息附件 props（读取时 `url` 为短期重签 GET URL）。 */
@@ -259,7 +263,7 @@ async function uploadDraftAttachment(item: DraftAttachment): Promise<void> {
  * 仅图片、单张 ≤20MB、总数 ≤4；超出的文件不创建 chip，并给出可读提示。
  * 上传并行进行；失败不抛出（chip 自呈现失败态 + 重试）。
  */
-export async function addFiles(files: File[]): Promise<void> {
+export async function addFiles(files: File[], kind: 'image' | 'drawing' = 'image'): Promise<void> {
   const list = Array.from(files || [])
   if (!list.length) return
   state.attachmentsError = null
@@ -301,6 +305,7 @@ export async function addFiles(files: File[]): Promise<void> {
       content_type: resolveImageType(file) as string,
       previewUrl: createPreviewUrl(file),
       status: 'uploading',
+      kind,
     }
     state.attachments.push(item)
     // 取回 reactive 代理：直接改原始对象不会触发视图更新（上传状态会停在「上传中」）
@@ -1039,6 +1044,7 @@ export async function submitDraft(): Promise<void> {
       content_type: a.content_type,
       size: a.size,
       url: a.previewUrl,
+      kind: a.kind ?? 'image',
     }))
   state.draft = ''
   state.attachments = []
@@ -1059,6 +1065,59 @@ export async function submitDraft(): Promise<void> {
   })
 }
 
+/** 绘图附件定向插入：发“消息 + 图片”给服务端，由确定性工具解析并 patch。 */
+export async function submitDrawingDraft(): Promise<boolean> {
+  const text = state.draft.trim()
+  if (!text || state.busy) return false
+  if (hasUploadingAttachments()) {
+    state.attachmentsError = '图片仍在上传中，请等待上传完成后再发送。'
+    return false
+  }
+  const drawing = state.attachments.find((a) => a.kind === 'drawing' && a.status === 'ready' && a.key)
+  if (!drawing?.key) {
+    state.attachmentsError = '绘图附件尚未上传完成，请稍后重试'
+    return false
+  }
+  const prep = usePrepSessionStore()
+  const sid = state.sessionId || prep.currentSessionId
+  const revision = prep.current?.session?.revision
+  if (!sid || !revision) {
+    state.attachmentsError = '当前备课会话尚未准备好'
+    return false
+  }
+  const snapshot = state.attachments.slice()
+  state.busy = true
+  state.error = null
+  try {
+    await insertDrawingMessage(sid, {
+      idempotencyKey: newIdempotencyKey(),
+      expectedRevision: revision,
+      message: text,
+      attachment: {
+        key: drawing.key,
+        name: drawing.name,
+        content_type: drawing.content_type,
+        size: drawing.size,
+        kind: 'drawing',
+      },
+    })
+    state.draft = ''
+    state.attachments = []
+    state.attachmentsError = null
+    for (const item of snapshot) draftAttachmentFiles.delete(item.id)
+    await reloadMessages()
+    await prep.refreshCurrent(sid)
+    return true
+  } catch (e) {
+    state.error = productError(e)
+    state.attachments = snapshot
+    state.attachmentsError = '插入失败，图片仍在附件中，可直接重试。'
+    return false
+  } finally {
+    state.busy = false
+  }
+}
+
 /** 单例访问（模块级共享状态）。 */
 export function useConversation() {
   return {
@@ -1074,6 +1133,7 @@ export function useConversation() {
     retryMessage,
     pickSection,
     submitDraft,
+    submitDrawingDraft,
     addFiles,
     retryAttachment,
     removeAttachment,

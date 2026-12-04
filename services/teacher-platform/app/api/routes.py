@@ -14,6 +14,7 @@ _DOMAIN_ROUTERS: list[tuple[str, str]] = [
     ("app.domains.recognition.router", "router"),
     ("app.domains.figures.router", "router"),
     ("app.domains.draw.router", "router"),
+    ("app.domains.bank.real_exam_router", "router"),
     ("app.domains.grading.router", "router"),
     ("app.domains.classroom.router", "router"),
     ("app.domains.generation.router", "router"),
