@@ -24,7 +24,7 @@ PostgreSQL: math_arena（学生端 / 通用 API，1024 维）
 │   └── curriculum_prerequisites  外部先修 DAG（1484）
 │
 ├── 真题题库层（学生练习 / 举一反三；只读，不写知识图谱）
-│   └── question_bank         真实高考题 + 官方答案 + 解析 + 图片（980）
+│   └── question_bank         真实高考题 + 官方答案 + 解析 + 图片（980；901 student 中 532 已回填 kp_codes）
 │
 └── 桥接层（把文本和概念连起来）
     ├── chunks.kp_ids             切片 → 内部知识点（UUID 数组）
@@ -62,7 +62,9 @@ PostgreSQL: math_arena（学生端 / 通用 API，1024 维）
 | 图谱实测 | `curriculum_prereq_paths("cnm_h067")` → 3 层，全部 `has_material=True` |
 | 知识卡实测 | `source=textbook`、3 层知识链、3 条真实 citation、动态图、课标 chips、`consoleErrors=0` |
 | `question_bank` | 980（901 student + 79 pending_qa；选择 589 / 填空 164 / 解答 227；带图 79） |
+| 题库 `kp_codes` 回填 | 532 / 901（`keyword_backfill_v1`，章节级粗标；369 未命中）；`practice/kp-catalog` 36 个有题章节 |
 | 真题变式实测 | 2024 全国甲卷真实选择题 + 官方答案 C；错答判分并写入错题本 |
+| 练题真题实测 | 「双曲线及其标准方程」special `count=5` → 5 真题 / 0 AI（2015新课标Ⅱ、2023全国甲卷理…） |
 
 证据：`docs/superpowers/evidence/teaching-agent-v1/KB-FOUNDATION-COMPARISON.md`、`taxonomy-card-check/results.json`、`ACCEPTANCE.md`、`foundation/question_bank/README.md`。
 
