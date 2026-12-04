@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "step": "question",
+      "text": "π 老师也在做自己的解法，先确认参考步骤，马上回来… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…分析题目老师也在做自己的解法，先确认参考步骤，马上回来…这道题的关键是把 ∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣ 和 ∠FAP=30∘\\angle FAP=30^\\circ∠FAP=30∘ 翻译成关于 a,ca,ca,c 的等式。先看 ∣FA∣|FA|∣FA∣：左焦点 F(−c,0)F(-c,0)F(−c,0)，右顶点 A(a,0)A(a,0)A(a,0)，所以 ∣FA∣=a+c|FA|=a+c∣FA∣=a+c。 现在 ∣FP∣=∣FA∣=a+c|FP|=|FA|=a+c∣FP∣=∣FA∣=a+c，而 PPP 在双曲线上。你能用双曲线的定义，把 ∣FP∣|FP|∣FP∣ 和 PPP 到右焦点 F2F_2F2​ 的距离联系起来吗？ 🧭 AI 导师已就位🧭 知识点精学AI 正在一步步引导你解这道题双曲线离心率已结合学情 近 7 天错题 3 道 引导课堂变式报告暂停退出精学π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a,b,ca,b,ca,b,c 关系。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程教材前置知识2回到距离差定义教材前置知识3类比椭圆离心率教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x2a2−y2b2=1(a>0,b>0)\\frac{x^2}{a^2}-\\frac{y^",
+      "choices": [
+        "A|FP| - |PF₂| = 2a",
+        "B|PF₂| - |FP| = 2a",
+        "C|FP| + |PF₂| = 2a",
+        "D|FP| = |PF₂|"
+      ],
+      "ix": 0,
+      "knowledge": 1,
+      "complete": 0,
+      "budgetTurn": "guiding"
+    },
+    {
+      "step": "concept-question",
+      "text": "π离心率就是 e=cae=\\dfrac{c}{a}e=ac​，它刻画双曲线“张口”的宽窄：eee 越大，ccc 相对 aaa 越大，渐近线越陡、开口越张开；eee 越接近 1，开口越窄。学它是因为它把形状特征压缩成一个数，很多题（包括这道）最后都归结为求 eee。回到题目：∣FA∣=a+c|FA|=a+c∣FA∣=a+c，而 ∣FP∣=∣FA∣|FP|=|FA|∣FP∣=∣FA∣，所以 ∣FP∣=a+c|FP|=a+c∣FP∣=a+c。P 在双曲线上，设右焦点为 F2F_2F2​，双曲线定义给出 ∣PF∣−∣PF2∣=2a|PF|-|PF_2|=2a∣PF∣−∣PF2​∣=2a，于是 ∣PF2∣=(a+c)−2a=c−a|PF_2|=(a+c)-2a=c-a∣PF2​∣=(a+c)−2a=c−a。接下来在 △FAP\\triangle FAP△FAP 里，已知 ∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣ 且顶角 ∠FAP=30∘\\angle FAP=30^\\circ∠FAP=30∘，你能写出 ∣AP∣|AP|∣AP∣ 与 a+ca+ca+c 的关系吗？ π知识回溯 · AI 即时补课从标准方程接上离心率教材引用收起学生没把标准方程中的a、b、c与离心率e联系起来，不清楚e刻画什么几何特征。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程教材前置知识2回到距离差定义教材前置知识3类比椭圆看e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 yyy 轴时，双曲线标准方程为 y2a2−x2b2=1(",
+      "choices": [],
+      "ix": 0,
+      "knowledge": 1,
+      "complete": 0,
+      "budgetTurn": "guiding"
+    },
+    {
+      "step": "chat",
+      "text": "π累了就慢一点，我们只走一小步。 先看三角形 FAPFAPFAP：∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣，说明它是等腰三角形，相等的两条边是 FAFAFA 和 FPFPFP，顶角在 FFF，底角在 AAA 和 PPP。题目给的 ∠FAP=30∘\\angle FAP=30^\\circ∠FAP=30∘ 就是底角 AAA。 等腰三角形底角相等，所以 ∠FPA\\angle FPA∠FPA 也是 30∘30^\\circ30∘。那么顶角 ∠AFP\\angle AFP∠AFP 是多少度？ AI 生成· 仅供参考，请核实21:28 · 引导式解题我没思路来点提示直接看答案",
+      "choices": [],
+      "ix": 0,
+      "knowledge": 0,
+      "complete": 0,
+      "budgetTurn": "guiding"
+    },
+    {
+      "step": "back",
+      "text": "π好，接着刚才的：底角 ∠FAP=∠FPA=30∘\\angle FAP=\\angle FPA=30^\\circ∠FAP=∠FPA=30∘，所以顶角 ∠AFP=180∘−30∘−30∘=120∘\\angle AFP=180^\\circ-30^\\circ-30^\\circ=120^\\circ∠AFP=180∘−30∘−30∘=120∘。 现在在 △FAP\\triangle FAP△FAP 里，∣FA∣=∣FP∣=a+c|FA|=|FP|=a+c∣FA∣=∣FP∣=a+c，夹角 ∠AFP=120∘\\angle AFP=120^\\circ∠AFP=120∘。用余弦定理就能把 ∣AP∣|AP|∣AP∣ 用 a+ca+ca+c 表示出来： ∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos⁡120∘|AP|^2=(a+c)^2+(a+c)^2-2(a+c)^2\\cos120^\\circ∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos120∘ cos⁡120∘=−12\\cos120^\\circ=-\\tfrac12cos120∘=−21​，你算一下 ∣AP∣2|AP|^2∣AP∣2 等于多少？ 用余弦定理算出 |AP|²式子输入在 △FAP 中，|FA|=|FP|=a+c，∠AFP=120°，求 |AP|²（用 a+c 表示）()+-^23ac12清空写好了AI 生成· 仅供参考，请核实21:28 · 引导式解题我没思路来点提示直接看答案",
+      "choices": [],
+      "ix": 1,
+      "knowledge": 0,
+      "complete": 0,
+      "budgetTurn": "guiding"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "httpErrors": [],
+  "fatal": null
+}

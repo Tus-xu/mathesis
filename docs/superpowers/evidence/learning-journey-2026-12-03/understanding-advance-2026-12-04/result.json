@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "step": "check",
+      "text": "π好，这一步我直接写完整。 双曲线 x2a2−y2b2=1\\frac{x^2}{a^2}-\\frac{y^2}{b^2}=1a2x2​−b2y2​=1 中，半焦距 c=a2+b2c=\\sqrt{a^2+b^2}c=a2+b2​，所以左焦点 F(−c,0)F(-c,0)F(−c,0)，右顶点 A(a,0)A(a,0)A(a,0)。 于是∣FA∣=(a−(−c))2+02=a+c.|FA|=\\sqrt{(a-(-c))^2+0^2}=a+c.∣FA∣=(a−(−c))2+02​=a+c. 由题设 ∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣，立刻得到∣FP∣=a+c.|FP|=a+c.∣FP∣=a+c. 也就是说，PPP 到左焦点 FFF 的距离是 a+ca+ca+c。接下来要用双曲线定义把 PPP 到右焦点 F2(c,0)F_2(c,0)F2​(c,0) 的距离也定出来：∣∣PF2∣−∣PF∣∣=2a\\big||PF_2|-|PF|\\big|=2a​∣PF2​∣−∣PF∣​=2a，代入 ∣PF∣=a+c|PF|=a+c∣PF∣=a+c，得 ∣PF2∣=a+c±2a|PF_2|=a+c\\pm 2a∣PF2​∣=a+c±2a，即 ∣PF2∣=3a+c|PF_2|=3a+c∣PF2​∣=3a+c 或 ∣PF2∣=c−a|PF_2|=c-a∣PF2​∣=c−a。其中 ∣PF2∣=c−a|PF_2|=c-a∣PF2​∣=c−a 与三角不等式矛盾（∣PF2∣≥∣PF∣−∣FF2∣=a−c>c−a|PF_2|\\ge |PF|-|FF_2|=a-c>c-a∣PF2​∣≥∣PF∣−∣FF",
+      "choices": [
+        "A懂了，继续",
+        "B再讲一遍",
+        "C我想自己试",
+        "D直接练一道"
+      ],
+      "ix": 0,
+      "complete": 0,
+      "milestone": "guiding"
+    },
+    {
+      "step": "understood",
+      "text": "π好，那接着用刚定下的两个距离。现在 ∣FP∣=∣PF2∣=a+c|FP|=|PF_2|=a+c∣FP∣=∣PF2​∣=a+c 和 3a+c3a+c3a+c 都已知，FFF、F2F_2F2​ 相距 2c2c2c，所以 PPP 的横坐标可以由两个圆方程相减直接得到：(x0+c)2+y02=(a+c)2(x_0+c)^2+y_0^2=(a+c)^2(x0​+c)2+y02​=(a+c)2 与 (x0−c)2+y02=(3a+c)2(x_0-c)^2+y_0^2=(3a+c)^2(x0​−c)2+y02​=(3a+c)2 相减，消掉 y02y_0^2y02​。你先把这个相减的结果写出来，看 x0x_0x0​ 等于多少（用 a,ca,ca,c 表示）。 两圆方程相减，消去 y₀²，求出 x₀式子输入由 (x₀+c)²+y₀²=(a+c)² 与 (x₀-c)²+y₀²=(3a+c)² 相减，写出 x₀（用 a、c 表示）xac+-()/^2=清空写好了AI 生成· 仅供参考，请核实20:42 · 引导式解题我没思路来点提示直接看答案",
+      "choices": [],
+      "ix": 1,
+      "complete": 0,
+      "milestone": "guiding"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "httpErrors": [],
+  "fatal": null
+}

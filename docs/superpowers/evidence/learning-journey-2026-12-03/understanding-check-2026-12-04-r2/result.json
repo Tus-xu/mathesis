@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "step": "after-demo",
+      "lastAiText": "π好，我直接算。 在 △FAP\\triangle FAP△FAP 中，∣FA∣=∣FP∣=a+c|FA|=|FP|=a+c∣FA∣=∣FP∣=a+c，所以它是等腰三角形，顶角在 FFF，底角是 ∠FAP=∠FPA=30∘\\angle FAP=\\angle FPA=30^\\circ∠FAP=∠FPA=30∘。于是顶角 ∠AFP=180∘−30∘−30∘=120∘\\angle AFP=180^\\circ-30^\\circ-30^\\circ=120^\\circ∠AFP=180∘−30∘−30∘=120∘。 再用余弦定理求底边：∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos⁡120∘=2(a+c)2+(a+c)2=3(a+c)2|AP|^2=(a+c)^2+(a+c)^2-2(a+c)^2\\cos120^\\circ=2(a+c)^2+(a+c)^2=3(a+c)^2∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos120∘=2(a+c)2+(a+c)2=3(a+c)2，所以 ∣AP∣=3(a+c)|AP|=\\sqrt{3}(a+c)∣AP∣=3​(a+c)。 接下来把 PPP 的坐标写出来。以 F(−c,0)F(-c,0)F(−c,0) 为起点，FAFAFA 沿 xxx 轴正方向，∣FP∣=a+c|FP|=a+c∣FP∣=a+c，而 FPFPFP 与 FAFAFA 的夹角是 120∘120^\\circ120∘，故xP=−c+(a+c)cos⁡120∘=−c−a+c2=−3c+a2,yP=(a+c)sin⁡120∘=3(a+c)2.x_P=-c+(a+c)\\cos120^\\circ=-c-\\frac{a+c}{2}=-\\frac{3c+a}{2}, y_P=(a+c)\\sin120^\\circ=\\frac{\\sqrt{3}(a+c)}{2}.xP​=−c+(a+c)cos120∘=−c−2a+c​=−23c+a​,yP​=(a+c)sin120∘=23​(a+c)​. 令 t=ca>1t=\\frac{c}{a}>1t=ac​>1，则 xP=−a⋅3t+12",
+      "choices": [
+        "A懂了，继续",
+        "B再讲一遍",
+        "C我想自己试",
+        "D直接练一道"
+      ],
+      "ix": 0,
+      "knowledge": 0,
+      "complete": 0,
+      "milestone": "guiding"
+    },
+    {
+      "step": "reexplain",
+      "lastAiText": "π好，这次我把每一步的来由都写清楚。 第一步：确定 ∣FA∣|FA|∣FA∣ 和三角形形状。左焦点 F(−c,0)F(-c,0)F(−c,0)，右顶点 A(a,0)A(a,0)A(a,0)，所以 ∣FA∣=a+c|FA|=a+c∣FA∣=a+c。题设 ∣FP∣=∣FA∣=a+c|FP|=|FA|=a+c∣FP∣=∣FA∣=a+c，于是 △FAP\\triangle FAP△FAP 中 ∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣，是等腰三角形，两腰的夹角在 FFF 处。 第二步：由底角求顶角。等腰三角形两底角相等，∠FAP=∠FPA=30∘\\angle FAP=\\angle FPA=30^\\circ∠FAP=∠FPA=30∘，所以顶角 ∠AFP=180∘−30∘−30∘=120∘\\angle AFP=180^\\circ-30^\\circ-30^\\circ=120^\\circ∠AFP=180∘−30∘−30∘=120∘。 第三步：求 ∣AP∣|AP|∣AP∣。在 △FAP\\triangle FAP△FAP 中对边 APAPAP 用余弦定理：∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos⁡120∘=2(a+c)2+(a+c)2=3(a+c)2,|AP|^2=(a+c)^2+(a+c)^2-2(a+c)^2\\cos120^\\circ=2(a+c)^2+(a+c)^2=3(a+c)^2,∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos120∘=2(a+c)2+(a+c)2=3(a+c)2,故 ∣AP∣=3(a+c)|AP|=\\sqrt{3}(a+c)∣AP∣=3​(a+c)。 第四步：写出 PPP 的坐标。从 F(−c,0)F(-c,0)F(−c,0) 出发，FAFAFA 指向 xxx 轴正方向，FPFPFP 与 FAFAFA 成 120∘120^\\circ120∘，长度 a+ca+ca+c：xP=−c+(a+c)cos⁡120∘=−c−a+c2=−3c+a2,yP=(a+c)sin⁡120∘=3(a+c)2.x_P=-c+(a+c)\\cos1",
+      "choices": [
+        "A懂了，继续",
+        "B再讲一遍",
+        "C我想自己试",
+        "D直接练一道"
+      ],
+      "ix": 0,
+      "knowledge": 0,
+      "complete": 0,
+      "milestone": "guiding"
+    },
+    {
+      "step": "try-self",
+      "lastAiText": "π好，那你自己来。从最开头走：先写出 FFF、AAA 的坐标，得到 ∣FA∣|FA|∣FA∣，再结合 ∣FP∣=∣FA∣|FP|=|FA|∣FP∣=∣FA∣ 判断 △FAP\\triangle FAP△FAP 的形状。先告诉我 ∣FA∣|FA|∣FA∣ 等于多少，以及这个三角形是什么三角形？ 先自己算：写出 ∣FA∣|FA|∣FA∣ 的表达式（用 a,ca,ca,c 表示）。式子输入∣FA∣=|FA|=∣FA∣=ac+-()=清空写好了AI 生成· 仅供参考，请核实19:36 · 引导式解题我没思路来点提示直接看答案",
+      "choices": [],
+      "ix": 1,
+      "knowledge": 0,
+      "complete": 0,
+      "milestone": "guiding"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "httpErrors": [],
+  "fatal": null
+}

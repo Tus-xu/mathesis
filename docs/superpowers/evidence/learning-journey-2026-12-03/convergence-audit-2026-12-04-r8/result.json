@@ -1,0 +1,69 @@
+{
+  "steps": [
+    {
+      "step": "first-turn",
+      "lastAiText": "π 老师也在做自己的解法，先确认参考步骤，马上回来… 2 条过程查题库正在检索题库，看有没有匹配的标准解析…分析题目老师也在做自己的解法，先确认参考步骤，马上回来…先抓条件 ∣FA∣=∣FP∣|FA|=|FP|∣FA∣=∣FP∣：FFF 是左焦点 (−c,0)(-c,0)(−c,0)，AAA 是右顶点 (a,0)(a,0)(a,0)，所以 ∣FA∣=a+c|FA|=a+c∣FA∣=a+c。于是 PPP 落在以 FFF 为圆心、a+ca+ca+c 为半径的圆上。 再结合 ∠FAP=30∘\\angle FAP=30^\\circ∠FAP=30∘，你能在 △FAP\\triangle FAP△FAP 里把 ∣AP∣|AP|∣AP∣ 用 a,ca,ca,c 表示出来吗？ 🧭 AI 导师已就位🧭 知识点精学AI 正在一步步引导你解这道题双曲线离心率已结合学情 近 7 天错题 3 道 引导课堂变式报告暂停退出精学π知识回溯 · AI 即时补课从双曲线定义接离心率教材引用展开卡在离心率定义，需先明确双曲线标准方程中a、b、c的意义，再理解e的比值来源。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1双曲线标准方程教材前置知识2双曲线定义教材前置知识3椭圆离心率类比教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 yyy 轴上的双曲线标准方程为 y2a2−x2b2=1 (a>0,b>0)\\frac{y^2}{a^2}-\\frac{x^2}{b^2}=1\\ (a>0,b>0)a2y2​−b2x2​=1 (a>0,b>0)，其中焦距为",
+      "lastAiCards": {
+        "ix": 1,
+        "choices": 0,
+        "knowledge": 1,
+        "complete": 0
+      },
+      "allIx": 1,
+      "allChoices": 0,
+      "journeyMilestone": "guiding",
+      "journeyStage": "AI 正在一步步引导你解这道题",
+      "streaming": false
+    },
+    {
+      "step": "skip-request",
+      "lastAiText": "π好，这一步我完整写出来。 F(−c,0)F(-c,0)F(−c,0)，A(a,0)A(a,0)A(a,0)，故 ∣FA∣=a+c|FA|=a+c∣FA∣=a+c。由 ∣FP∣=∣FA∣|FP|=|FA|∣FP∣=∣FA∣ 得 ∣FP∣=a+c|FP|=a+c∣FP∣=a+c，所以 △FAP\\triangle FAP△FAP 是等腰三角形，FA=FPFA=FPFA=FP，两底角相等：∠FAP=∠FPA=30∘\\angle FAP=\\angle FPA=30^\\circ∠FAP=∠FPA=30∘。于是顶角 ∠AFP=180∘−30∘−30∘=120∘\\angle AFP=180^\\circ-30^\\circ-30^\\circ=120^\\circ∠AFP=180∘−30∘−30∘=120∘。 再用余弦定理求 ∣AP∣|AP|∣AP∣：∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos⁡120∘|AP|^2=(a+c)^2+(a+c)^2-2(a+c)^2\\cos120^\\circ∣AP∣2=(a+c)2+(a+c)2−2(a+c)2cos120∘因为 cos⁡120∘=−12\\cos120^\\circ=-\\dfrac12cos120∘=−21​，所以∣AP∣2=2(a+c)2+(a+c)2=3(a+c)2,∣AP∣=3 (a+c).|AP|^2=2(a+c)^2+(a+c)^2=3(a+c)^2, |AP|=\\sqrt{3}\\,(a+c).∣AP∣2=2(a+c)2+(a+c)2=3(a+c)2,∣AP∣=3​(a+c). 这一步的结论是 ∣AP∣=3(a+c)|AP|=",
+      "lastAiCards": {
+        "ix": 0,
+        "choices": 1,
+        "knowledge": 0,
+        "complete": 0
+      },
+      "allIx": 1,
+      "allChoices": 1,
+      "journeyMilestone": "guiding",
+      "journeyStage": "AI 正在一步步引导你解这道题",
+      "streaming": false
+    },
+    {
+      "step": "answer-action",
+      "lastAiText": "π好，完整解答如下。 设半焦距 c=a2+b2c=\\sqrt{a^2+b^2}c=a2+b2​，则左焦点 F(−c,0)F(-c,0)F(−c,0)，右顶点 A(a,0)A(a,0)A(a,0)，故 ∣FA∣=a+c|FA|=a+c∣FA∣=a+c。 由 ∣FP∣=∣FA∣=a+c|FP|=|FA|=a+c∣FP∣=∣FA∣=a+c，△FAP\\triangle FAP△FAP 中 FA=FPFA=FPFA=FP，两底角相等，∠FAP=∠FPA=30∘\\angle FAP=\\angle FPA=30^\\circ∠FAP=∠FPA=30∘，于是顶角 ∠AFP=120∘\\angle AFP=120^\\circ∠AFP=120∘。 余弦定理：∣AP∣2=2(a+c)2−2(a+c)2cos⁡120∘=3(a+c)2|AP|^2=2(a+c)^2-2(a+c)^2\\cos120^\\circ=3(a+c)^2∣AP∣2=2(a+c)2−2(a+c)2cos120∘=3(a+c)2，即 ∣AP∣=3(a+c)|AP|=\\sqrt{3}(a+c)∣AP∣=3​(a+c)。 设 P(x0,y0)P(x_0,y_0)P(x0​,y0​)。以 FFF 为原点、FA→\\overrightarrow{FA}FA 方向为正 xxx 轴，则 FP→\\overrightarrow{FP}FP 与正 xxx 轴夹角为 120∘120^\\circ120∘：x0+c=(a+c)cos⁡120∘=−a+c2,y0=±3(a+c)2x_0+c=(a+c)\\cos120^\\circ=-\\frac{a+c}{2}, y_0",
+      "lastAiCards": {
+        "ix": 0,
+        "choices": 1,
+        "knowledge": 0,
+        "complete": 1
+      },
+      "allIx": 1,
+      "allChoices": 2,
+      "journeyMilestone": "guiding",
+      "journeyStage": "AI 正在一步步引导你解这道题",
+      "streaming": false
+    },
+    {
+      "step": "continue",
+      "lastAiText": "π接着上一步往下收口。 我们已得到 3t2−t−4=03t^2-t-4=03t2−t−4=0，其中 t=e=ca>1t=e=\\dfrac ca>1t=e=ac​>1。 因式分解验证：3t2−t−4=(3t−4)(t+1)3t^2-t-4=(3t-4)(t+1)3t2−t−4=(3t−4)(t+1)，所以 t=43t=\\dfrac43t=34​ 或 t=−1t=-1t=−1。因 e>1e>1e>1，舍去 −1-1−1。 结论：e=43e=\\dfrac43e=34​。 顺带说一句，这道题和你错题本里那道\"焦点在 yyy 轴上、过点 (−6,4)(-6,4)(−6,4) 求离心率\"的双曲线题是同一类思路——都是先由几何条件定出 PPP 的位置或距离关系，再代回双曲线方程。你连着错两次，说明卡点可能在\"把几何条件翻译成坐标/距离表达式\"这一步。 要不要现在做一道同类变式巩固一下？我可以出一道\"焦点在 xxx 轴、给角度条件求离心率\"的题，难度和这道接近。 难度：medium AI 生成· 仅供参考，请核实19:31 · 自由对话",
+      "lastAiCards": {
+        "ix": 0,
+        "choices": 0,
+        "knowledge": 0,
+        "complete": 0
+      },
+      "allIx": 1,
+      "allChoices": 2,
+      "journeyMilestone": "guiding",
+      "journeyStage": "AI 正在一步步引导你解这道题",
+      "streaming": false
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "httpErrors": [],
+  "fatal": null
+}
