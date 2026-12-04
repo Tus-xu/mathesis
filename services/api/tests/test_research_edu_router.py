@@ -24,6 +24,7 @@ import pytest_asyncio
 from app.config import settings
 from app.domains.identity.types import CurrentIdentity
 from app.gateway import research_edu_router as edu
+from app.gateway import research_gateway as gw
 from app.gateway.auth import get_current_user
 from app.main import app
 from app.models.database import get_db
@@ -72,9 +73,17 @@ class FakeSession:
 
     def __init__(self) -> None:
         self.rollbacks = 0
+        self.commits = 0
+        #: 事务动作顺序（'commit' / 'rollback'），用于断言「先提交 KB 再标记 8300」。
+        self.events: list[str] = []
 
     async def rollback(self) -> None:
         self.rollbacks += 1
+        self.events.append("rollback")
+
+    async def commit(self) -> None:
+        self.commits += 1
+        self.events.append("commit")
 
     async def flush(self) -> None:
         return None
@@ -286,7 +295,7 @@ async def test_insufficient_snapshot_forwards_insufficient_status(client, monkey
 
 async def test_snapshot_failure_returns_503_envelope(client, monkeypatch) -> None:
     """聚合异常必须收敛为 503 SNAPSHOT_FAILED，不得泄漏 app 级 500。"""
-    ac, _session = client
+    ac, session = client
 
     async def _boom(db, **kwargs):  # noqa: ANN001, ANN202
         raise RuntimeError("db exploded")
@@ -302,6 +311,8 @@ async def test_snapshot_failure_returns_503_envelope(client, monkeypatch) -> Non
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "SNAPSHOT_FAILED"
     assert [c["method"] for c in fake.calls] == ["GET"]
+    # 失败事务必须标记为可丢弃，否则 get_db 的收尾 commit 会抛 PendingRollbackError。
+    assert session.rollbacks == 1
 
 
 # ── 3. 先授权，后聚合 ───────────────────────────────────────────────────
@@ -388,10 +399,13 @@ async def test_publish_malformed_pack_json_returns_502(client, monkeypatch) -> N
     assert resp.json()["error"]["code"] == "UPSTREAM_UNAVAILABLE"
 
 
-# ── 5. 8300 回调失败 → rollback ────────────────────────────────────────
+# ── 5. KB 先提交、再标记；标记失败可幂等重试 ───────────────────────────
 
 
-async def test_publish_mark_failure_rolls_back(client, monkeypatch) -> None:
+async def test_publish_mark_failure_keeps_committed_doc_for_retry(
+    client, monkeypatch
+) -> None:
+    """8300 标记失败时，KB 事务已提交（不能回滚），错误如实返回、可重试。"""
     ac, session = client
 
     async def _publish(db, **kwargs):  # noqa: ANN001, ANN202
@@ -409,8 +423,94 @@ async def test_publish_mark_failure_rolls_back(client, monkeypatch) -> None:
     resp = await ac.post(f"{PACK_PATH}/publish")
 
     assert resp.status_code == 500
-    assert session.rollbacks == 1, "知识库文档不得在上游标记失败后残留"
     assert resp.json()["error"]["code"] == "INTERNAL"
+    # 知识库行必须先落库：标记失败不再回滚已提交的 KB 事务。
+    assert session.events == ["commit"]
+    assert session.rollbacks == 0
+
+
+async def test_publish_retry_after_lost_mark_is_idempotent(
+    client, monkeypatch
+) -> None:
+    """首次标记响应丢失 → 重试从 published 状态重入幂等写入器并成功标记。"""
+    ac, session = client
+    packed_statuses: list[str] = []
+
+    async def _publish(db, **kwargs):  # noqa: ANN001, ANN202
+        packed_statuses.append(kwargs["pack"]["status"])
+        return DOC_ID
+
+    mark_calls = {"n": 0}
+
+    def handler(method: str, path: str, body: dict | None) -> httpx.Response:
+        if method == "GET":
+            status = "approved" if mark_calls["n"] == 0 else "published"
+            return httpx.Response(
+                200,
+                json={
+                    "pack": {
+                        "id": PACK_ID,
+                        "status": status,
+                        "knowledge_doc_id": None if status == "approved" else str(DOC_ID),
+                    }
+                },
+            )
+        mark_calls["n"] += 1
+        if mark_calls["n"] == 1:
+            return httpx.Response(500, json={"error": {"code": "INTERNAL", "message": "lost"}})
+        return httpx.Response(200, json={"pack": {"id": PACK_ID, "status": "published"}})
+
+    fake = Fake8300(handler)
+    monkeypatch.setattr(edu, "publish_pack_to_kb", _publish, raising=False)
+    monkeypatch.setattr(edu, "_call_8300", fake, raising=False)
+
+    first = await ac.post(f"{PACK_PATH}/publish")
+    second = await ac.post(f"{PACK_PATH}/publish")
+
+    assert first.status_code == 500
+    assert second.status_code == 200
+    assert second.json() == {"knowledge_doc_id": str(DOC_ID), "pack_id": PACK_ID}
+    # published 的 pack 以 approved 输入重入写入器（发布事实不变），两次都提交。
+    assert packed_statuses == ["approved", "approved"]
+    assert session.commits == 2
+
+
+async def test_publish_published_but_missing_doc_repairs_row(
+    client, monkeypatch
+) -> None:
+    """pack 已 published 但 KB 行丢失 → 重入幂等写入器补写并成功返回。"""
+    ac, session = client
+    publish_calls: list[dict[str, Any]] = []
+
+    async def _publish(db, **kwargs):  # noqa: ANN001, ANN202
+        publish_calls.append(kwargs)
+        return DOC_ID
+
+    def handler(method: str, path: str, body: dict | None) -> httpx.Response:
+        if method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "pack": {
+                        "id": PACK_ID,
+                        "status": "published",
+                        "knowledge_doc_id": str(uuid.uuid4()),
+                    }
+                },
+            )
+        return httpx.Response(200, json={"pack": {"id": PACK_ID, "status": "published"}})
+
+    fake = Fake8300(handler)
+    monkeypatch.setattr(edu, "publish_pack_to_kb", _publish, raising=False)
+    monkeypatch.setattr(edu, "_call_8300", fake, raising=False)
+
+    resp = await ac.post(f"{PACK_PATH}/publish")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"knowledge_doc_id": str(DOC_ID), "pack_id": PACK_ID}
+    assert len(publish_calls) == 1
+    assert publish_calls[0]["pack"]["status"] == "approved"
+    assert session.events == ["commit"]
 
 
 async def test_publish_success_returns_doc_and_pack(client, monkeypatch) -> None:
@@ -435,6 +535,7 @@ async def test_publish_success_returns_doc_and_pack(client, monkeypatch) -> None
     assert resp.json() == {"knowledge_doc_id": str(DOC_ID), "pack_id": PACK_ID}
     post = [c for c in fake.calls if c["method"] == "POST"][0]
     assert post["json"] == {"knowledge_doc_id": str(DOC_ID)}
+    assert session.events == ["commit"]
     assert session.rollbacks == 0
 
 
@@ -453,3 +554,89 @@ async def test_upstream_unavailable_returns_gateway_error(client, monkeypatch) -
 
     assert resp.status_code == 502
     assert resp.json()["error"]["code"] == "UPSTREAM_UNAVAILABLE"
+
+
+# ── 7. 兜底转发不是教育科研入口（C1 / I3） ─────────────────────────────
+
+V1_DATASET_PATH = f"/api/research-v1/projects/{PROJECT_ID}/edu/datasets"
+V1_PACK_PUBLISH_PATH = f"/api/research-v1/projects/{PROJECT_ID}/edu/knowledge-packs/{PACK_ID}/publish"
+
+
+def _forbid_upstream(monkeypatch) -> list[tuple]:
+    calls: list[tuple] = []
+
+    async def _upstream(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        calls.append((args, kwargs))
+        raise AssertionError("education guard must not reach 8300")
+
+    monkeypatch.setattr(gw, "_send_upstream", _upstream, raising=False)
+    return calls
+
+
+async def test_v1_education_dataset_rejected_and_8300_not_called(client, monkeypatch) -> None:
+    """v1 前缀的 education 路径绝不能落进兜底转发（否则客户端聚合可落库）。"""
+    ac, _session = client
+    calls = _forbid_upstream(monkeypatch)
+    snapshot = _SnapshotRecorder()
+    monkeypatch.setattr(edu, "build_snapshot", snapshot, raising=False)
+
+    resp = await ac.post(V1_DATASET_PATH, json=_dataset_body())
+
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "EDUCATION_V1_UNSUPPORTED"
+    assert calls == []
+    assert snapshot.calls == [], "v1 数据集请求不得触发服务端聚合"
+
+
+async def test_v1_education_publish_rejected_and_8300_not_called(client, monkeypatch) -> None:
+    ac, _session = client
+    calls = _forbid_upstream(monkeypatch)
+
+    resp = await ac.post(V1_PACK_PUBLISH_PATH, json={"knowledge_doc_id": str(DOC_ID)})
+
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "EDUCATION_V1_UNSUPPORTED"
+    assert calls == []
+
+
+async def test_flag_off_catchall_education_list_returns_404(client, monkeypatch) -> None:
+    """flag 关闭时，兜底路径上的 education 读端点也必须 404（I3）。"""
+    ac, _session = client
+    monkeypatch.setattr(settings, "education_research_enabled", False, raising=False)
+    calls = _forbid_upstream(monkeypatch)
+
+    resp = await ac.get(f"/api/research-vnext/projects/{PROJECT_ID}/edu/datasets")
+
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "NOT_FOUND"
+    assert calls == []
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def test_flag_off_catchall_education_all_methods_404(
+    client, monkeypatch, method: str
+) -> None:
+    """flag 关闭时，兜底覆盖的每个 HTTP 方法都不得触达 8300。"""
+    ac, _session = client
+    monkeypatch.setattr(settings, "education_research_enabled", False, raising=False)
+    calls = _forbid_upstream(monkeypatch)
+
+    resp = await ac.request(
+        method,
+        f"/api/research-vnext/projects/{PROJECT_ID}/edu/knowledge-packs",
+        json={} if method in {"POST", "PUT", "PATCH"} else None,
+    )
+
+    assert resp.status_code == 404, resp.text
+    assert calls == []
+
+
+async def test_flag_off_v1_education_post_returns_404(client, monkeypatch) -> None:
+    ac, _session = client
+    monkeypatch.setattr(settings, "education_research_enabled", False, raising=False)
+    calls = _forbid_upstream(monkeypatch)
+
+    resp = await ac.post(V1_DATASET_PATH, json=_dataset_body())
+
+    assert resp.status_code == 404
+    assert calls == []

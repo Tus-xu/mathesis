@@ -44,6 +44,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import uuid
 from typing import Annotated, Any
 
@@ -111,6 +112,17 @@ router = APIRouter(tags=["research-gateway"])
 
 #: 双前缀（对齐 8300 `api_prefixes()`）。客户端与前端实际调用 vnext。
 _PREFIXES = ("/api/research-vnext", "/api/research-v1")
+
+#: 教育科研端点形状：`<prefix>/projects/{project_id}/edu/...`。
+#: 8300 在双前缀下都挂载了 education router，但 8000 只为 **vnext** 注册了受保护
+#: 处理器（`research_edu_router.py`）；v1 下的 education 路径若落进兜底转发，会绕过
+#: 服务端快照构造与知识库写入，直接以客户端聚合落库、以任意 doc id 标记发布。
+_EDUCATION_PATH_RE = re.compile(
+    r"^/api/research-v(?:next|1)/projects/[^/]+/edu(?:/|$)"
+)
+
+#: 教育科研的非规范前缀：只允许 `/api/research-vnext`，v1 一律拒绝。
+_CANONICAL_EDUCATION_PREFIX = "/api/research-vnext"
 
 #: 已批准研究者拥有的能力集（派生自 8000 权威角色，不采信客户端自述）。
 _RESEARCH_CAPABILITIES = ("workspace.research.enter", "research.session.write")
@@ -425,6 +437,30 @@ async def _forward(request: Request, full_path: str) -> Any:
     )  # pragma: no cover
 
 
+def _education_path_guard(request: Request) -> _GatewayError | None:
+    """教育科研路径的兜底守卫（C1 / I3）。
+
+    兜底转发**不是**教育科研的合法入口：
+
+    1. v1 前缀下的任何 education 路径 → 404 `EDUCATION_V1_UNSUPPORTED`
+       （规范入口只有 vnext，且必须经过 `research_edu_router` 的快照 / 发布处理器）；
+    2. feature flag 关闭时，vnext 下未被显式路由接管的 education 路径
+       （GET 列表、分析 / 发现 / 知识包写入、审核等）→ 404，而不是透传 8300。
+    """
+    path = request.url.path
+    if not _EDUCATION_PATH_RE.match(path):
+        return None
+    if not path.startswith(_CANONICAL_EDUCATION_PREFIX):
+        return _GatewayError(
+            404,
+            "EDUCATION_V1_UNSUPPORTED",
+            "教育科研仅支持 /api/research-vnext 前缀",
+        )
+    if not getattr(settings, "education_research_enabled", False):
+        return _GatewayError(404, "NOT_FOUND", "教育科研功能未启用")
+    return None
+
+
 async def _guard(
     request: Request,
     full_path: str,
@@ -432,6 +468,9 @@ async def _guard(
 ) -> Any:
     """统一入口：先鉴权（FastAPI 依赖），再转发。"""
     request.state.research_identity = identity
+    blocked = _education_path_guard(request)
+    if blocked is not None:
+        return blocked.to_response()
     try:
         return await _forward(request, full_path)
     except _GatewayError as e:

@@ -11,9 +11,10 @@
   3. 用服务端快照构造 `DatasetCreate` 并转发 8300。
 
 - `POST /api/research-vnext/projects/{project_id}/edu/knowledge-packs/{pack_id}/publish`
-  1. 从 8300 读取 pack，要求 `status="approved"`；
+  1. 从 8300 读取 pack，要求 `status="approved"`（已 `published` 走幂等修复重放）；
   2. `publish_pack_to_kb` 写统一知识库（只 flush，不 commit）；
-  3. 回调 8300 标记发布；**回调失败必须 rollback**，避免孤儿知识库文档。
+  3. **先 commit 知识库事务，再回调 8300 标记发布**；标记失败不 rollback，
+     重试时写入器按 `research_pack_id` 幂等补写 / 取回文档，标记本身也是幂等的。
 
 路由使用完整路径、无 prefix：`main.py` 必须在
 `research_gateway_router`（`/api/research-vnext/{path:path}` 兜底）**之前** include
@@ -207,6 +208,9 @@ async def create_education_dataset(
         )
     except Exception:  # noqa: BLE001 - 聚合失败必须收敛为网关错误，不得泄漏 500
         logger.exception("research_edu.snapshot_failed", project_id=project_id)
+        # 聚合失败时连接上的事务可能已进入 aborted 状态；不 rollback 会让
+        # get_db 的收尾 commit 抛 PendingRollbackError（500 覆盖 503 信封）。
+        await db.rollback()
         return _error(503, "SNAPSHOT_FAILED", "学情快照聚合失败，请稍后重试")
 
     upstream_body = {
@@ -265,22 +269,34 @@ async def publish_education_pack(
     pack = fetched_body.get("pack") if isinstance(fetched_body, dict) else None
     if not isinstance(pack, dict):
         return _error(502, "UPSTREAM_UNAVAILABLE", "科研端返回了非法的知识包响应")
-    if pack.get("status") != "approved":
+    pack_status = pack.get("status")
+    if pack_status not in ("approved", "published"):
         return _error(
             409,
             "PACK_NOT_APPROVED",
             f"知识包必须审核通过（approved）后才能发布，当前状态：{pack.get('status')!r}",
         )
 
-    # 2) 写统一知识库：只 flush，事务边界由本路由掌控。
+    # 2) 写统一知识库：只 flush；事务边界由本路由掌控。
+    #    已发布（published）的 pack 也重入同一个幂等写入器：若上次 KB 事务已丢
+    #    （例如标记已提交但文档回滚），这里按 research_pack_id 补写 / 取回文档，
+    #    再幂等回调 8300 标记，使「published 但没有知识库行」可被修复。
+    #    写入器只接受 approved，故 published 时按 approved 输入重放（发布事实不变）。
+    writer_pack = (
+        pack if pack_status == "approved" else {**pack, "status": "approved"}
+    )
     try:
         embedder = EmbeddingProvider(await resolve_embedding_config(db))
         knowledge_doc_id = await publish_pack_to_kb(
             db,
-            pack=pack,
+            pack=writer_pack,
             actor_id=identity.user_id,
             embedder=embedder,
         )
+        # **先提交 KB 事务，再回调 8300**：这样标记失败 / 响应丢失时，知识库行已持久，
+        # 重试会命中写入器的 research_pack_id 幂等分支，不会出现「published 但无 KB 行」
+        # 的不可恢复状态。
+        await db.commit()
     except InvalidPackState as e:
         await db.rollback()
         return _error(422, "PACK_NOT_PUBLISHABLE", str(e))
@@ -289,7 +305,9 @@ async def publish_education_pack(
         logger.exception("research_edu.kb_publish_failed", pack_id=pack_id)
         return _error(503, "KB_PUBLISH_FAILED", "知识库写入失败，请稍后重试")
 
-    # 3) 回调 8300 标记发布；失败必须 rollback，避免孤儿文档。
+    # 3) 回调 8300 标记发布（mark 本身幂等：已 published 返回原行、保留首次 doc id）。
+    #    KB 已提交，这里失败不再 rollback（没有可回滚的待定写入）；返回错误后客户端
+    #    可安全重试，走上面的修复路径。
     marked = await _call_upstream(
         "POST",
         f"{_PREFIX}/projects/{project_id}/edu/knowledge-packs/{pack_id}/publish",
@@ -298,10 +316,8 @@ async def publish_education_pack(
         json_body={"knowledge_doc_id": str(knowledge_doc_id)},
     )
     if isinstance(marked, JSONResponse):
-        await db.rollback()
         return marked
     if marked.status_code >= 300:
-        await db.rollback()
         return _pass_through(marked)
 
     return JSONResponse(
