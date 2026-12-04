@@ -54,7 +54,7 @@
 - `VISUAL-SPEC.md` §7 禁止大渐变、彩色 Dashboard 首页、>10px 通用圆角。
 - 运行时代码主色已是 `#4F46E5`（`research-tokens.css:15`），文档里的 `#0A6CFE` 是漂移值；学生端渐变为 `#4F46E5 → #7C3AED → #06B6D4`。
 
-**本设计主张的定向修订**：把「教育科研」定义为一个**有边界的教育研究工作区**（三件事：数据集、分析、成果），不是通用 BI；视觉上只允许教育科研区使用低饱和靛蓝渐变背景与紧凑图表，仍禁止彩色 Dashboard 首页/玻璃拟态/大圆角。该修订需要产品负责人明确批准。
+**本设计主张的定向修订**：把「教育科研」定义为一个**有边界的教育研究工作区**（三件事：数据集、分析、成果），不是通用 BI；视觉上只允许教育科研区使用低饱和靛蓝渐变背景与紧凑图表，仍禁止彩色 Dashboard 首页/玻璃拟态/大圆角。该修订已获产品负责人批准（2026-12-04，见 §12）。
 
 ## 4. 方案选择
 
@@ -74,7 +74,8 @@
    ├─ 研究概览（默认）
    ├─ 数据集（快照 / 数据字典 / 预览）
    ├─ 数据分析（分析构建器 / 图表 / AI 解读 / 保存为发现）
-   └─ 科研成果（发现 / 知识包 / 审核 / 发布 / 消费预览）
+   ├─ 科研成果（发现 / 知识包 / 审核 / 发布 / 消费预览）
+   └─ 研究设置（二级设置面板；不是第五个一级视图）
 ```
 
 1. **数据集**：选择快照 → 看样本量、时间窗、变量字典 → “用此快照创建分析”。
@@ -88,6 +89,8 @@
 - **分析**：分析类型切换、筛选（年级/知识模块/时间）、运行按钮（分阶段进度）、图表、AI 解读卡、“保存为发现”。
 - **成果**：发现列表（草稿/审核中/已发布）、知识包详情、审核清单（真实性/数学正确性/教学适用性）、发布按钮、消费预览（学生知识卡/教师备课参考）。
 - **右栏 Agent**：预设「解读当前分析」「提出研究假设」「检查样本与偏差」「整理为成果知识包」；自由输入；回复为结构化卡片，不展示 chain-of-thought。
+- **研究设置**：工作区内的二级设置面板（原型中作为设置视图打开），不进入一级导航计数。
+- **生产接入计划**：`docs/superpowers/plans/2026-12-04-education-research-integration.md`（已提交；状态：Task 1 契约修订完成，后续按计划执行）。
 
 原型所有交互必须真实改变界面状态（切换、筛选、运行、保存、审核、发布、toast），不做“点了没反应”的装饰。
 
@@ -98,8 +101,9 @@
 **生产提案**（不在本阶段实现）：
 
 - 8000 负责匿名聚合与脱敏（只读学生库，返回聚合数字），8300 只存研究快照/分析/成果；科研成果发布由 8000 写入 `knowledge_docs + chunks`。
-- 建议表：`edu_dataset_snapshot`、`edu_analysis_run`、`edu_finding`、`edu_knowledge_pack`、`edu_review_record`（均挂 project/tenant）。
-- 建议端点（经 8000 网关）：`/projects/{id}/edu/datasets`、`/edu/analyses`、`/edu/findings`、`/edu/knowledge-packs`、`/edu/knowledge-packs/{id}/submit-review`、`/publish`、`/consumption-preview`。
+- **表名（权威）**：`research_education_dataset`、`research_education_analysis`、`research_education_finding`、`research_education_pack`、`research_education_review`（均挂 project/tenant）。设计中的 `edu_*` 只作概念别名，不建同名表。
+- **Duplicate Capability Check**：现有 `ResearchProject` / `Session` / `Document` / `ProjectAsset` 只是一般项目与资产容器，无法承载数据集快照、分析运行、发现、知识包与审核记录；因此新增 `research_education_*` 表，而不是复用或另起通用 BI。
+- 建议端点（经 8000 网关，前缀 `/api/research-vnext/*`）：`/projects/{id}/edu/datasets`、`/projects/{id}/edu/analyses`、`/projects/{id}/edu/findings`、`/projects/{id}/edu/knowledge-packs`、`/projects/{id}/edu/knowledge-packs/{id}/review`、`/publish`、`/consumption-preview`。
 - 硬约束：只返回聚合值；小样本抑制；不返回手机号/昵称/姓名/学校；不写原始学生行；embedding 1024；发布需审核记录。
 
 ## 8. AI Agent 行为
@@ -115,7 +119,7 @@
 ## 10. 视觉基线
 
 - 继承科研端：`--rw-primary #4F46E5`、`#F8FAFC` 底、`#0F172A/#334155/#94A3B8` 文本、`#E2E8F0` 边框、13px 正文、12/16px 圆角、轻阴影。
-- 教育科研区：低饱和靛蓝渐变氛围底（学生端 `#4F46E5→#7C3AED→#06B6D4` 的低透明度版本）+ 白色数据卡 + 紧凑 SVG 图表；渐变只用于氛围、主 CTA、品牌标，不做彩色 Dashboard 首页。
+- 教育科研区：`--rw-edu-gradient-brand`（全局品牌渐变 `#4F46E5→#7C3AED→#06B6D4`）用于品牌标、主 CTA、头像、insight 强调块、进度条；氛围底可用低透明度版本；白色数据卡 + 紧凑 SVG 图表；不做彩色 Dashboard 首页。
 - 不复制学生端首页的大 Hero/彩色卡片；不出现参数表单、模型名、top-k、embedding 等内部词。
 
 ## 11. 原型交付与验收
@@ -129,12 +133,15 @@
 - 文件：`docs/research-workspace/prototypes/education-research-v1.html`
 - SHA256：`7efcc0cd33efaf37fddc398cc4fcc9589f9afa59362d4b31bdb2217adb33b8e1`
 - 大小：115,340 bytes；单文件、无外部网络依赖、双击可开。
-- 验证：真实 Chrome，1672×941 与 1440×900；研究概览 / 数据集 / 数据分析 / 科研成果 / 研究设置切换正常；快照切换、分析运行、保存发现、提交审核、发布、消费预览、Agent 预设与自由输入均能改变状态；console 0 error。
+- 验证：真实 Chrome，1672×941 与 1440×900；四个视图（研究概览 / 数据集 / 数据分析 / 科研成果）以及工作区内的「研究设置」二级面板（原型中作为设置视图打开）切换正常；快照切换、分析运行、保存发现、提交审核、发布、消费预览、Agent 预设与自由输入均能改变状态；console 0 error。
+- 版本库状态：原型与生产接入计划已随 2026-12-04 Task 1 修复提交纳入版本库，可复现。
 - 冻结规则：后续视觉/交互改动需新增版本号（v2）或在本节记录明确的变更说明；本文件作为当前视觉与交互基线。
 - 数据：注入数据；界面按产品要求不显示“模拟数据”标识；来源记录在 HTML 文件头、`prototypes/README.md` 与本文档。生产接入前不得把原型数字当作真实学情或研究证据。
 
-## 12. 需要批准
+## 12. 批准记录（2026-12-04，产品负责人）
 
-1. 批准新增第三个一级模块「教育科研」，并按 §3.3 对产品契约与视觉规范做定向修订。
-2. 批准本阶段只做 HTML 原型 + 注入数据；界面不显示“模拟数据”标识，但原型文件与设计文档标注数据来源。
-3. 批准原型范围就按四个视图 + 右栏 Agent 做，不扩展成通用 BI。
+1. **已批准**：新增第三个一级模块「教育科研」，并按 §3.3 对产品契约与视觉规范做定向修订。
+2. **已批准**：本阶段只做 HTML 原型 + 注入数据；界面不显示“模拟数据”标识，但原型文件与设计文档标注数据来源。
+3. **已批准**：原型范围就按四个视图 + 右栏 Agent 做，不扩展成通用 BI。
+
+生产接入按 `docs/superpowers/plans/2026-12-04-education-research-integration.md` 执行；本文件不再是待批准状态。

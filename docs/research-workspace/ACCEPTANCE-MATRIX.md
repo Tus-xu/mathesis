@@ -18,8 +18,10 @@
 | A6 | Research Agent 面板（两页） | `agent-read.png` / `agent-write.png` | 头/上下文 chips/Accordion/Composer 俱全；**无任何参数表单** |
 | A7 | 展开态结果卡（推导校验）与 WRITE 错误解释卡 | `card-derivation.png` / `card-latexerror.png` | 状态药丸/关键信息块/证据来源/动作行/Diff 全部到位 |
 | A8 | 编译日志栏 | `compile-log.png` | 四个 Tab + 计数药丸 + 彩色分级 + 时间戳等宽 |
-| A9 | 主色与 token 一致 | 取色报告 | 主蓝 `#0A6CFE`；无字面色值（除 token 文件） |
-| A10 | 无禁止元素 | 代码扫描 + 截图 | 无渐变/玻璃/大圆角/Emoji 装饰/Hero |
+| A9 | 主色与 token 一致 | 取色报告 | 运行时主蓝 `#4F46E5`（`research-tokens.css:15`）；`#0A6CFE` 为历史文档漂移；无字面色值（除 token 文件） |
+| A10 | 无禁止元素 | 代码扫描 + 截图 | 壳层无渐变/玻璃/大圆角/Emoji 装饰/Hero；教育科研区按 VISUAL-SPEC §7.1 判定 |
+
+> **A 区适用范围**：A1–A10 只针对 READ / WRITE / Research Agent 壳层。教育科研的视觉由 `VISUAL-SPEC §7.1` 与下方 G 区 E1–E6 判定；A10 的「无渐变」不得用于打回教育科研区已允许的品牌渐变 / 图表。
 
 ## B. READ 真实能力（宪法 §71）
 
@@ -94,21 +96,22 @@
 
 > 本节沿用计划 `2026-12-04-education-research-integration` 的 E1–E6 编号；与上文 E 区（可靠性）编号独立，引用时写「教育科研 E1」。
 > 真实数据只允许匿名聚合；`N < 30` 必须抑制；不得出现学生标识、手机号、姓名、学校或题干原文。
+> 所有端点经 8000 网关，前缀 `/api/research-vnext/*`；前端禁止直连 8300、禁止自造签名头。
 
 | # | 验收项 | 证据 | 判定 |
 |---|---|---|---|
-| E1 | 数据集快照 | `edu-dataset.png` + `GET /projects/{id}/edu/datasets` 响应 | 快照来自 8000 真实聚合（或演示环境明确 `source=demo_fixture`）；含样本量/时间窗/变量字典；无 PII；`N<30` 抑制；不足时 `insufficient=true` |
-| E2 | 分析运行 | `edu-analysis.png` + `POST /edu/analyses` 200 + 结果 JSON | 选快照 → 运行 → 真实计算与图表；分阶段进度可见；非固定图/固定文案；AI 解读带局限说明 |
-| E3 | 发现保存 | `edu-finding-saved.png` + 刷新后仍在 + DB `research_education_finding` 行 | 分析结果保存为发现（`draft`）；挂当前 project/tenant；刷新/重登仍在 |
-| E4 | 审核门 | `edu-review-gate.png` + `submit-review` / `publish` 的 4xx 响应 | 真实性/数学正确性/教学适用性三项任一 false 不可发布；审核记录落库；重复提交幂等；不可绕过 |
-| E5 | 发布来源 | `edu-publish.png` + `knowledge_docs` 行 + 消费预览 | 发布写入 8000 知识库；`source_kind=RESEARCH_OUTPUT`，非 textbook；带 evidence 与审核记录可回溯；无教材字段；幂等 |
+| E1 | 数据集快照 | `edu-dataset.png` + `GET /api/research-vnext/projects/{id}/edu/datasets` 响应 | 快照来自 8000 真实聚合（或演示环境明确 `source=demo_fixture`）；含样本量/时间窗/变量字典；无 PII；`N<30` 抑制；不足时 `insufficient=true` |
+| E2 | 分析运行 | `edu-analysis.png` + `POST /api/research-vnext/projects/{id}/edu/analyses` 200 + 结果 JSON | 选快照 → 运行 → 真实计算与图表；分阶段进度可见；非固定图/固定文案；AI 解读带局限说明 |
+| E3 | 发现保存 | `edu-finding-saved.png` + 刷新后仍在 + DB `research_education_finding` 行 + `POST /api/research-vnext/projects/{id}/edu/findings` | 分析结果保存为发现（`draft`）；挂当前 project/tenant；刷新/重登仍在 |
+| E4 | 审核门 | `edu-review-gate.png` + `POST /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}/review` / `.../publish` 的 4xx 响应 | 真实性/数学正确性/教学适用性三项任一 false 不可发布；审核记录落库；重复提交幂等；不可绕过 |
+| E5 | 发布来源 | `edu-publish.png` + `GET /api/research-vnext/projects/{id}/edu/knowledge-packs/{pack_id}/consumption-preview` + 8000 知识库写入 | 发布写入 8000 知识库；`source_kind=RESEARCH_OUTPUT`，非 textbook；带 evidence 与审核记录可回溯；无教材字段；幂等 |
 | E6 | 诚实空态 | `edu-empty.png` | 真实库 `mastery/error/submission` 为空时显示 `insufficient` 空态与下一步；不伪造数字、不把注入数据当真实证据 |
 
 ---
 
 ## 判定规则
 
-- **A 区任一项不过 → 直接打回**（视觉是用户第一诉求）。
+- **A 区（仅 READ / WRITE / Research Agent 壳层）任一项不过 → 直接打回**（视觉是用户第一诉求）；教育科研视觉按 VISUAL-SPEC §7.1 + G 区判定。
 - **B/C 区任一项无真实证据 → 判为未完成**（不得用"代码看着对"替代）。
 - 出现 §7 明令禁止项 → 打回并记录。
 - **G 区（教育科研）任一项无真实证据 → 判为未完成**；出现伪造统计、伪造引用或教材出处 → 打回。

@@ -97,6 +97,9 @@
 --rw-primary-soft:   #E5F2FE;   /* 选中行 / 导航选中 / Segmented 容器 */
 --rw-primary-softer: #F0F7FE;   /* Agent 头部底 / 项目选择器胶囊 */
 
+/* 教育科研品牌渐变（仅教育科研区使用；= 全局品牌渐变） */
+--rw-edu-gradient-brand: linear-gradient(135deg, #4F46E5 0%, #7C3AED 50%, #06B6D4 100%);
+
 /* 表面 */
 --rw-app-bg:      #F5FAFE;   /* 左栏 / 应用底色（蓝调中性色） */
 --rw-app-bg-alt:  #F4F9FD;   /* WRITE 图标轨 */
@@ -124,6 +127,8 @@
 --rw-radius-sm: 4px;  --rw-radius: 6px;  --rw-radius-md: 8px;  --rw-radius-lg: 10px;
 --rw-border-w: 1px;
 ```
+
+> **运行时事实（2026-12-04）**：`research-tokens.css:15` 的 `--rw-primary` 为 **`#4F46E5`**；本文件历史记录值 `#0A6CFE` 为文档漂移。READ / WRITE / Agent 壳层验收以运行时 token 为准；教育科研区同样使用 `--rw-primary` 与 `--rw-edu-gradient-brand`。
 
 **阴影**：极弱。卡片最多 `0 1px 2px rgba(16,24,40,.04)`；禁止大投影。
 
@@ -315,19 +320,25 @@
 
 仅「教育科研」工作区允许以下视觉，不扩散到 READ / WRITE：
 
-- 低饱和靛蓝氛围渐变：学生端 `#4F46E5 → #7C3AED → #06B6D4` 的低透明度版本，**只用于氛围底、主 CTA、品牌标**。
-- 紧凑条形图 / 环形图 / 折线图：真实数据驱动，无 3D、无装饰性渐变填充、无彩色 Dashboard 首页。
-- 卡片圆角 **12px / 16px**：仅限教育科研区的数据卡；READ / WRITE 通用容器仍遵守 ≤10px。
+- **品牌渐变别名**：`--rw-edu-gradient-brand` = 全局品牌渐变 `#4F46E5 → #7C3AED → #06B6D4`。组件仍必须通过 `var(--rw-*)` 取值，禁止写字面色值；该别名只供教育科研区使用。
+- **渐变允许范围**：品牌标 / 主 CTA / 头像 / insight 强调块 / 进度条。原型已使用完整品牌渐变，不要求降低到低透明度。
+- **氛围底**：允许低透明度渐变；图表只允许紧凑条形 / 环形 / 折线，真实数据驱动，无 3D、无装饰性渐变填充、无彩色 Dashboard 首页。
+- **圆角**：数据卡允许 **12px / 16px**；**禁止 >16px 的数据卡圆角**。READ / WRITE 通用容器仍遵守 ≤10px。
 
 仍然禁止（本例外不放开）：
 
 - 彩色 Dashboard 首页 / 把图表堆成首页
-- 玻璃拟态
+- 玻璃拟态（装饰性毛玻璃）
 - 巨大卡片
 - 品牌 Hero
 - 装饰插画 / 大量 Emoji / 卡通 AI 机器人
 
-视觉基线：`docs/research-workspace/prototypes/education-research-v1.html`（v1，2026-12-04 批准）。原型改动需新增版本号（v2）或在该设计文档 §11.1 记录变更；原型不等于生产验收证据。
+边界澄清（不属于被禁止的「玻璃拟态」）：
+
+- 壳层 / overlay 的必要 backdrop blur（下拉菜单、弹层遮罩）属于可用性处理，不是装饰性玻璃拟态。
+- 图表中表达语义的 warning→danger 色阶条（缺口语义）不是装饰性渐变；不得扩展成装饰渐变。
+
+视觉基线：`docs/research-workspace/prototypes/education-research-v1.html`（v1，2026-12-04 批准，已随本修订提交）。原型改动需新增版本号（v2）或在该设计文档 §11.1 记录变更；原型不等于生产验收证据。
 
 ---
 
