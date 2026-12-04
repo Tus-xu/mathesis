@@ -14,13 +14,22 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 const io = vi.hoisted(() => ({
   listDatasets: vi.fn(),
+  listAnalyses: vi.fn(),
+  listFindings: vi.fn(),
+  listPacks: vi.fn(),
   listProjects: vi.fn(),
   getProject: vi.fn(),
 }))
 
 vi.mock('@/features/research-workspace/api/education', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/research-workspace/api/education')>()
-  return { ...actual, listDatasets: io.listDatasets }
+  return {
+    ...actual,
+    listDatasets: io.listDatasets,
+    listAnalyses: io.listAnalyses,
+    listFindings: io.listFindings,
+    listPacks: io.listPacks,
+  }
 })
 
 vi.mock('@/features/research-workspace/api/projects', async (importOriginal) => {
@@ -35,7 +44,7 @@ import EducationOverview from '@/features/research-workspace/education/Education
 import DatasetView from '@/features/research-workspace/education/DatasetView.vue'
 import EducationWorkspace from '@/features/research-workspace/education/EducationWorkspace.vue'
 import SegmentedWorkspace from '@/features/research-workspace/shell/SegmentedWorkspace.vue'
-import type { EduDataset } from '@/features/research-workspace/api/types'
+import type { EduAnalysis, EduDataset } from '@/features/research-workspace/api/types'
 
 function makeDataset(overrides: Partial<EduDataset> = {}): EduDataset {
   return {
@@ -75,6 +84,27 @@ function freshPinia() {
   return pinia
 }
 
+function makeAnalysis(overrides: Partial<EduAnalysis> = {}): EduAnalysis {
+  return {
+    id: 'analysis-1',
+    project_id: 'p1',
+    dataset_id: 'ds-1',
+    kind: 'mastery',
+    params: {},
+    result: {
+      kind: 'mastery',
+      status: 'ok',
+      summary: '分析摘要',
+      series: [{ code: 'M1', name: '函数', mastery: 0.62, n: 412 }],
+      findings: [],
+      limitations: [],
+    },
+    status: 'ok',
+    created_at: '2026-12-03T00:00:00+00:00',
+    ...overrides,
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((r) => {
@@ -108,6 +138,9 @@ function makeEducationRouter() {
 
 beforeEach(() => {
   io.listDatasets.mockReset()
+  io.listAnalyses.mockReset()
+  io.listFindings.mockReset()
+  io.listPacks.mockReset()
   io.listProjects.mockReset()
   io.getProject.mockReset()
   freshPinia()
@@ -264,6 +297,62 @@ describe('EducationWorkspace · 侧栏导航', () => {
     expect(wrapper.find('[data-edu-view="overview"]').exists()).toBe(false)
     // 导航只挂载一个 Agent 实例（不因切换视图重建）
     expect(wrapper.findAll('[data-agent-stub]')).toHaveLength(1)
+  })
+
+  it('停在分析环节切换项目时，先重拉 datasets 再重拉该项目 analyses，不留假空态', async () => {
+    const p1 = { id: 'p1', name: '项目一', description: null, revision: 1 }
+    const p2 = { id: 'p2', name: '项目二', description: null, revision: 1 }
+    io.listProjects.mockResolvedValue([p1, p2])
+    io.getProject.mockImplementation(async (id: string) => (id === 'p2' ? p2 : p1))
+    io.listDatasets.mockImplementation(async (pid: string) => [
+      makeDataset({ id: `ds-${pid}`, project_id: pid, name: `${pid} 快照` }),
+    ])
+    io.listAnalyses.mockImplementation(async (pid: string) => [
+      makeAnalysis({
+        id: `analysis-${pid}`,
+        project_id: pid,
+        dataset_id: `ds-${pid}`,
+        result: {
+          kind: 'mastery',
+          status: 'ok',
+          summary: `${pid} 的分析摘要`,
+          series: [],
+          findings: [],
+          limitations: [],
+        },
+      }),
+    ])
+
+    const pinia = freshPinia()
+    const router = makeEducationRouter()
+    await router.push('/research-workspace/p1/education')
+
+    const wrapper = mount(EducationWorkspace, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          GlobalHeader: { template: '<header data-edu-header-stub />' },
+          ResearchAgentPanel: { template: '<aside data-agent-stub />' },
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper.findAll('[data-edu-nav]')[2].trigger('click')
+    await flushPromises()
+    expect(io.listAnalyses).toHaveBeenLastCalledWith('p1')
+    expect(wrapper.text()).toContain('p1 的分析摘要')
+
+    await router.push('/research-workspace/p2/education')
+    await flushPromises()
+    await flushPromises()
+
+    expect(io.listDatasets).toHaveBeenCalledWith('p2')
+    expect(io.listAnalyses).toHaveBeenCalledWith('p2')
+    expect(useEducationStore().loaded).toBe(true)
+    expect(wrapper.find('[data-edu-view="analysis"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('p2 的分析摘要')
+    expect(wrapper.text()).not.toContain('样本不足，先积累数据')
   })
 })
 

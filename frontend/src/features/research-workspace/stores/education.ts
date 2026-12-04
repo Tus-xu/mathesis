@@ -321,6 +321,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     loading,
     error,
     loaded,
+    activeProjectId,
     readyDatasets,
     currentDataset,
     selectedDatasetId,

@@ -377,6 +377,98 @@ describe('AnalysisView · 运行分析、错误优先与 Agent 解读', () => {
     expect(io.createAnalysis).not.toHaveBeenCalled()
   })
 
+  it('分析结果按自身 dataset_id 标注数据集与样本量，不冒用当前数据集', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    const currentDataset = makeDataset({
+      id: 'ds-a',
+      name: '当前快照 A',
+      sample_size: 100,
+      updated_at: '2026-11-20T00:00:00+00:00',
+    })
+    const analysisDataset = makeDataset({
+      id: 'ds-b',
+      name: '历史快照 B',
+      sample_size: 900,
+      updated_at: '2026-11-01T00:00:00+00:00',
+    })
+    store.datasets = [currentDataset, analysisDataset]
+    store.loaded = true
+    store.analyses = [makeAnalysis({ dataset_id: 'ds-b' })]
+
+    io.postChatMessage.mockResolvedValue({
+      session_id: 's-1',
+      reply: { id: 'm-1', role: 'assistant', text: '解读如下。' },
+      timeline: [],
+    })
+
+    const wrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    // currentDataset 仍是 A，但结果 / 历史必须按 analysis.dataset_id = B 显示。
+    expect(store.currentDataset?.id).toBe('ds-a')
+    expect(wrapper.get('[data-test="result-dataset"]').text()).toContain('历史快照 B')
+    expect(wrapper.get('[data-test="history-dataset"]').text()).toContain('历史快照 B')
+
+    await wrapper.get('[data-test="interpret"]').trigger('click')
+    await flushPromises()
+
+    const message = io.postChatMessage.mock.calls[0][1].message as string
+    expect(message).toContain('历史快照 B')
+    expect(message).toContain('N=900')
+    expect(message).not.toContain('当前快照 A')
+    expect(message).not.toContain('N=100')
+  })
+
+  it('数据集加载失败后重试先恢复 datasets，再加载 analyses，不永久卡在 loading', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.loaded = false
+    store.error = { code: 'E500', status: 500, message: 'AI 服务暂时不可用', retryable: true }
+
+    io.listDatasets.mockResolvedValue([makeDataset()])
+    io.listAnalyses.mockResolvedValue([])
+
+    const wrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+
+    await wrapper.get('[data-edu-error] button').trigger('click')
+    await flushPromises()
+
+    expect(io.listDatasets).toHaveBeenCalledWith('p1')
+    expect(io.listAnalyses).toHaveBeenCalledWith('p1')
+    expect(store.loaded).toBe(true)
+    expect(store.error).toBeNull()
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('正在读取研究数据')
+    expect(wrapper.find('[data-test="run-analysis"]').exists()).toBe(true)
+  })
+
+  it('年级 / 时间筛选在 v1 禁用并明确标注未使用，不制造过滤假象', async () => {
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.datasets = [makeDataset()]
+    store.loaded = true
+
+    const wrapper = mount(AnalysisView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="grade-select"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="window-select"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('v1 暂未使用年级 / 时间筛选')
+  })
+
   it('错误先于 insufficient 空态渲染', async () => {
     const pinia = freshPinia()
     const store = useEducationStore()

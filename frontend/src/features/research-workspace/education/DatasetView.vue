@@ -340,7 +340,8 @@ function reload(): void {
 
 onMounted(() => {
   if (!props.autoLoad || !props.projectId) return
-  if (store.loaded || store.loading || store.error) return
+  // 失败后重新挂载也允许自动重试：error 不再是阻断条件，否则重试只能靠手点。
+  if (store.loaded || store.loading) return
   void store.loadDatasets(props.projectId)
 })
 

@@ -68,19 +68,21 @@
           </button>
         </div>
 
-        <label class="rw-analysis__field">
+        <label class="rw-analysis__field" title="v1 暂未使用年级筛选">
           <span>年级</span>
-          <select v-model="grade" data-test="grade-select" :disabled="running">
+          <select v-model="grade" data-test="grade-select" disabled>
             <option v-for="option in GRADE_OPTIONS" :key="option" :value="option">{{ option }}</option>
           </select>
         </label>
 
-        <label class="rw-analysis__field">
+        <label class="rw-analysis__field" title="v1 暂未使用时间筛选">
           <span>时间</span>
-          <select v-model="timeWindow" data-test="window-select" :disabled="running">
+          <select v-model="timeWindow" data-test="window-select" disabled>
             <option v-for="option in WINDOW_OPTIONS" :key="option" :value="option">{{ option }}</option>
           </select>
         </label>
+
+        <span class="rw-analysis__note">v1 暂未使用年级 / 时间筛选；分析基于当前快照全量聚合。</span>
 
         <button
           type="button"
@@ -98,8 +100,8 @@
         <section class="rw-edu-card rw-analysis__result">
           <div class="rw-edu-card__head">
             <h3>分析结果</h3>
-            <span v-if="selectedAnalysis" class="rw-edu-card__hint">
-              {{ kindLabel(resultKind) }} · {{ current.name }}
+            <span v-if="selectedAnalysis" class="rw-edu-card__hint" data-test="result-dataset">
+              {{ kindLabel(resultKind) }} · {{ selectedAnalysisDataset?.name || '数据集未标注' }}
             </span>
             <button
               type="button"
@@ -169,6 +171,9 @@
                 <b>{{ kindLabel(asKind(item.result.kind) || item.kind) }}</b>
                 <span>{{ item.result.summary }}</span>
               </span>
+              <small class="rw-analysis__dataset" data-test="history-dataset">
+                {{ datasetForAnalysis(item)?.name || '数据集未标注' }}
+              </small>
               <small>{{ fmtDate(item.created_at) }}</small>
               <span class="rw-analysis__pill" :class="item.status === 'ok' ? 'is-ok' : 'is-warning'">
                 {{ item.status === 'ok' ? '已完成' : '样本不足' }}
@@ -266,6 +271,22 @@ const result = computed(() => selectedAnalysis.value?.result ?? null)
 const resultKind = computed<EduAnalysisKind | null>(
   () => asKind(result.value?.kind) ?? selectedAnalysis.value?.kind ?? null,
 )
+
+/**
+ * 分析所属数据集：按 `analysis.dataset_id` 解析，绝不把 dataset B 的结果标成
+ * 当前 dataset A 的名称 / 样本量；只有内存中找不到该数据集时才回落到 current。
+ */
+function datasetForAnalysis(item: EduAnalysis | null) {
+  const id = item?.dataset_id
+  if (id) {
+    const found = store.datasets.find((ds) => ds.id === id)
+    if (found) return found
+  }
+  return current.value
+}
+
+const selectedAnalysisDataset = computed(() => datasetForAnalysis(selectedAnalysis.value))
+
 const series = computed<Array<Record<string, unknown>>>(() =>
   Array.isArray(result.value?.series) ? result.value.series : [],
 )
@@ -278,7 +299,7 @@ const resultInsufficient = computed(
 const canInterpret = computed(
   () =>
     !!selectedAnalysis.value &&
-    !!current.value &&
+    !!selectedAnalysisDataset.value &&
     !resultInsufficient.value &&
     !agent.chatPending,
 )
@@ -316,6 +337,7 @@ function selectAnalysis(item: EduAnalysis): void {
 async function run(): Promise<void> {
   if (running.value || !current.value) return
   running.value = true
+  // grade / time 在 Task 3 v1 引擎中不参与计算；参数仍按契约持久化，但 UI 已标注未使用。
   const params: Record<string, unknown> = { window: timeWindow.value }
   if (grade.value !== '全部年级') params.grade = grade.value
 
@@ -330,11 +352,12 @@ async function run(): Promise<void> {
 
 /**
  * 让 Agent 解读：复用既有会话通道（agent.ask → postChatMessage），回复进入现有线程。
+ * 数据集 / 样本量必须取自**该分析自己的 dataset_id**，而不是当前选择；
  * 消息只带 kind、样本量与聚合摘要，禁止学生标识 / 作答原文。
  */
 async function interpret(): Promise<void> {
   const analysis = selectedAnalysis.value
-  const dataset = current.value
+  const dataset = selectedAnalysisDataset.value
   if (!analysis || !dataset || !canInterpret.value) return
 
   const typeCode = analysis.result.kind || analysis.kind
@@ -347,24 +370,35 @@ async function interpret(): Promise<void> {
   await agent.ask(props.projectId, message)
 }
 
-function reload(): void {
-  if (props.projectId) void store.loadAnalyses(props.projectId)
+/**
+ * 进入视图 / 切项目时的加载顺序：**先恢复 datasets，再加载 analyses**。
+ * 否则 datasets 加载失败被 analyses 的成功响应清掉 error 后，`loaded=false`
+ * 会让视图永久停在 loading（重试也无出口）。
+ */
+async function boot(pid: string): Promise<void> {
+  booting.value = true
+  // 同项目已加载则复用；切项目（activeProjectId 不同）必须重拉，防止旧 loaded=true
+  // 让 loadAnalyses 的 beginProject 清空 datasets 后停在永久 loading。
+  if (!store.loaded || store.activeProjectId !== pid) await store.loadDatasets(pid)
+  if (store.loaded) await store.loadAnalyses(pid)
+  booting.value = false
 }
 
-onMounted(async () => {
+async function reload(): Promise<void> {
+  if (!props.projectId) return
+  await boot(props.projectId)
+}
+
+onMounted(() => {
   if (!props.autoLoad || !props.projectId) return
-  booting.value = true
-  const tasks: Promise<unknown>[] = [store.loadAnalyses(props.projectId)]
-  if (!store.loaded) tasks.push(store.loadDatasets(props.projectId))
-  await Promise.all(tasks)
-  booting.value = false
+  void boot(props.projectId)
 })
 
 watch(
   () => props.projectId,
   (pid) => {
     if (!props.autoLoad || !pid) return
-    void store.loadAnalyses(pid)
+    void boot(pid)
   },
 )
 </script>
@@ -526,6 +560,15 @@ watch(
 .rw-analysis__field select:hover {
   border-color: var(--rw-border-strong);
 }
+.rw-analysis__field select:disabled {
+  color: var(--rw-text-3);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.rw-analysis__note {
+  color: var(--rw-text-3);
+  font-size: var(--rw-fs-xs);
+}
 .rw-analysis__kinds {
   display: inline-flex;
   gap: 3px;
@@ -649,6 +692,11 @@ watch(
   font-family: var(--rw-font-mono);
   font-size: var(--rw-fs-xs);
   white-space: nowrap;
+}
+.rw-analysis__history-row small.rw-analysis__dataset {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rw-analysis__pill {
   display: inline-flex;

@@ -135,8 +135,6 @@
               </section>
             </div>
           </section>
-
-          <ConsumptionPreview :pack="selectedPack" />
         </template>
 
         <template v-else-if="selectedFinding">
@@ -212,6 +210,9 @@
         </section>
       </aside>
     </div>
+
+    <!-- 消费预览横跨整行：详情列较窄时不把两张消费卡压成竖排字。 -->
+    <ConsumptionPreview v-if="selectedPack" :pack="selectedPack" class="rw-findings__preview" />
   </section>
 </template>
 
@@ -667,7 +668,7 @@ watch(
 .rw-findings__steps li {
   margin: 4px 0;
 }
-@media (max-width: 1400px) {
+@media (max-width: 1600px) {
   .rw-findings {
     grid-template-columns: 258px minmax(0, 1fr);
   }
@@ -682,5 +683,8 @@ watch(
   .rw-findings__review {
     grid-column: 1;
   }
+}
+.rw-findings__preview {
+  margin-top: 12px;
 }
 </style>

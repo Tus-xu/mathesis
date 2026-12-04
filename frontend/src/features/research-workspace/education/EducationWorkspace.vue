@@ -120,6 +120,15 @@ function rememberLocation(pid: string, mode: ResearchMode): void {
   }
 }
 
+/** 按当前环节加载其真实列表；项目切换后必须重放，避免 beginProject 清空后留下假空态。 */
+function loadSectionData(pid: string, section: EducationSection = active.value): Promise<unknown> {
+  if (section === 'analysis') return education.loadAnalyses(pid)
+  if (section === 'findings') {
+    return Promise.all([education.loadFindings(pid), education.loadPacks(pid)])
+  }
+  return Promise.resolve()
+}
+
 async function loadProject(pid: string): Promise<void> {
   if (!pid) return
   agent.setContext({ mode: 'education' })
@@ -129,6 +138,8 @@ async function loadProject(pid: string): Promise<void> {
     project.open(pid),
     education.loadDatasets(pid),
   ])
+  // datasets 先恢复（beginProject 会清空旧项目数据）；当前若停在分析/成果，重拉对应列表。
+  await loadSectionData(pid)
 }
 
 onMounted(() => {
@@ -193,11 +204,7 @@ function onNavigate(section: EducationSection): void {
   const pid = projectId.value
   if (!pid) return
   // 分析与成果依赖各自列表：进入该环节时按真实项目管理器加载（不提前、不重复建模）。
-  if (section === 'analysis') {
-    void education.loadAnalyses(pid)
-  } else if (section === 'findings') {
-    void Promise.all([education.loadFindings(pid), education.loadPacks(pid)])
-  }
+  void loadSectionData(pid, section)
 }
 
 function onSelectProject(id: string): void {
