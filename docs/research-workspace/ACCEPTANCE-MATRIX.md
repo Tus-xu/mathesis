@@ -90,6 +90,20 @@
 | F5 | 反模式扫描 | `test/platform/p01AntiPatternScan.test.ts` 不退化 |
 | F6 | 无 key 提交 | 提交前 masked secret 扫描 |
 
+## G. 教育科研（Education Research，有边界第三工作区；验收编号 E1–E6）
+
+> 本节沿用计划 `2026-12-04-education-research-integration` 的 E1–E6 编号；与上文 E 区（可靠性）编号独立，引用时写「教育科研 E1」。
+> 真实数据只允许匿名聚合；`N < 30` 必须抑制；不得出现学生标识、手机号、姓名、学校或题干原文。
+
+| # | 验收项 | 证据 | 判定 |
+|---|---|---|---|
+| E1 | 数据集快照 | `edu-dataset.png` + `GET /projects/{id}/edu/datasets` 响应 | 快照来自 8000 真实聚合（或演示环境明确 `source=demo_fixture`）；含样本量/时间窗/变量字典；无 PII；`N<30` 抑制；不足时 `insufficient=true` |
+| E2 | 分析运行 | `edu-analysis.png` + `POST /edu/analyses` 200 + 结果 JSON | 选快照 → 运行 → 真实计算与图表；分阶段进度可见；非固定图/固定文案；AI 解读带局限说明 |
+| E3 | 发现保存 | `edu-finding-saved.png` + 刷新后仍在 + DB `research_education_finding` 行 | 分析结果保存为发现（`draft`）；挂当前 project/tenant；刷新/重登仍在 |
+| E4 | 审核门 | `edu-review-gate.png` + `submit-review` / `publish` 的 4xx 响应 | 真实性/数学正确性/教学适用性三项任一 false 不可发布；审核记录落库；重复提交幂等；不可绕过 |
+| E5 | 发布来源 | `edu-publish.png` + `knowledge_docs` 行 + 消费预览 | 发布写入 8000 知识库；`source_kind=RESEARCH_OUTPUT`，非 textbook；带 evidence 与审核记录可回溯；无教材字段；幂等 |
+| E6 | 诚实空态 | `edu-empty.png` | 真实库 `mastery/error/submission` 为空时显示 `insufficient` 空态与下一步；不伪造数字、不把注入数据当真实证据 |
+
 ---
 
 ## 判定规则
@@ -97,4 +111,5 @@
 - **A 区任一项不过 → 直接打回**（视觉是用户第一诉求）。
 - **B/C 区任一项无真实证据 → 判为未完成**（不得用"代码看着对"替代）。
 - 出现 §7 明令禁止项 → 打回并记录。
+- **G 区（教育科研）任一项无真实证据 → 判为未完成**；出现伪造统计、伪造引用或教材出处 → 打回。
 - 每轮验收输出：通过项 / 打回项（附截图路径与差异描述）/ 下轮修复清单。
