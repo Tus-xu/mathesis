@@ -16,9 +16,9 @@
 
     <div class="ix-ei-board">
       <input
-        ref="inputRef" v-model="latex" class="ix-ei-input" data-soc-expr-input=""
+        ref="inputRef" :value="latex" class="ix-ei-input" data-soc-expr-input=""
         maxlength="200" :placeholder="placeholder" :disabled="disabled"
-        @input="emit('edit')" @keydown.enter.prevent="submit"
+        @input="onInput" @keydown.enter.prevent="submit"
       />
       <div v-if="previewText" class="ix-ei-preview" data-soc-expr-preview="">
         <span class="ix-ei-preview-label">预览</span>
@@ -38,6 +38,7 @@
 import { computed, ref } from 'vue'
 import LatexText from '@/components/LatexText.vue'
 import SymbolPalette from '@/components/chat/SymbolPalette.vue'
+import { normalizeCompactLatex, wrapMathOnce } from '@/utils/latex'
 
 const props = defineProps({
   /** sgv4 §4.1 expr_input spec：{prompt, keypad:[...], skeleton?}（_answers 后端剥离） */
@@ -53,11 +54,15 @@ const promptText = computed(() => String(props.spec?.prompt || '').trim())
 const skeletonText = computed(() => String(props.spec?.skeleton || '').trim())
 const placeholder = computed(() => promptText.value ? '用下面的符号键把式子写出来' : '把这一步的式子写出来')
 
-/** 把裸 LaTeX 包成行内数学；已有 $ 定界符时保持原样。 */
+/** 学生手写 √3 / 紧凑 LaTeX 统一归一，KaTeX 只吃规范形式。 */
+function normaliseRadicals(value) {
+  return normalizeCompactLatex(value)
+    .replace(/√\s*\(([^)]+)\)/g, '\\sqrt{$1}')
+    .replace(/√\s*([0-9A-Za-z])/g, '\\sqrt{$1}')
+}
+/** 把裸 LaTeX 包成恰好一对 $...$；落单定界符不会进入渲染器。 */
 function mathText(value) {
-  const text = String(value || '').trim()
-  if (!text) return ''
-  return text.includes('$') ? text : `$${text}$`
+  return wrapMathOnce(normaliseRadicals(value))
 }
 const previewText = computed(() => mathText(latex.value))
 
@@ -72,6 +77,25 @@ const keypadKeys = computed(() => {
 const INSERT_MAP = { '√': '√(', 'sqrt': '√(' }
 const inputRef = ref(null)
 const latex = ref('')
+
+/** 输入层轻量归一：把键盘/模型常见的 LaTeX 源显示为人类符号。 */
+function normaliseInput(value) {
+  return String(value ?? '')
+    .replace(/\\sqrt\s*\{([^{}]+)\}/g, '√$1')
+    .replace(/\\sqrt\s*([0-9A-Za-z])/g, '√$1')
+    .replace(/\\(?=\d)/g, '√')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\^?circ\b/g, '°')
+    .replace(/\\circ\b/g, '°')
+    .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '($1)/($2)')
+}
+function onInput(ev) {
+  const raw = ev?.target?.value ?? ''
+  const next = normaliseInput(raw)
+  if (raw !== next && ev?.target) ev.target.value = next
+  latex.value = next
+  emit('edit')
+}
 
 function tapKey(p) {
   if (props.disabled) return
@@ -96,7 +120,7 @@ function clearAll() {
 const canSubmit = computed(() => !!latex.value.trim() && !props.disabled)
 function submit() {
   if (!canSubmit.value) return
-  emit('submit', { latex: latex.value.trim() })
+  emit('submit', { latex: normaliseRadicals(latex.value).trim() })
 }
 defineExpose({ focus: () => inputRef.value?.focus() })
 </script>

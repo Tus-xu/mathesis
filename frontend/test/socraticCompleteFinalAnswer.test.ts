@@ -20,6 +20,22 @@ describe('SocraticCompleteCard final answer formatting', () => {
     expect(w.text()).toContain('最小正周期')
   })
 
+  it('does not render truncated TeX milestone labels or swallow text after a closed $', () => {
+    const card = {
+      goals: [
+        { id: 'm1', label: '代入双曲线方程得 $$((a+3c)/(2a))^', status: 'done' },
+        { id: 'm2', label: '$x$ 的定义域为全体实数', status: 'done' },
+      ],
+      completed: true,
+      status: 'complete',
+    }
+    const w = mount(SocraticCompleteCard, { props: { card } })
+    expect(w.text()).toContain('代入双曲线方程得')
+    expect(w.text()).not.toContain('$$')
+    expect(w.text()).not.toContain('((a+3c)')
+    expect(w.text()).toContain('定义域为全体实数')
+  })
+
   it('strips solver aligned/& wrappers instead of showing raw TeX source', () => {
     const card = {
       final_answer:

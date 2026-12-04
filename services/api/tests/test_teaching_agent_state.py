@@ -10,6 +10,7 @@ from app.skills.socratic_solver.teaching_agent.state import (
     ENGINE,
     SCHEMA_VERSION,
     add_evidence,
+    display_milestone_label,
     evaluate_finish,
     load_state,
     mark_revealed,
@@ -136,6 +137,18 @@ def test_final_answer_closes_single_remaining_equation_mismatch():
         student_message="完整结论：F(-c,0)，A(a,0)，|FA|=a+c，|AP|=√3(a+c)，代入得 3e^3+2e^2-5e-4=0，由 e>1 得 e=4/3。",
     )
     assert gate3 == {"allowed": True, "status": "complete", "missing": []}
+
+
+def test_display_milestone_label_strips_truncated_tex():
+    # 旧 fallback 的 assertion[:40] 会得到未闭合 TeX；展示层只留中文语义。
+    assert display_milestone_label(
+        r"代入双曲线方程得 $\frac{(a+3c)^2}{4a^2}-...$",
+        "第4步",
+    ).startswith("代入双曲线方程得")
+    assert display_milestone_label("$$((a+3c)/(2a))^", "第4步") == "第4步"
+    assert display_milestone_label("确定焦点与离心率定义", "第1步") == "确定焦点与离心率定义"
+    # 数学片段被剥掉后只剩连接词/标点：不能当里程碑名。
+    assert display_milestone_label("中，故，，从而", "第3步") == "第3步"
 
 
 def test_add_evidence_requires_existing_milestone_and_real_message_id():

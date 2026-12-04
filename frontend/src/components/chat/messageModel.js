@@ -7,6 +7,8 @@
  *   未知事件类型一律静默忽略（向前兼容铁律）。
  */
 
+import { normalizeCompactLatex, wrapMathOnce } from '../../utils/latex'
+
 let seq = 0
 
 /**
@@ -441,8 +443,8 @@ export const CARD_ZH = {
   socratic_backtrack: '知识回溯',
   socratic_knowledge: '知识卡',
   socratic_complete: '引导完成',
-  // 完整学习旅程状态卡（Task 7）：阶段/进度/真实原因 + 可操作入口
-  journey_status: '学习旅程',
+  // 知识点精学状态卡（Task 7）：阶段/进度/真实原因 + 可操作入口
+  journey_status: '知识点精学',
 }
 
 /** sgv3（CHAIN-DESIGN §5 形式总表）：九种免打字交互形式中文名（信封壳徽标/摘要前缀）
@@ -476,10 +478,11 @@ export const FORM_ZH = {
 /** 交互作答回显：裸 LaTeX/公式交给 MarkdownView 的 $...$ 行内公式，避免用户气泡显示源码。 */
 function clozeAnswerText(value) {
   const text = String(value ?? '').trim()
-  if (!text || text.includes('$')) return text
+  if (!text) return text
+  const normalized = normalizeCompactLatex(text)
   // 纯中文选项（上/下/正/负）和普通文字不进数学模式；只有真含公式记号才包 $。
-  if (!/[\\^_=]|\\[A-Za-z]|√/.test(text)) return text
-  return `$${text}$`
+  if (!/[\\^_=]|\\[A-Za-z]|√|π|°/.test(normalized)) return text
+  return wrapMathOnce(normalized)
 }
 
 export function summarizeInteraction(form, spec, payload) {
@@ -574,7 +577,8 @@ export function summarizeInteraction(form, spec, payload) {
     }
     case 'expr_input': {
       const latex = String(p.latex || '').trim()
-      return latex ? `[式子] ${clozeAnswerText(latex)}` : '[式子] 已提交'
+      // 学生提交的公式直接显示，不加系统日志式前缀；空提交才用中性文案。
+      return latex ? clozeAnswerText(latex) : '已提交'
     }
     default:
       return `[${FORM_ZH[form] || form || '作答'}] 已提交`

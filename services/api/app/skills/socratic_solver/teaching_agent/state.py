@@ -123,6 +123,48 @@ def _text(value: Any) -> str:
     return ""
 
 
+def _display_label(value: Any, fallback: str) -> str:
+    """里程碑展示名：去掉数学片段/未闭合 TeX，只保留可读中文短名。
+
+    参考解 assertion 常包含 ``$$...$$``；直接 ``[:40]`` 会把公式截成
+    ``$$((a+3c)/(2a))^`` 这类残片。展示层只取公式外的语义文字，完整事实仍
+    保留在 required_facts，不影响完成闸门。
+    """
+    text = _text(value)
+    if not text:
+        return fallback
+    for pattern in (
+        r"\$\$.*?\$\$",
+        r"\$[^$]+\$",
+        r"\\\[.*?\\\]",
+        r"\\\(.*?\\\)",
+    ):
+        text = re.sub(pattern, " ", text, flags=re.S)
+    if "$" in text:
+        text = text.split("$", 1)[0]
+    text = re.sub(r"\\[A-Za-z]+", " ", text)
+    text = re.sub(r"[{}^_]+", " ", text)
+    text = re.sub(r"(?:，|,|：|:)?(?:则|即|故|所以|因此|从而|且|并|于是)+$", "", text)
+    text = re.sub(r"\s+", " ", text).strip(" ：:，,。;；")
+    if text.startswith("取") and "轴上方" in text:
+        return "确定点的位置"
+    # 去掉连接词/虚词后没有实质语义（如“中，故，，从而”），回退到第 N 步，
+    # 不把标点残渣当成里程碑名展示。
+    core = re.sub(
+        r"[其中由因为所以故从而即则得且并于是这那个的了在有是为，,。；;：:、\s]",
+        "",
+        text,
+    )
+    if len(core) < 3:
+        return fallback
+    return text[:40]
+
+
+def display_milestone_label(value: Any, fallback: str) -> str:
+    """公开的里程碑展示名清洗入口（报告/前端复用同一规则）。"""
+    return _display_label(value, fallback)
+
+
 def _as_int(value: Any, default: int, *, minimum: int | None = None) -> int:
     try:
         number = int(value)
@@ -777,7 +819,7 @@ def _validated_proposal(
     sub_id = _text(item.get("sub_question_id")) or default_sub_id
     if known_sub_ids and sub_id not in known_sub_ids:
         sub_id = default_sub_id
-    label = _text(item.get("label")) or f"里程碑 {position}"
+    label = _display_label(item.get("label"), f"里程碑 {position}")
     facts_raw = item.get("required_facts")
     facts: list[str] = []
     indices: set[int] = set()
@@ -835,7 +877,7 @@ def _fallback_milestones(steps: list[dict], sub_questions: list[dict]) -> list[d
             {
                 "id": f"m{index + 1}",
                 "sub_question_id": _sub_id_for_assertion(assertion, sub_questions),
-                "label": assertion[:40] or f"第{index + 1}步",
+                "label": _display_label(assertion, f"第{index + 1}步"),
                 "required_facts": [assertion],
                 "status": "open",
                 "assistance": "independent",
@@ -952,7 +994,7 @@ async def seed_milestones(
                 {
                     "id": "",
                     "sub_question_id": _sub_id_for_assertion(assertion, sub_questions),
-                    "label": assertion[:40],
+                    "label": _display_label(assertion, f"第{index + 1}步"),
                     "required_facts": [assertion],
                     "status": "open",
                     "assistance": "independent",

@@ -941,6 +941,25 @@ async def test_knowledge_card_returns_none_without_content(monkeypatch):
     assert await knowledge_card.build_card(FakeCtx(), st, {"query": "sinx 的零点"}, None) is None
 
 
+def test_auto_knowledge_request_only_once_at_journey_open():
+    st = ta_state.new_state("双曲线离心率")
+    first = ta_engine._auto_knowledge_request(st, False)
+    assert first is not None and first["query"]
+    assert ta_engine._auto_knowledge_request(st, False) is None
+    other = ta_state.new_state("双曲线离心率")
+    assert ta_engine._auto_knowledge_request(other, True) is None
+
+
+def test_auto_knowledge_relevance_blocks_wrong_conic_topic():
+    problem = "已知双曲线 x^2/a^2-y^2/b^2=1 的离心率"
+    assert ta_engine._knowledge_relevant_to_problem(
+        {"title": "抛物线的定义", "body_md": "到焦点与准线距离相等"}, problem
+    ) is False
+    assert ta_engine._knowledge_relevant_to_problem(
+        {"title": "双曲线的定义", "body_md": "到两焦点距离之差的绝对值为 2a"}, problem
+    ) is True
+
+
 def test_infer_knowledge_request_from_natural_card_intent():
     st = make_plan()["ta"]
     st["focus"] = "椭圆 a,b,c 关系"
@@ -953,6 +972,17 @@ def test_infer_knowledge_request_from_natural_card_intent():
     assert ta_engine._should_emit_knowledge(output, "给我一个卡片", True, st) is True
 
 
+def test_parse_design_json_repairs_latex_escapes():
+    raw = (
+        '{"form":"expr_input","prompt":"化简","spec":'
+        '{"expected":"\\frac{4}{3}","hint":"\\sin x"}}'
+    )
+    data = ta_engine._parse_design_json(raw)
+    assert data is not None
+    assert data["spec"]["expected"] == r"\frac{4}{3}"
+    assert data["spec"]["hint"] == r"\sin x"
+
+
 def test_fallback_interaction_when_designer_returns_nothing():
     output = ta_engine.contracts.TurnOutput(
         reply_md="回到刚才那一步：φ 要同时满足两个条件，你试着定一下 φ 是多少？",
@@ -963,6 +993,24 @@ def test_fallback_interaction_when_designer_returns_nothing():
     assert interaction.form == "expr_input"
     assert interaction.prompt.endswith("？")
     assert interaction.allow_text_fallback is True
+
+
+def test_fallback_interaction_recognises_imperative_math_actions():
+    output = ta_engine.contracts.TurnOutput(
+        reply_md="请判断下列结论是否正确。",
+        assessment=ta_engine.contracts.Assessment(status="attempt", observed="fallback"),
+    )
+    interaction = ta_engine._fallback_interaction(output)
+    assert interaction is not None and interaction.form == "expr_input"
+    assert interaction.prompt.endswith("。")
+
+
+def test_fallback_interaction_skips_demo_or_close_turn():
+    output = ta_engine.contracts.TurnOutput(
+        reply_md="以上是完整解答，本题到这里就收口了。",
+        assessment=ta_engine.contracts.Assessment(status="attempt", observed="fallback"),
+    )
+    assert ta_engine._fallback_interaction(output) is None
 
 
 def test_fallback_interaction_not_emitted_without_question():

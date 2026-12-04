@@ -242,6 +242,19 @@ describe('sgv4 ExprInput last_resort 式子输入 + SymbolPalette', () => {
     expect(w.emitted('edit')!.length).toBeGreaterThanOrEqual(3)
   })
 
+  it('ExprInput：非法 \\3 显示为 √3，提交时归一为 \\sqrt{3}', async () => {
+    const w = mount(ExprInput, {
+      props: { spec: { prompt: '写出 P 的坐标', keypad: ['a', 'c', '+', '-', '(', ')', '√', '3'] } },
+    })
+    const input = w.find('input')
+    await input.setValue('(-(a+c)/2, \\3(a+c)/2)')
+    expect((input.element as HTMLInputElement).value).toContain('√3')
+    expect(w.text()).not.toContain('\\3')
+    await w.find('.ix-submit').trigger('click')
+    const payload = w.emitted('submit')![0][0] as { latex: string }
+    expect(payload.latex).toContain('\\sqrt{3}')
+  })
+
   it('ExprInput：keypad 缺失走防御缺省集（不回退裸输入），空值禁提交', async () => {
     const w = mount(ExprInput, { props: { spec: { prompt: '写出来' } } })
     expect(w.findAll('.ix-as-key').length).toBeGreaterThan(5)
@@ -273,7 +286,7 @@ describe('sgv4 FORM_ZH / summarizeInteraction 五新形式', () => {
     expect(summarizeInteraction('numline', {}, { drops: [{ id: 't1', x: 1.2 }] })).toBe('[数轴] t1=1.2')
     expect(summarizeInteraction('figure_probe', {}, { picked: [{ x: 2, y: 0 }] })).toBe('[探点] (2, 0)')
     expect(summarizeInteraction('figure_slider', {}, { values: { a: 1.5 }, trials: 3 })).toBe('[滑块] a=1.5（试探 3 次）')
-    expect(summarizeInteraction('expr_input', {}, { latex: '(x-4)(x+4)' })).toBe('[式子] (x-4)(x+4)')
+    expect(summarizeInteraction('expr_input', {}, { latex: '(x-4)(x+4)' })).toBe('(x-4)(x+4)')
     expect(
       summarizeInteraction('cloze', {}, { blanks: { b1: String.raw`x_0=-\frac{a^2k}{\sqrt{a^2k^2+b^2}}`, b2: '正' } }),
     ).toBe(String.raw`[填空] $x_0=-\frac{a^2k}{\sqrt{a^2k^2+b^2}}$ · 正`)

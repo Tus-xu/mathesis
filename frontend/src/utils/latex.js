@@ -14,6 +14,42 @@ export function wrapBareLatex(text, { inline = false } = {}) {
 }
 
 /**
+ * 紧凑/非法 LaTeX 归一化（模型与符号键盘常见产物）：
+ *   \3 → √3      sqrt{3} → \sqrt{3}      \sqrt3 → \sqrt{3}
+ *   \frac43 → \frac{4}{3}                ^circ/\circ → ^\circ
+ * 只改渲染前的文本，不改后端判答事实；用于 LatexText / Markdown / ExprInput 统一入口。
+ */
+export function normalizeCompactLatex(text) {
+  let s = String(text ?? '')
+  if (!s) return s
+  // 不带反斜杠的 sqrt（SymbolPalette 的显示值）
+  s = s.replace(/(^|[^\\])sqrt\s*\{([^{}]+)\}/gi, '$1\\sqrt{$2}')
+  s = s.replace(/(^|[^\\])sqrt\s*([0-9A-Za-z])/gi, '$1\\sqrt{$2}')
+  // \sqrt3 / \sqrt 3 → \sqrt{3}
+  s = s.replace(/\\sqrt\s*([0-9A-Za-z])(?![0-9A-Za-z])/g, '\\sqrt{$1}')
+  // 非法 \3（在数学语境里几乎都是 √3）
+  s = s.replace(/\\(\d)(?![0-9A-Za-z])/g, '\\sqrt{$1}')
+  // 紧凑 frac
+  s = s.replace(/\\frac\s*([0-9A-Za-z])\s*([0-9A-Za-z])/g, '\\frac{$1}{$2}')
+  // ^circ / \circ（缺少反斜杠或多余空格）
+  s = s.replace(/\^circ\b/gi, '^\\circ').replace(/(^|[^\\])circ\b/gi, '$1\\circ')
+  return s
+}
+
+/**
+ * 把一段值稳定包成恰好一对 $...$：先剥掉所有已有定界符（含落单的 $ / $$），
+ * 避免 `$$x+1` / `$x+1` 这类值进入 marked-katex 后原样显示或吞正文。
+ */
+export function wrapMathOnce(value) {
+  const s = normalizeCompactLatex(value)
+    .replace(/\$+$/g, '')
+    .replace(/\$\$/g, '$')
+    .replace(/\$/g, '')
+    .trim()
+  return s ? `$${s}$` : ''
+}
+
+/**
  * 嵌套/碎片化 $ 定界符归一化（题库 AGIEval/GAOKAO-Bench 原始语料治理）。
  * 病灶样例（DB 实拍）：
  *   $(x $\sqrt{y}$-y $\sqrt{x}$)^{4}$          → $(x \sqrt{y}-y \sqrt{x})^{4}$

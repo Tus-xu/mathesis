@@ -178,6 +178,7 @@ def _context_payload(
     judge_result: dict | None = None,
     history_meta: dict | None = None,
     include_recent_turns: bool = True,
+    profile_text: str = "",
 ) -> dict:
     problem = st.get("problem")
     problem = problem if isinstance(problem, dict) else {}
@@ -281,6 +282,12 @@ def _context_payload(
             "教材切片": pack_chunks,
             "知识图谱前置": pack_kg,
         }
+    if profile_text:
+        payload["学情画像（服务端真实数据）"] = profile_text
+        payload["学情使用纪律"] = (
+            "据此调整步子、提示深度和例子；不要机械念画像，不要虚构掌握度/错题；"
+            "学生本轮的实际作答优先于画像。"
+        )
     if include_recent_turns:
         payload["最近对话"] = [
             {"role": _text(item.get("role")), "text": _text(item.get("text"))}
@@ -304,6 +311,7 @@ def build_messages(
     judge_result: dict | None = None,
     history: list[dict] | None = None,
     history_meta: dict | None = None,
+    profile_text: str = "",
 ) -> list[dict]:
     """构建单回合模型消息。
 
@@ -328,6 +336,7 @@ def build_messages(
         judge_result=judge_result,
         history_meta=history_meta,
         include_recent_turns=not history_messages,
+        profile_text=profile_text,
     )
     system_content = (
         _system_prompt()

@@ -150,11 +150,18 @@ const steps = computed(() => (Array.isArray(props.card.steps) ? props.card.steps
 
 // 后端 label 可能被截断，留下未闭合的 $；去掉奇数个定界符，避免整行原样显示 TeX。
 function safeLabel(value) {
-  const text = String(value ?? '')
+  let text = String(value ?? '')
+  // $$ 先折叠成 $，只有“奇数个 $”才说明存在未闭合数学段；从最后一个 $ 截断，
+  // 不能按 /\$[^$]*$/ 删除闭合 $ 之后的所有中文（会吞掉正常正文）。
+  text = text.replace(/\$\$/g, '$')
   const dollars = (text.match(/\$/g) || []).length
-  if (dollars % 2 === 0) return text
-  const last = text.lastIndexOf('$')
-  return last > 0 ? text.slice(0, last).trim() : text.replace(/\$/g, '')
+  if (dollars % 2 === 1) {
+    const last = text.lastIndexOf('$')
+    text = last > 0 ? text.slice(0, last).trim() : text.replace(/\$/g, '')
+  }
+  // 清理由截断留下的尾部 TeX 残渣（\frac{...、^、{ 等），不碰正文内部。
+  text = text.replace(/(?:\\[A-Za-z]*|[\^_{}(\\])\s*$/, '').trim()
+  return text || '目标'
 }
 
 // 多小问最终答案是“一整段”时，KaTeX 会把它渲染成一个不可换行的行内公式，
