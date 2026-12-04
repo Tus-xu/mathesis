@@ -67,6 +67,14 @@ function makePack(overrides: Partial<EduPack> = {}): EduPack {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
   io.rwGet.mockReset()
@@ -193,6 +201,61 @@ describe('education store · 错误映射', () => {
     expect(store.error?.message).toBe('AI 服务暂时不可用。你的论文已保存。')
     expect(store.error?.retryable).toBe(true)
   })
+
+  it('加载失败且 datasets 为空 → insufficient=false（错误不等于「样本不足」）', async () => {
+    io.rwGet.mockRejectedValue(new RvApiError(mapResearchError({ code: 500, status: 500 })))
+    const store = useEducationStore()
+
+    expect(store.insufficient).toBe(false) // 初始未加载
+    await store.loadDatasets('p1')
+
+    expect(store.datasets).toEqual([])
+    expect(store.error).not.toBeNull()
+    expect(store.insufficient).toBe(false)
+    expect(store.loaded).toBe(false)
+  })
+})
+
+describe('education store · 项目切换与迟到响应', () => {
+  it('A 项目响应迟到 → 不覆盖 B 项目状态', async () => {
+    const a = deferred<{ items: EduDataset[] }>()
+    const b = deferred<{ items: EduDataset[] }>()
+    io.rwGet.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise)
+    const store = useEducationStore()
+
+    const loadA = store.loadDatasets('A')
+    const loadB = store.loadDatasets('B')
+    // 切到 B 时先清空 A 的状态。
+    expect(store.datasets).toEqual([])
+
+    b.resolve({ items: [makeDataset({ id: 'ds-b', project_id: 'B' })] })
+    await loadB
+    a.resolve({ items: [makeDataset({ id: 'ds-a', project_id: 'A' })] })
+    await loadA
+
+    expect(store.datasets).toEqual([makeDataset({ id: 'ds-b', project_id: 'B' })])
+    expect(store.error).toBeNull()
+  })
+
+  it('切换项目会清空旧项目的 analyses / findings / packs', async () => {
+    io.rwGet
+      .mockResolvedValueOnce({ items: [makeDataset()] })
+      .mockResolvedValueOnce({ items: [{ id: 'a-1', project_id: 'A' }] })
+      .mockResolvedValueOnce({ items: [] })
+    const store = useEducationStore()
+
+    await store.loadDatasets('A')
+    await store.loadAnalyses('A')
+    expect(store.datasets).toHaveLength(1)
+    expect(store.analyses).toHaveLength(1)
+
+    await store.loadDatasets('B')
+
+    expect(store.datasets).toEqual([])
+    expect(store.analyses).toEqual([])
+    expect(store.findings).toEqual([])
+    expect(store.packs).toEqual([])
+  })
 })
 
 describe('education store · 审核与发布', () => {
@@ -233,5 +296,21 @@ describe('education store · 审核与发布', () => {
     expect(key.length).toBeGreaterThanOrEqual(8)
     expect(store.packs[0].knowledge_doc_id).toBe('kd-1')
     expect(store.packs[0].status).toBe('published')
+  })
+
+  it('publishPack 409 → 先重拉 packs 再报错（UI 看到权威状态）', async () => {
+    io.rwPost.mockRejectedValue(new RvApiError(mapResearchError({ code: 409, status: 409 })))
+    io.rwGet.mockResolvedValue({ items: [makePack({ status: 'published', knowledge_doc_id: 'kd-canonical' })] })
+    const store = useEducationStore()
+    store.packs = [makePack({ status: 'approved' })]
+
+    const result = await store.publishPack('p1', 'pack-1')
+
+    expect(result).toBeNull()
+    expect(io.rwGet).toHaveBeenCalledWith('/projects/p1/edu/knowledge-packs')
+    expect(store.packs).toHaveLength(1)
+    expect(store.packs[0].status).toBe('published')
+    expect(store.packs[0].knowledge_doc_id).toBe('kd-canonical')
+    expect(store.error?.status).toBe(409)
   })
 })

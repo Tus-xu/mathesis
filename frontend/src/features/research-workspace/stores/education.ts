@@ -3,9 +3,12 @@
  *
  * Pinia setup 写法，与 `stores/project.ts` 一致：
  *   - 错误经 `toRvError` 收敛为**中文人话** `RvError`，由视图渲染诚实空态；
- *   - `insufficient` 只表达「数据不足」：数据集为空，或全部返回 `status="insufficient"`；
+ *   - `insufficient` 只在**成功加载后**为 true：数据集为空，或全部返回
+ *     `status="insufficient"`；初始 / 加载失败**不得**读成「样本不足」；
  *     **禁止**用占位数字冒充样本 / 结论；
- *   - 写动作成功后**就地更新**本地状态，无需重拉列表。
+ *   - 切换项目时清空教育科研状态，并丢弃旧项目迟到的响应（防串项目覆盖）；
+ *   - 写动作成功后**就地更新**本地状态，无需重拉列表；发布 409 时先重拉知识包，
+ *     让 UI 看到服务端权威状态。
  */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -43,25 +46,55 @@ export const useEducationStore = defineStore('rw.education', () => {
 
   const loading = ref(false)
   const error = ref<RvError | null>(null)
+  /** 至少成功加载过一次数据集；初始 / 失败状态不得伪装成「数据不足」。 */
+  const loaded = ref(false)
+  /** 当前教育科研上下文所属项目；用于切项目清理与迟到响应丢弃。 */
+  const activeProjectId = ref<string | null>(null)
 
   /**
-   * 数据是否不足以支撑任何结论。空列表与「全部 insufficient」都为 true；
-   * 不在此处补任何默认数值（宪法：禁止占位数字）。
+   * 数据是否不足以支撑任何结论。只有**成功加载**（`loaded && !error`）后，
+   * 空列表或「全部 insufficient」才为 true；不在此处补任何默认数值。
    */
   const insufficient = computed(
     () =>
-      datasets.value.length === 0 ||
-      datasets.value.every((d) => d.status === 'insufficient'),
+      loaded.value &&
+      error.value === null &&
+      (datasets.value.length === 0 ||
+        datasets.value.every((d) => d.status === 'insufficient')),
   )
 
+  /** 切换到新项目：清空教育科研状态，避免 A 项目的图表出现在 B 项目里。 */
+  function beginProject(projectId: string) {
+    if (activeProjectId.value === projectId) return
+    activeProjectId.value = projectId
+    datasets.value = []
+    analyses.value = []
+    findings.value = []
+    packs.value = []
+    error.value = null
+    loaded.value = false
+  }
+
+  /** 响应回来时项目已切换 → 丢弃（防旧项目覆盖新项目状态）。 */
+  function isStale(projectId: string): boolean {
+    return activeProjectId.value !== projectId
+  }
+
   async function loadDatasets(projectId: string): Promise<EduDataset[]> {
+    beginProject(projectId)
     loading.value = true
     error.value = null
     try {
-      datasets.value = await listDatasets(projectId)
-      return datasets.value
+      const items = await listDatasets(projectId)
+      if (isStale(projectId)) return []
+      datasets.value = items
+      loaded.value = true
+      return items
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) {
+        error.value = toRvError(e)
+        loaded.value = false
+      }
       return []
     } finally {
       loading.value = false
@@ -77,6 +110,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     try {
       const created = await createDatasetApi(projectId, input)
       datasets.value = [...datasets.value, created]
+      loaded.value = true
       return created
     } catch (e) {
       error.value = toRvError(e)
@@ -87,13 +121,16 @@ export const useEducationStore = defineStore('rw.education', () => {
   }
 
   async function loadAnalyses(projectId: string): Promise<EduAnalysis[]> {
+    beginProject(projectId)
     loading.value = true
     error.value = null
     try {
-      analyses.value = await listAnalyses(projectId)
-      return analyses.value
+      const items = await listAnalyses(projectId)
+      if (isStale(projectId)) return []
+      analyses.value = items
+      return items
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toRvError(e)
       return []
     } finally {
       loading.value = false
@@ -119,13 +156,16 @@ export const useEducationStore = defineStore('rw.education', () => {
   }
 
   async function loadFindings(projectId: string): Promise<EduFinding[]> {
+    beginProject(projectId)
     loading.value = true
     error.value = null
     try {
-      findings.value = await listFindings(projectId)
-      return findings.value
+      const items = await listFindings(projectId)
+      if (isStale(projectId)) return []
+      findings.value = items
+      return items
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toRvError(e)
       return []
     } finally {
       loading.value = false
@@ -151,13 +191,16 @@ export const useEducationStore = defineStore('rw.education', () => {
   }
 
   async function loadPacks(projectId: string): Promise<EduPack[]> {
+    beginProject(projectId)
     loading.value = true
     error.value = null
     try {
-      packs.value = await listPacks(projectId)
-      return packs.value
+      const items = await listPacks(projectId)
+      if (isStale(projectId)) return []
+      packs.value = items
+      return items
     } catch (e) {
-      error.value = toRvError(e)
+      if (!isStale(projectId)) error.value = toRvError(e)
       return []
     } finally {
       loading.value = false
@@ -229,7 +272,10 @@ export const useEducationStore = defineStore('rw.education', () => {
       }
       return result
     } catch (e) {
-      error.value = toRvError(e)
+      const rv = toRvError(e)
+      // 409 = 状态冲突（未审核通过 / 已在别处发布）：先重拉权威状态再报错。
+      if (rv.status === 409) await loadPacks(projectId)
+      error.value = rv
       return null
     } finally {
       loading.value = false
@@ -243,6 +289,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     packs,
     loading,
     error,
+    loaded,
     insufficient,
     loadDatasets,
     createDataset,
