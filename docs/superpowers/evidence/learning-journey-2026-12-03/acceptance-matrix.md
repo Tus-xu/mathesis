@@ -48,6 +48,20 @@
 | PR-19 | 课堂/知识卡圆锥曲线图形准确、可拖动 | `FigureConicInteractive` 左右支分离测试；`video/stills/05-classroom-conic.png` 第 3 页双支双曲线、渐近线、焦点、焦半径、定义式读数 | PASS |
 | PR-20 | 完整学习旅程录屏（无配音） | `video/journey-full-chain.mp4` 3:14.88，1440×900；标题→引导 4/4→课堂 8 页→变式→判答→报告；无课堂重试卡 | PASS |
 
+
+## 2026-12-04 引导式精学 UX 整改
+
+| ID | 需求 | 证据 | 状态 |
+|---|---|---|---|
+| UX-01 | 公式不再显示截断 TeX / `【式子】` 前缀 | `ux-audit-2026-12-04-r6/step-06.png` 用户气泡只显示公式；完成卡/报告 final answer 渲染；`test_display_milestone_label...`、`latexCompact.test.ts` | PASS |
+| UX-02 | 每个引导步骤都有可作答卡 | r6 step-01–14 均有式子/选择卡；step-06 完整示范后仍出现“化简 x_P”卡；重复失败不再清空卡 | PASS |
+| UX-03 | 知识卡可见且主题正确 | r6 step-01 首屏折叠知识卡「从双曲线定义接离心率」+ 教材引用；相关性闸门阻断“抛物线定义”误召回 | PASS |
+| UX-04 | 产品名称改为“知识点精学” | ChatInput/JourneyStatusCard/后端 API 文案；r6 step-01 与报告截图 | PASS |
+| UX-05 | 准备课堂有真实动画/阶段 | r6 prep samples：规划课堂结构 → 生成课堂页面 3/8 → 生成课堂练习；`prep-early.png`、`prep-late.png` | PASS |
+| UX-06 | 学情注入并可见 | r6 卡显示“已结合学情 · 近7天错题3道”；TA state `learning_profile_text` 落库；r6 报告 | PASS |
+| UX-07 | 报告有本题回顾 | `report-completed.png`：题干、核心方法、关键步骤、最终答案、知识点 chips | PASS |
+| UX-08 | 整改后课堂整链路可进入完成 | r6 第 6 页被 `failed_pages:1` 金标门拦下，仅显示重试课堂；未在本次整改后完成一次干净课堂 | PARTIAL |
+
 ## 已知限制
 
 - 课堂内容密集页需页内滚动（D6）；教材标签重复（D7）；plot2d 图例原始表达式（D8）；图片会话标题泛化（D9）。

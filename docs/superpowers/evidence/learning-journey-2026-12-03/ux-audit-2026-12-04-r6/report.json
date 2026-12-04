@@ -1,0 +1,626 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "先把 |FA| 用 a、c 表示出来式子输入F 是左焦点 (-c,0)，A 是右顶点 (a,0)，写出 |FA| 关于 a、c 的表达式ac+-()|=清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 2,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "等腰三角形 FA=FP 中，底角相等，先求出顶角 ∠AFP 的度数式子输入已知 ∠FAP=30°，且 FA=FP，求 ∠AFP 的度数（填数字，单位度）0123456789°清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 3,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "顶角 120°、两腰为 a+c 的等腰三角形，求底边 |AP| 关于 a、c 的表达式式子输入写出 |AP| 关于 a、c 的表达式（用余弦定理或顶角拆分均可）ac+-sqrt{3}√‾()^2·清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 4,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "用 |AP|=√3(a+c) 和方向向量 (-√3/2, ±1/2) 求 P 的坐标式子输入已知 A(a,0)，AP 方向取 (-√3/2, 1/2)，|AP|=√3(a+c)，写出 P 的坐标（用 a、c 表示，取上方分支）acsqrt{3}/+-()dfrac{}{}left(right)清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 5,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "先算 AP 向量的两个分量：分别写出 √3(a+c)·(-√3/2) 和 √3(a+c)·(±1/2) 的结果式子输入写出两个分量（用 a、c 表示）ac+-()sqrt{3}dfrac{}{}±23清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 6,
+      "forms": [
+        {
+          "form": "expr_input",
+          "prompt": "把 x_P 化简出来：a - 3(a+c)/2 等于多少？式子输入化简 x_P = a - 3(a+c)/2（用 a、c 表示）ac+-()/23清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 7,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 8,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "按导师要求，用 c=ea 把 x_P 写成只含 a、e 的形式。式子输入已知 x_P = (-a-3c)/2，且 c=ea，请写出 x_P（用 a 和 e 表示）ae+-a/b()321清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 9,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "按导师要求，把 c=ea 代入 x_P=(-a-3c)/2，写成 a 乘一个含 e 的式子。式子输入写出 x_P 的表达式（用 a 和 e 表示）ae+-()a/b123清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 10,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "把 c=ea 代入 x_P=(-a-3c)/2，分子合并同类项后，x_P 等于多少？式子输入写出 x_P（用 a 和 e 表示）ae+-()a/b123清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 11,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "先只做代入后的第一项：把 x_P 的表达式平方后除以 a²，用 e 表示。式子输入(x_P²)/(a²) = ?（用 e 表示，x_P=-((3e+1)a)/(2)）e+-()^2/341清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 12,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "照刚才的格式，写出代入后第二项 y_P²/b² 用 e 表示的结果。式子输入已知 y_P=±(√3(e+1)a)/2，b²=(e²-1)a²，写出 y_P²/b²（用 e 表示）e+-1234()/^√清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 13,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "把两项合起来，写出代入后的关于 e 的方程（先不用解）。式子输入代入 x_P²/a² - y_P²/b² = 1 后得到的关于 e 的方程e+-()^2/=134清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    },
+    {
+      "step": 14,
+      "forms": [
+        {
+          "form": "cloze",
+          "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+          "inputValue": ""
+        },
+        {
+          "form": "expr_input",
+          "prompt": "按导师说的，两边同乘 4(e²−1) 去分母，把整理后的方程写出来。式子输入写出两边乘 4(e²−1) 去分母后的方程（不用解）e+-*^()=134清空写好了",
+          "inputValue": ""
+        }
+      ],
+      "choices": 0,
+      "knowledge": [
+        "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+      ],
+      "profile": "已结合学情 近 7 天错题 3 道",
+      "prep": "",
+      "cards": [
+        {
+          "milestone": "guiding",
+          "stage": "AI 正在一步步引导你解这道题",
+          "buttons": [
+            "pause",
+            "exit"
+          ]
+        }
+      ],
+      "complete": false,
+      "streaming": false
+    }
+  ],
+  "knowledgeSeen": 14,
+  "profile": "已结合学情 近 7 天错题 3 道",
+  "prep": [
+    {
+      "t": 0,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 1,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 2,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 3,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 4,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 5,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 6,
+      "text": "正在规划课堂结构正在读取原题与教材证据…"
+    },
+    {
+      "t": 7,
+      "text": "正在生成课堂页面已生成 0 / 8 页"
+    },
+    {
+      "t": 8,
+      "text": "正在生成课堂页面已生成 0 / 8 页"
+    },
+    {
+      "t": 9,
+      "text": "正在生成课堂页面已生成 1 / 8 页"
+    },
+    {
+      "t": 10,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 11,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 12,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 13,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 14,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 15,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 16,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 17,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 18,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 19,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 20,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 21,
+      "text": "正在生成课堂页面已生成 2 / 8 页"
+    },
+    {
+      "t": 22,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 23,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 24,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 25,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 26,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 27,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 28,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 29,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 30,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 31,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 32,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 33,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 34,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 35,
+      "text": "正在生成课堂页面已生成 3 / 8 页"
+    },
+    {
+      "t": 36,
+      "text": "正在生成课堂练习已生成 3 / 8 页"
+    }
+  ],
+  "errors": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "guidedCompletedAfterNudge": true,
+  "final": {
+    "forms": [
+      {
+        "form": "cloze",
+        "prompt": "P 的坐标已写出，按导师要求把它代入双曲线方程，先看左边第一项化简成什么。填空补全xP2a2−yP2b2=(3e+12)200−3(e+1)2400=1\\dfrac{x_P^2}{a^2}-\\dfrac{y_P^2}{b^2}=\\dfrac{\\left(\\dfrac{3e+1}{2}\\right)^2}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b1}{\\boxed{\\phantom{00}}}}}-\\dfrac{\\dfrac{3(e+1)^2}{4}}{\\htmlClass{ix-cz-mathblank}{\\htmlData{cz-blank=b2}{\\boxed{\\phantom{00}}}}}=1a2xP2​​−b2yP2​​=00​(23e+1​)2​−00​43(e+1)2​​=10/2 空已填填好了",
+        "inputValue": ""
+      },
+      {
+        "form": "expr_input",
+        "prompt": "按导师说的，先试整数根：把能让三次式等于 0 的那个 e 值写出来。式子输入试 e=1 或 e=2，哪个是 9e³+6e²−15e−12=0 的根？写出这个 e 值。1234567890e+-()清空写好了",
+        "inputValue": ""
+      }
+    ],
+    "choices": 0,
+    "knowledge": [
+      "π知识回溯 · AI 即时补课从双曲线定义接上离心率教材引用展开卡在离心率定义，需先回到双曲线标准方程与定义中的 a、c 意义。 课程图谱双曲线的简单几何性质双曲线的定义知识链 · 按需补课1先看标准方程中的 a、c教材前置知识2回到距离差的定义教材前置知识3类比椭圆中的 e教材前置知识先讲最少必要的一层，再回到题目。第 1 层双曲线的标准方程先看懂，再自己写一遍焦点在 xxx 轴时标准方程为 x"
+    ],
+    "profile": "已结合学情 近 7 天错题 3 道",
+    "prep": "",
+    "cards": [
+      {
+        "milestone": "guiding",
+        "stage": "AI 正在一步步引导你解这道题",
+        "buttons": []
+      },
+      {
+        "milestone": "classroom_pending",
+        "stage": "正在为你准备个性化课堂",
+        "buttons": [
+          "retry-classroom",
+          "pause",
+          "exit"
+        ]
+      }
+    ],
+    "complete": true,
+    "streaming": false
+  }
+}
