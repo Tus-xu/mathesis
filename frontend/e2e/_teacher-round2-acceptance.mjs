@@ -11,6 +11,8 @@ const OUT = path.join(ROOT, 'docs/superpowers/evidence/teacher-prep-student-alig
 const BASE = process.env.BASE || 'http://127.0.0.1:5178'
 const PHONE = process.env.PHONE || '13800001007'
 const SESSION = process.env.SESSION || 'd25c4077-367d-4a14-a6c1-82e47d18c622'
+// 每次运行画不同的像素，确保走真实“新资产”路径，而不是同一 SHA 的幂等命中。
+const RUN_VARIANT = Date.now() % 997
 fs.mkdirSync(OUT, { recursive: true })
 
 const evidence = {
@@ -117,13 +119,14 @@ async function removeAllAttachments() {
   }
 }
 
-async function drawOn(selector, points = 12) {
+async function drawOn(selector, points = 12, variant = 0) {
   const box = await page.locator(selector).boundingBox()
   if (!box) throw new Error(`${selector} 不可见`)
-  const x0 = box.x + box.width * 0.18
-  const y0 = box.y + box.height * 0.62
-  const x1 = box.x + box.width * 0.82
-  const y1 = box.y + box.height * 0.36
+  const wobble = ((RUN_VARIANT + variant * 31) % 17) / 17
+  const x0 = box.x + box.width * (0.16 + wobble * 0.03)
+  const y0 = box.y + box.height * (0.58 + wobble * 0.05)
+  const x1 = box.x + box.width * 0.84
+  const y1 = box.y + box.height * (0.34 + wobble * 0.03)
   await page.mouse.move(x0, y0)
   await page.mouse.down()
   for (let i = 1; i <= points; i++) {
@@ -157,14 +160,20 @@ try {
   await shot('r2-02-composer-attachment')
 
   const pageBefore = await page.locator('.pc-deck__item, [data-testid="studio-slide-thumb"]').count().catch(() => 0)
-  await page.locator('.pc-composer__input').fill('请把这张图插入到第 9 页「练一练」，作为课堂练习的示意图。')
+  await page.locator('.pc-composer__input').fill('请把这张图插入到第 4 页「描点作正弦曲线与五点法」，作为作图步骤的示意图。')
   await page.getByRole('button', { name: '发送给 AI' }).click()
+  // 只认“最后一条 AI 消息”，避免历史消息让断言假通过。
   await page.waitForFunction(
-    () => document.body.innerText.includes('已把绘图插入'),
+    () => {
+      const nodes = [...document.querySelectorAll('.pc-msg--ai')]
+      const last = nodes[nodes.length - 1]
+      return !!last && /已把绘图插入第 4 页/.test(last.textContent || '')
+    },
     { timeout: 90000 },
   )
   await page.waitForTimeout(1200)
-  check('studio-drawing-inserted-message', true)
+  const lastAi = await page.locator('.pc-msg--ai').last().innerText()
+  check('studio-drawing-inserted-message', lastAi.includes('已把绘图插入第 4 页'), lastAi.slice(0, 160))
   check('studio-attachment-cleared', (await page.locator('[data-testid="composer-attachments"] .pc-composer__attachment').count()) === 0)
   await shot('r2-03-sent-inserted')
 
@@ -212,8 +221,8 @@ try {
   await page.waitForTimeout(1800)
   const items = page.locator('.pc-deck__item')
   const n = await items.count()
-  if (n >= 9) {
-    await items.nth(8).click()
+  if (n >= 8) {
+    await items.nth(7).click()
     await page.waitForTimeout(600)
   }
   await shot('r2-08-editor-before')
@@ -222,7 +231,7 @@ try {
   await page.locator('[data-testid="mxd-board-tab-free"]').click()
   await page.waitForSelector('[data-testid="mxd-free-board"]', { timeout: 10000 })
   await page.waitForTimeout(500)
-  await drawOn('[data-testid="mxd-free-board"]')
+  await drawOn('[data-testid="mxd-free-board"]', 12, 2)
   await page.locator('[data-testid="mxd-free-insert"]').click()
   await page.waitForFunction(
     () => document.body.innerText.includes('绘图已插入当前页') || document.body.innerText.includes('绘图已替换当前页图形'),

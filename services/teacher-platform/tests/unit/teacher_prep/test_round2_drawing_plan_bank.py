@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from app.domains.bank.real_exam_router import _map_item, _map_type
 from app.teacher_prep.conversation.drawing_insert import resolve_drawing_target
+from app.teacher_prep.specs.lesson_plan_figures import reconcile_plan_figures
 from app.teacher_prep.specs.lesson_plan_schema import LessonPlanFigure
 
 
@@ -47,6 +48,30 @@ def test_lesson_plan_figure_validates_anchor_and_sha():
             height=1,
             anchor_stage="wizard",
         )
+
+
+def test_reconcile_plan_figures_removes_replaced_slide_images_only():
+    def fig(asset_id: str, slide_id: str | None):
+        return LessonPlanFigure(
+            asset_id=asset_id,
+            object_key=f"lesson-plans/s1/{asset_id}.png",
+            sha256="a" * 64,
+            width=1280,
+            height=960,
+            anchor_stage="new_content",
+            source_slide_id=slide_id,
+        )
+
+    slides = [
+        SimpleNamespace(id="s1", assets=["a1"]),
+        SimpleNamespace(id="s2", assets=["a2"]),
+    ]
+    kept, removed = reconcile_plan_figures(
+        [fig("a1", "s1"), fig("stale", "s1"), fig("a3", None), fig("a2", "s2")],
+        slides,
+    )
+    assert [f.asset_id for f in kept] == ["a1", "a3", "a2"]
+    assert removed == 1
 
 
 def test_real_exam_mapping_preserves_provenance_and_type():

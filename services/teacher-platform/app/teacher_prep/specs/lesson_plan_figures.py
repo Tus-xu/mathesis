@@ -60,6 +60,26 @@ async def _deck_for_session(session: AsyncSession, session_id: uuid.UUID) -> tup
     return row, spec_edit.load_spec(row)
 
 
+def reconcile_plan_figures(
+    figures: list[LessonPlanFigure], slides: list[Any]
+) -> tuple[list[LessonPlanFigure], int]:
+    """移除“源页仍存在、但图片已被替换”的旧图；源页已删除时保留（防 deck 删除失联）。"""
+    current_assets = {
+        str(getattr(slide, "id", "") or ""): {str(a) for a in (getattr(slide, "assets", None) or [])}
+        for slide in slides
+        if getattr(slide, "id", None)
+    }
+    kept: list[LessonPlanFigure] = []
+    removed = 0
+    for fig in figures:
+        slide_id = getattr(fig, "source_slide_id", None)
+        if slide_id and slide_id in current_assets and fig.asset_id not in current_assets[slide_id]:
+            removed += 1
+            continue
+        kept.append(fig)
+    return kept, removed
+
+
 async def sync_deck_figures_to_plan(
     session: AsyncSession,
     *,
@@ -117,25 +137,29 @@ async def sync_deck_figures_to_plan(
                 )
             )
             existing_assets.add(str(asset_id))
-    if not added:
-        return {"added": 0, "skipped": skipped, "revision": plan_row.revision}
+    kept, removed = reconcile_plan_figures(spec.figures, deck_spec.slides)
+    if not added and not removed:
+        return {"added": 0, "removed": 0, "skipped": skipped, "revision": plan_row.revision}
     from datetime import UTC, datetime
     from .lesson_plan_schema import ChangeLogEntry
 
     next_revision = plan_row.revision + 1
+    summary = f"同步 {len(added)} 张 PPT 图片到教案"
+    if removed:
+        summary += f"，移除 {removed} 张已被替换的图片"
     new_changelog = [
         *spec.change_log,
         ChangeLogEntry(
             revision=next_revision,
             ts=datetime.now(UTC),
             kind="patch",
-            summary=f"同步 {len(added)} 张 PPT 图片到教案",
+            summary=summary,
         ),
     ]
     new_spec = spec.model_copy(
         update={
             "revision": next_revision,
-            "figures": [*spec.figures, *added],
+            "figures": [*kept, *added],
             "change_log": new_changelog,
         }
     )
@@ -146,10 +170,15 @@ async def sync_deck_figures_to_plan(
         spec=new_spec,
         kind="patch",
         base_revision=plan_row.revision,
-        summary=f"同步 {len(added)} 张 PPT 图片到教案",
+        summary=summary,
         actor_id=actor_id,
     )
-    return {"added": len(added), "skipped": skipped, "revision": next_revision}
+    return {
+        "added": len(added),
+        "removed": removed,
+        "skipped": skipped,
+        "revision": next_revision,
+    }
 
 
 def _is_uuid(value: str) -> bool:

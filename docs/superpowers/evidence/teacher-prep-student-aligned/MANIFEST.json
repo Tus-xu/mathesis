@@ -87,11 +87,22 @@
       {
         "file": "round2/teacher-prep-round2-plan-with-figures.pdf",
         "kind": "pdf",
-        "bytes": 240163,
-        "sha256": "a9f6909f6759f81c5df895880c43c6a770963554e032bfc3672bda976d3f23fc",
+        "bytes": 358896,
+        "sha256": "21fb439368a7fc6ed403983270aa2e3ef5285f6b087753b0f6e13365bc5a8b5a",
+        "pages": 6,
+        "embedded_images": 6,
+        "openable": true,
+        "note": "run f（6 图，导出后 revision 已过期一次）"
+      },
+      {
+        "file": "round2/teacher-prep-round2-plan-after-reconcile.pdf",
+        "kind": "pdf",
+        "bytes": 299488,
+        "sha256": "f49465e3190eb8f05d2a02aaf787a687854ef5818f9942c1c615839c0600fbf6",
         "pages": 5,
-        "embedded_images": 4,
-        "openable": true
+        "embedded_images": 5,
+        "openable": true,
+        "note": "同步裁剪旧图后的最终教案 PDF"
       }
     ],
     "screenshots": [
@@ -121,17 +132,18 @@
       "round2/r2-23-plan-figures-view.png"
     ],
     "tests": {
-      "backend": "1417 passed, 18 skipped",
+      "backend": "1418 passed, 18 skipped",
       "frontend": "129 files / 1296 tests passed",
       "typecheck": "passed",
-      "build": "passed"
+      "build": "passed",
+      "browser": "acceptance: 1 expected 409 export revision conflict retried by UI; after sync revision refresh fix, focused sync -> 200, export -> 200, no 409"
     },
     "session_facts": {
-      "deck_revision": 21,
+      "deck_revision": 23,
       "deck_slides": 10,
       "deck_assets": 5,
-      "plan_revision": 6,
-      "plan_figures": 4,
+      "plan_revision": 9,
+      "plan_figures": 5,
       "drawing_insert_api": "POST /prep/conversations/{sid}/drawing-insert -> 200",
       "real_exam_total": 901,
       "real_exam_imported": "qb:3f8899bd-6136-4719-9e2d-4697b1f7ddb1"
@@ -139,8 +151,8 @@
     "known_limitations": [
       "手写公式“识别为公式”仍是固定样例演示，未接入真实 OCR；本轮以“插入笔迹图片”作为可用路径。",
       "课件渲染层每页只展示 1 张资产，因此插入采用替换语义（编辑器会确认）；旧图仍保留在 asset 记录中但不显示。",
-      "教案 figures 为追加/幂等同步：同一页替换图片后，旧图仍保留在教案图带中（复制字节的设计取舍）。",
-      "答疑题目解析来自学生端题库原数据，个别公式定界符不完整时 KaTeX 会按容错渲染，未清洗上游文本。"
+      "答疑题目解析来自学生端题库原数据，个别公式定界符不完整时 KaTeX 会按容错渲染，未清洗上游文本。",
+      "教案图带在同步时会移除“源页仍存在但图片已被替换”的旧图；源页被删除时保留（防 deck 删除失联）。"
     ]
   }
 }

@@ -12,12 +12,24 @@ const SESSION = process.env.SESSION || 'd25c4077-367d-4a14-a6c1-82e47d18c622'
 fs.mkdirSync(OUT, { recursive: true })
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  deviceScaleFactor: 1,
+  acceptDownloads: true,
+})
 const page = await context.newPage()
 page.on('console', (m) => {
   if (m.type() === 'error') console.error('console:', m.text().slice(0, 300))
 })
 const errors = []
+const report = {}
+const api = []
+page.on('response', (r) => {
+  const url = r.url()
+  if (url.includes('/lesson-plan/sync-figures') || url.includes('/exports')) {
+    api.push({ url: url.replace(BASE, ''), status: r.status(), method: r.request().method() })
+  }
+})
 
 async function shot(name) {
   const file = path.join(OUT, `${name}.png`)
@@ -67,6 +79,10 @@ try {
   await page.goto(`${BASE}/teacher-v3/prep/w/${SESSION}/planedit`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.pc-doc', { timeout: 45000 })
   await page.waitForTimeout(1500)
+  const before = await page.locator('[data-section="figures"] img').count()
+  await page.getByRole('button', { name: '同步图片' }).click()
+  await page.waitForTimeout(2500)
+  const after = await page.locator('[data-section="figures"] img').count()
   await page.locator('[data-section="figures"]').scrollIntoViewIfNeeded()
   await page.waitForFunction(
     () => {
@@ -76,11 +92,29 @@ try {
     { timeout: 30000 },
   )
   await shot('r2-23-plan-figures-view')
+
+  // 同步后 revision 必须已刷新：导出应一次 200，不再出现 409。
+  await page.getByRole('button', { name: '导出', exact: true }).first().click()
+  await page.waitForSelector('[role="dialog"][aria-label="导出课件与教案"]', { timeout: 15000 })
+  const planCard = page.locator('.pc-export__card', { hasText: '教案 PDF' })
+  await planCard.getByRole('button', { name: '开始导出' }).click()
+  const downloadBtn = planCard.getByRole('button', { name: '下载文件' })
+  await downloadBtn.waitFor({ state: 'visible', timeout: 180000 })
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    downloadBtn.click(),
+  ])
+  const pdfPath = path.join(OUT, 'teacher-prep-round2-plan-after-reconcile.pdf')
+  await download.saveAs(pdfPath)
+  Object.assign(report, { before, after, pdf_bytes: fs.statSync(pdfPath).size, api })
 } catch (e) {
   errors.push(e instanceof Error ? `${e.message}\n${e.stack}` : String(e))
   await shot('r2-visual-error').catch(() => {})
   process.exitCode = 1
 } finally {
-  fs.writeFileSync(path.join(OUT, 'round2-visual.json'), JSON.stringify({ errors }, null, 2))
+  fs.writeFileSync(
+    path.join(OUT, 'round2-visual.json'),
+    JSON.stringify({ errors, report }, null, 2),
+  )
   await browser.close()
 }

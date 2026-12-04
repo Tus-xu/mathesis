@@ -460,7 +460,7 @@ export function sendMessage(
  */
 /** 绘图附件定向插入：服务端解析“第 N 页”并追加 deck asset；不触发蓝图重投影。 */
 export function syncLessonPlanFigures(sessionId: string, signal?: AbortSignal) {
-  return request<{ added: number; skipped: number; revision: number }>(
+  return request<{ added: number; removed: number; skipped: number; revision: number }>(
     `/conversations/${encodeURIComponent(sessionId)}/lesson-plan/sync-figures`,
     { method: 'POST', body: '{}', signal },
   )

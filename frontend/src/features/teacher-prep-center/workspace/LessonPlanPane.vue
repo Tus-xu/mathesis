@@ -56,8 +56,14 @@ async function onSyncFigures() {
   if (!sid) return
   try {
     const r = await syncLessonPlanFigures(sid)
-    await loadAll()
-    toast.success(r.added > 0 ? `已同步 ${r.added} 张图片到教案` : '教案图片已是最新')
+    // 同步会推进教案 revision：同时刷新工作区快照，避免导出仍用旧 revision 触发 409。
+    await Promise.all([loadAll(), store.refreshCurrent(sid)])
+    if (r.added > 0 || r.removed > 0) {
+      const removed = r.removed > 0 ? `，移除 ${r.removed} 张旧图` : ''
+      toast.success(`已同步 ${r.added} 张图片到教案${removed}`)
+    } else {
+      toast.success('教案图片已是最新')
+    }
   } catch {
     toast.error('同步 PPT 图片失败，请稍后重试')
   }
