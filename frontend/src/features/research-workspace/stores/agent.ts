@@ -183,6 +183,12 @@ export const useRwAgentStore = defineStore('rw.agent', () => {
     }
   }
 
+  /**
+   * 对话通道的语义别名（与 `ask` 完全同一条 `POST /projects/{id}/agent/chat` 链路）。
+   * 教育科研预设按「发起一次 Agent 对话」调用，避免与 `runPreset`（后端任务）混淆。
+   */
+  const sendChat = ask
+
   /** 应用一条 patch（**必须由用户在 UI 显式确认后调用**）。 */
   async function applyPatch(projectId: string, patch: ResultPatch): Promise<boolean> {
     if (!patch.before && !patch.after) {
@@ -336,6 +342,7 @@ export const useRwAgentStore = defineStore('rw.agent', () => {
     focusPreset,
     runPreset,
     ask,
+    sendChat,
     applyPatch,
     insertCitation,
     clearThread,

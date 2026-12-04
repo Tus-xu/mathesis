@@ -81,7 +81,7 @@ import { useRwProjectStore } from '../stores/project'
 import { useEducationStore } from '../stores/education'
 import { useRwAgentStore } from '../stores/agent'
 import { useAuthStore } from '@/stores/auth'
-import type { EduDataset, ResearchMode } from '../api/types'
+import type { EduAnalysis, EduDataset, ResearchMode } from '../api/types'
 import '../tokens/research-tokens.css'
 
 const route = useRoute()
@@ -168,6 +168,20 @@ watch(projectId, (pid) => {
 /** 全教育科研视图共享的当前快照；insufficient 快照永不进入 Agent 上下文。 */
 const contextDataset = computed<EduDataset | null>(() => education.currentDataset)
 
+/**
+ * 当前快照下最近一次分析（真实数据）。
+ * 它让 Agent 上下文携带 `analysisId/kind`，解读消息能说清「这是哪个维度」。
+ */
+const latestAnalysis = computed<EduAnalysis | null>(() => {
+  const dsId = contextDataset.value?.id
+  const list = education.analyses.filter((a) => !dsId || a.dataset_id === dsId)
+  return (
+    [...list].sort((a, b) =>
+      String(b.created_at || '').localeCompare(String(a.created_at || '')),
+    )[0] ?? null
+  )
+})
+
 function educationSummary(ds: EduDataset | null): string {
   const projectName = project.current?.name || '当前项目'
   if (!ds) {
@@ -190,6 +204,8 @@ const contextSignature = computed(() => {
     education.datasets.length,
     ds?.id ?? '',
     ds?.updated_at ?? '',
+    latestAnalysis.value?.id ?? '',
+    latestAnalysis.value?.created_at ?? '',
     project.current?.name ?? '',
   ].join('|')
 })
@@ -202,6 +218,8 @@ watch(
       mode: 'education',
       education: {
         datasetId: ds?.id ?? '',
+        analysisId: latestAnalysis.value?.id,
+        kind: latestAnalysis.value?.kind,
         sampleSize: ds?.sample_size ?? 0,
         summary: educationSummary(ds),
       },

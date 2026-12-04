@@ -326,6 +326,11 @@ export type AgentPreset =
   | 'polish'
   | 'latex_error'
   | 'suggestion'
+  /* 教育科研（RV19）：复用同一 Research Agent 对话与成果 store，不新增第二个 Agent。 */
+  | 'education_interpret'
+  | 'education_hypothesis'
+  | 'education_bias'
+  | 'education_pack'
 
 /**
  * 教育科研上下文（**只含聚合摘要与样本量**）。
@@ -336,6 +341,8 @@ export type AgentPreset =
 export interface AgentEducationContext {
   datasetId: string
   analysisId?: string
+  /** 当前分析维度（gaps/mastery/errors/trend）；缺省时 Agent 以聚合视角解读。 */
+  kind?: string
   sampleSize: number
   summary: string
 }

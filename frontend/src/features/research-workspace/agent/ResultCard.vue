@@ -216,6 +216,11 @@ const EMPTY_HINT: Record<AgentPreset, string> = {
   latex_error: '编译出现错误后，我会在这里解释错误原因并给出修复建议。',
   suggestion: '我会在这里给出基于当前项目与草稿的改进建议。',
   polish: '选中需要润色的段落，我会在这里给出润色结果。',
+  /* 教育科研预设不产生 READ/WRITE 结果卡；文案只为类型完整与空态兜底。 */
+  education_interpret: '运行教育分析后，我会在这里解读聚合学情。',
+  education_hypothesis: '基于当前聚合分析，我会在这里提出可检验的教学假设。',
+  education_bias: '我会在这里检查当前分析可能存在的偏差与局限。',
+  education_pack: '在「科研成果」中保存发现后，我会在这里整理知识包。',
 }
 
 const emptyHint = computed(() => {
