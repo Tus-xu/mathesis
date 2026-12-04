@@ -5,7 +5,8 @@
  *   `/research-workspace`                    → 最近项目 / 诚实空态
  *   `/research-workspace/:projectId/read`    → READ
  *   `/research-workspace/:projectId/write`   → WRITE
- * 三条路由共用同一 `ResearchWorkspaceShell.vue`（内部按路径判定工作区），
+ *   `/research-workspace/:projectId/education` → 教育科研（独立壳层与概览/数据集视图）
+ * READ / WRITE 两条路由共用同一 `ResearchWorkspaceShell.vue`（内部按路径判定工作区），
  * `meta` 统一 `{ research:true, requiresRole:'researcher', researchWorkspace:true }`。
  *
  * 由 `main.js` 与 `router/index.js` 在首个冷启动导航前调用；对测试桩（无 addRoute）
@@ -19,6 +20,7 @@ export const RESEARCH_WORKSPACE_ROUTE_NAMES = {
   account: 'research-workspace-account',
   read: 'research-workspace-read',
   write: 'research-workspace-write',
+  education: 'research-workspace-education',
 } as const
 
 export const RESEARCH_WORKSPACE_PATH = '/research-workspace'
@@ -43,6 +45,7 @@ export function registerResearchWorkspace(router: Router): void {
   applied.add(router)
 
   const Shell = () => import('../shell/ResearchWorkspaceShell.vue')
+  const Education = () => import('../education/EducationWorkspace.vue')
   const Landing = () => import('../landing/ResearchLanding.vue')
   const Account = () => import('../landing/ResearchAccount.vue')
 
@@ -88,6 +91,15 @@ export function registerResearchWorkspace(router: Router): void {
       component: Shell,
       props: true,
       meta: { ...META, title: '科研工作台 · 写作' },
+    })
+  }
+  if (!router.hasRoute(RESEARCH_WORKSPACE_ROUTE_NAMES.education)) {
+    router.addRoute({
+      path: '/research-workspace/:projectId/education',
+      name: RESEARCH_WORKSPACE_ROUTE_NAMES.education,
+      component: Education,
+      props: true,
+      meta: { ...META, title: '科研工作台 · 教育科研' },
     })
   }
 }

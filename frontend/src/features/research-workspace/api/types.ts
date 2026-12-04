@@ -5,8 +5,15 @@
  * 端点不可用时由 store 渲染诚实空态（禁止造假数据）。
  */
 
-/** 工作区模式：阅读 / 写作。 */
-export type WorkspaceMode = 'read' | 'write'
+/** 工作区模式：阅读 / 写作 / 教育科研。 */
+export type WorkspaceMode = 'read' | 'write' | 'education'
+
+/**
+ * 顶栏 / Agent 使用的工作区模式（与 `WorkspaceMode` 同集）。
+ * 保留别名是为了让既有 READ/WRITE 调用点语义清晰；education 在 Task 11
+ * 补齐教育科研文案与预置能力之前，按 READ 分支兜底。
+ */
+export type ResearchMode = WorkspaceMode
 
 /* ───────────────────────── 项目 ───────────────────────── */
 
@@ -320,15 +327,29 @@ export type AgentPreset =
   | 'latex_error'
   | 'suggestion'
 
-/** Agent 上下文（READ + WRITE 共存，切换工作区**不清理**，FRONTEND-ARCH §5）。 */
+/**
+ * 教育科研上下文（**只含聚合摘要与样本量**）。
+ *
+ * 铁律：`summary` 不得包含学生姓名 / 学号 / 作答原文等 PII；`datasetId` 只指向
+ * 当前选中的匿名聚合快照。Agent 依据它理解「现在在看哪份数据」，而不是拿到原始行。
+ */
+export interface AgentEducationContext {
+  datasetId: string
+  analysisId?: string
+  sampleSize: number
+  summary: string
+}
+
+/** Agent 上下文（READ + WRITE + EDUCATION 共存，切换工作区**不清理**，FRONTEND-ARCH §5）。 */
 export interface AgentContext {
-  mode: WorkspaceMode
+  mode: ResearchMode
   paperId?: string | null
   page?: number | null
   section?: string | null
   selection?: string | null
   filePath?: string | null
   line?: number | null
+  education?: AgentEducationContext
 }
 
 export type AgentTaskState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'

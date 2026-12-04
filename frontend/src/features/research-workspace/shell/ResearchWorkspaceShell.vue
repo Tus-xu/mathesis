@@ -267,6 +267,19 @@ function rememberLocation(pid: string, mode: WorkspaceMode) {
 }
 
 function onWorkspaceChange(mode: WorkspaceMode) {
+  // 教育科研是独立路由（自己的壳层与概览/数据集视图），不进入 READ/WRITE 的
+  // panel 宽度 / 布局体系，因此这里只切换 Agent 上下文与路由，然后立即返回。
+  // 纪律：不调用 `panel.setWorkspace` —— 它只接受 read / write 的持久化偏好。
+  if (mode === 'education') {
+    agent.setContext({ mode: 'education' })
+    if (projectId.value) {
+      rememberLocation(projectId.value, mode)
+      void router.push(`/research-workspace/${projectId.value}/education`)
+    } else {
+      void router.push('/research-workspace/workspace')
+    }
+    return
+  }
   panel.setWorkspace(mode)
   // 切换工作区**只改 agent.context.mode**，不清空 READ/WRITE 锚点（宪法 §6）。
   agent.setContext({ mode })

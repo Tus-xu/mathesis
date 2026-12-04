@@ -1,0 +1,246 @@
+/**
+ * Task 9 · 教育科研工作区（路由 / 概览 / 数据集）单测。
+ *
+ * 锁住四条纪律：
+ *   1. `/research-workspace/:projectId/education` 必须注册，且带科研端统一 meta；
+ *   2. 成功加载但无数据集 → 只显示「样本不足」诚实空态，不填占位数字；
+ *   3. 加载失败时**错误先于空态**渲染：不能把「请求失败」伪装成「样本不足」；
+ *   4. 侧栏导航可切换视图；数据集可选中并显示真实变量字典 / 聚合预览。
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+
+const io = vi.hoisted(() => ({
+  listDatasets: vi.fn(),
+  listProjects: vi.fn(),
+  getProject: vi.fn(),
+}))
+
+vi.mock('@/features/research-workspace/api/education', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/research-workspace/api/education')>()
+  return { ...actual, listDatasets: io.listDatasets }
+})
+
+vi.mock('@/features/research-workspace/api/projects', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/research-workspace/api/projects')>()
+  return { ...actual, listProjects: io.listProjects, getProject: io.getProject }
+})
+
+import { RvApiError, mapResearchError } from '@/features/research-workspace/api/client'
+import { registerResearchWorkspace } from '@/features/research-workspace/route/registerResearchWorkspace'
+import { useEducationStore } from '@/features/research-workspace/stores/education'
+import EducationOverview from '@/features/research-workspace/education/EducationOverview.vue'
+import DatasetView from '@/features/research-workspace/education/DatasetView.vue'
+import EducationWorkspace from '@/features/research-workspace/education/EducationWorkspace.vue'
+import SegmentedWorkspace from '@/features/research-workspace/shell/SegmentedWorkspace.vue'
+import type { EduDataset } from '@/features/research-workspace/api/types'
+
+function makeDataset(overrides: Partial<EduDataset> = {}): EduDataset {
+  return {
+    id: 'ds-1',
+    project_id: 'p1',
+    name: '天津高一学情快照',
+    source: 'student_learning',
+    window_start: '2026-09-01T00:00:00+00:00',
+    window_end: '2026-11-01T00:00:00+00:00',
+    sample_size: 412,
+    record_count: 980,
+    kps_count: 18,
+    variables: [
+      { name: 'kp_code', type: 'string', description: '知识点编码' },
+      { name: 'mastery', type: 'number', description: '掌握度均值' },
+    ],
+    aggregates: {
+      kps: [
+        { kp_code: 'MATH-01', mastery: 0.62, sample: 412 },
+        { kp_code: 'MATH-02', mastery: 0.48, sample: 398 },
+      ],
+      errors: [{ type: '符号错误', ratio: 0.31 }],
+      gaps: [{ from: 'MATH-01', to: 'MATH-03', gap: 0.22 }],
+      trend: {},
+    },
+    version: 'v1',
+    status: 'ready',
+    created_at: '2026-11-02T00:00:00+00:00',
+    updated_at: '2026-11-02T00:00:00+00:00',
+    ...overrides,
+  }
+}
+
+function freshPinia() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return pinia
+}
+
+function makeEducationRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/research-workspace/:projectId/education',
+        name: 'test-education',
+        component: { template: '<div />' },
+      },
+      {
+        path: '/research-workspace/:projectId/read',
+        name: 'test-read',
+        component: { template: '<div />' },
+      },
+      {
+        path: '/research-workspace/:projectId/write',
+        name: 'test-write',
+        component: { template: '<div />' },
+      },
+    ],
+  })
+}
+
+beforeEach(() => {
+  io.listDatasets.mockReset()
+  io.listProjects.mockReset()
+  io.getProject.mockReset()
+  freshPinia()
+})
+
+describe('education workspace · 路由', () => {
+  it('注册 research-workspace-education，路径与科研端 meta 正确', () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [] })
+    registerResearchWorkspace(router)
+
+    expect(router.hasRoute('research-workspace-education')).toBe(true)
+    const rec = router.getRoutes().find((r) => r.name === 'research-workspace-education')
+    expect(rec?.path).toBe('/research-workspace/:projectId/education')
+    expect(rec?.meta.researchWorkspace).toBe(true)
+    expect(rec?.meta.requiresRole).toBe('researcher')
+  })
+
+  it('顶栏分段控件提供第三项「教育科研」并 emit education', async () => {
+    const wrapper = mount(SegmentedWorkspace, { props: { modelValue: 'read' } })
+    const items = wrapper.findAll('.rw-seg__item')
+    expect(items.map((item) => item.text())).toEqual(['阅读', '写作', '教育科研'])
+
+    await items[2].trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['education'])
+  })
+})
+
+describe('EducationOverview · 诚实空态', () => {
+  it('空数据集 → 显示「样本不足」，不填占位数字', async () => {
+    io.listDatasets.mockResolvedValue([])
+    const pinia = freshPinia()
+
+    const wrapper = mount(EducationOverview, {
+      props: { projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(useEducationStore().datasets).toEqual([])
+    expect(wrapper.text()).toContain('样本不足')
+    expect(wrapper.find('[data-edu-empty]').exists()).toBe(true)
+    // 不得用 0 / 占位数字冒充真实样本
+    expect(wrapper.find('.rw-edu-stat__value').exists()).toBe(false)
+  })
+
+  it('加载失败 → 错误先于空态渲染，不显示「样本不足」', async () => {
+    io.listDatasets.mockRejectedValue(
+      new RvApiError(mapResearchError({ code: 500, status: 500 })),
+    )
+    const pinia = freshPinia()
+
+    const wrapper = mount(EducationOverview, {
+      props: { projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-error]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('AI 服务暂时不可用')
+    expect(wrapper.text()).not.toContain('样本不足')
+    expect(wrapper.find('[data-edu-empty]').exists()).toBe(false)
+  })
+})
+
+describe('EducationWorkspace · 侧栏导航', () => {
+  it('点击「研究数据集」切换到数据集视图，且只有一个 Agent 面板实例', async () => {
+    const dataset = makeDataset()
+    io.listProjects.mockResolvedValue([
+      { id: 'p1', name: '高中数学学情研究', description: null, revision: 1 },
+    ])
+    io.getProject.mockResolvedValue({
+      id: 'p1',
+      name: '高中数学学情研究',
+      description: null,
+      revision: 1,
+    })
+    io.listDatasets.mockResolvedValue([dataset])
+
+    const pinia = freshPinia()
+    const router = makeEducationRouter()
+    await router.push('/research-workspace/p1/education')
+
+    const wrapper = mount(EducationWorkspace, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          GlobalHeader: { template: '<header data-edu-header-stub />' },
+          ResearchAgentPanel: { template: '<aside data-agent-stub />' },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-view="overview"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-agent-stub]')).toHaveLength(1)
+
+    const navItems = wrapper.findAll('[data-edu-nav]')
+    expect(navItems).toHaveLength(4)
+    await navItems[1].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-edu-view="datasets"]').exists()).toBe(true)
+    expect(wrapper.find('[data-edu-view="overview"]').exists()).toBe(false)
+    // 导航只挂载一个 Agent 实例（不因切换视图重建）
+    expect(wrapper.findAll('[data-agent-stub]')).toHaveLength(1)
+  })
+})
+
+describe('DatasetView · 快照选择与聚合预览', () => {
+  it('选中第二份快照后展示其变量字典；「用此快照创建分析」触发导航', async () => {
+    const ds1 = makeDataset({ id: 'ds-1', name: '九月快照' })
+    const ds2 = makeDataset({
+      id: 'ds-2',
+      name: '十一月快照',
+      variables: [{ name: 'error_type', type: 'string', description: '错误类型编码' }],
+      aggregates: { kps: [{ kp_code: 'MATH-09', mastery: 0.71 }], errors: [], gaps: [], trend: {} },
+    })
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.datasets = [ds1, ds2]
+    store.loaded = true
+
+    const wrapper = mount(DatasetView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    const detail = () => wrapper.find('[data-edu-dataset-detail]')
+    expect(detail().text()).toContain('九月快照')
+    expect(detail().text()).toContain('知识点编码')
+
+    const cards = wrapper.findAll('[data-edu-snapshot]')
+    expect(cards).toHaveLength(2)
+    await cards[1].trigger('click')
+
+    expect(detail().text()).toContain('十一月快照')
+    expect(detail().text()).toContain('错误类型编码')
+    expect(detail().text()).toContain('MATH-09')
+
+    await wrapper.find('[data-edu-create-analysis]').trigger('click')
+    expect(wrapper.emitted('navigate')?.[0]).toEqual(['analysis'])
+  })
+})

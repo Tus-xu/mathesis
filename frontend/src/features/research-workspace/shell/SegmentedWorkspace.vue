@@ -25,7 +25,10 @@
 
 <script setup lang="ts">
 /**
- * `阅读 | 写作` 分段控件（两页共用同一组件）。
+ * `阅读 | 写作 | 教育科研` 分段控件（三页共用同一组件）。
+ *
+ * 2026-12 教育科研接入：在既有两段后新增第三段 `教育科研`，点击只改工作区 /
+ * 路由，不改变 READ / WRITE 的栏内布局与上下文清理规则。
  *
  * **尺寸由主理人脚本复测黄金图得出**（VISUAL-SPEC §1.3 记的「容器 h30 / 选中项 h26 / padding 18px」
  * 是目测错值，实测两页尺寸不同）：
@@ -59,6 +62,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: WorkspaceMode): void }>()
 const options: { value: WorkspaceMode; label: string }[] = [
   { value: 'read', label: '阅读' },
   { value: 'write', label: '写作' },
+  { value: 'education', label: '教育科研' },
 ]
 </script>
 

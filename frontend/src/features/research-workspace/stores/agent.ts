@@ -28,6 +28,7 @@ import type {
   AgentContext,
   AgentPreset,
   ChatMessage,
+  ResearchMode,
   ResearchResult,
   ResultPatch,
   WorkspaceMode,
@@ -70,7 +71,10 @@ export const useRwAgentStore = defineStore('rw.agent', () => {
   const streaming = taskApi.streaming
   const error = taskApi.error
 
-  /** 跨工作区上下文（READ+WRITE 共存；切 mode 不清理其它字段，宪法 §6）。 */
+  /**
+   * 跨工作区上下文（READ+WRITE+EDUCATION 共存；切 mode 不清理其它字段，宪法 §6）。
+   * 教育科研只通过 `education` 携带**聚合摘要与样本量**，不得写入学生标识 / 原文。
+   */
   const context = ref<AgentContext>({ mode: 'read' })
   /** 研究会话 id（自由对话经会话子系统承载）。 */
   const sessionId = ref<string>('')
@@ -89,7 +93,7 @@ export const useRwAgentStore = defineStore('rw.agent', () => {
     ]
   })
 
-  const mode = computed<WorkspaceMode>(() => context.value.mode)
+  const mode = computed<ResearchMode>(() => context.value.mode)
 
   /** 合并式更新上下文（切换工作区只改 mode，其余字段保留）。 */
   function setContext(patch: Partial<AgentContext>): void {
