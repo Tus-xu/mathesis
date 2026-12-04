@@ -12,8 +12,14 @@
         <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
           查看数据集
         </button>
-        <button type="button" class="rw-edu-btn rw-edu-btn--primary" @click="emit('navigate', 'analysis')">
-          新建分析
+        <!-- 分析能力尚未接入（Task 10）：禁用而不是导航到一个“尚未开放”的页面冒充已可用。 -->
+        <button
+          type="button"
+          class="rw-edu-btn rw-edu-btn--primary"
+          disabled
+          title="分析能力正在接入，暂不可创建分析"
+        >
+          分析能力接入中
         </button>
       </div>
     </header>
@@ -27,6 +33,11 @@
       <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">重试</button>
     </div>
 
+    <!-- 未成功加载前一律显示加载态；空态只在 loaded 之后出现 -->
+    <div v-else-if="!store.loaded" class="rw-edu-loading" role="status" aria-live="polite">
+      正在读取研究数据…
+    </div>
+
     <EducationEmpty
       v-else-if="store.insufficient"
       title="样本不足，先积累数据"
@@ -36,10 +47,6 @@
         <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
       </template>
     </EducationEmpty>
-
-    <div v-else-if="store.loading && !store.loaded" class="rw-edu-loading" role="status" aria-live="polite">
-      正在读取研究数据…
-    </div>
 
     <EducationEmpty
       v-else-if="!current"
@@ -61,8 +68,14 @@
             以匿名聚合快照为起点，先看整体掌握度、错误类型与前置缺口，再决定分析方向。
           </p>
           <div class="rw-edu-hero__actions">
-            <button type="button" class="rw-edu-btn rw-edu-btn--primary" @click="emit('navigate', 'analysis')">
-              基于当前快照分析
+            <!-- 分析尚未接入：禁用，不伪造可执行的“开始分析”。 -->
+            <button
+              type="button"
+              class="rw-edu-btn rw-edu-btn--primary"
+              disabled
+              title="分析能力正在接入，暂不可用"
+            >
+              分析能力接入中
             </button>
             <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="emit('navigate', 'datasets')">
               查看数据字典
@@ -173,12 +186,8 @@ const emit = defineEmits<{ (e: 'navigate', section: EducationSection): void }>()
 
 const store = useEducationStore()
 
-const current = computed<EduDataset | null>(() => {
-  if (!store.datasets.length) return null
-  return [...store.datasets].sort((a, b) =>
-    String(b.updated_at || '').localeCompare(String(a.updated_at || '')),
-  )[0]
-})
+/** 与 Sidebar / DatasetView / Agent 上下文共享同一份 currentDataset（仅 ready 快照）。 */
+const current = computed<EduDataset | null>(() => store.currentDataset)
 
 function fmtDate(value: string): string {
   if (!value) return ''
@@ -296,6 +305,13 @@ watch(
 }
 .rw-edu-btn--ghost {
   background: transparent;
+}
+.rw-edu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rw-edu-btn--primary:disabled:hover {
+  filter: none;
 }
 
 .rw-edu-state {

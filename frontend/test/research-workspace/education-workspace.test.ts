@@ -75,6 +75,14 @@ function freshPinia() {
   return pinia
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 function makeEducationRouter() {
   return createRouter({
     history: createMemoryHistory(),
@@ -162,6 +170,57 @@ describe('EducationOverview · 诚实空态', () => {
     expect(wrapper.text()).not.toContain('样本不足')
     expect(wrapper.find('[data-edu-empty]').exists()).toBe(false)
   })
+
+  it('加载完成前显示加载态，不提前显示「样本不足」或统计卡', async () => {
+    const pending = deferred<{ items: EduDataset[] }>()
+    io.listDatasets.mockReturnValue(pending.promise)
+    const pinia = freshPinia()
+
+    const wrapper = mount(EducationOverview, {
+      props: { projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在读取研究数据')
+    expect(wrapper.text()).not.toContain('样本不足')
+    expect(wrapper.find('.rw-edu-stat__value').exists()).toBe(false)
+  })
+
+  it('混合状态：最新快照 insufficient 时，统计卡使用 ready 快照而非最新快照', async () => {
+    io.listDatasets.mockResolvedValue([
+      makeDataset({
+        id: 'ds-new',
+        name: '不可用新快照',
+        status: 'insufficient',
+        sample_size: 0,
+        record_count: 0,
+        kps_count: 0,
+        updated_at: '2026-12-02T00:00:00+00:00',
+      }),
+      makeDataset({
+        id: 'ds-ready',
+        name: '可用旧快照',
+        status: 'ready',
+        sample_size: 412,
+        record_count: 980,
+        kps_count: 18,
+        updated_at: '2026-11-01T00:00:00+00:00',
+      }),
+    ])
+    const pinia = freshPinia()
+
+    const wrapper = mount(EducationOverview, {
+      props: { projectId: 'p1' },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('样本不足，先积累数据')
+    expect(wrapper.text()).toContain('可用旧快照')
+    expect(wrapper.find('[data-edu-stat="sample"] .rw-edu-stat__value').text()).toBe('412')
+    expect(useEducationStore().currentDataset?.id).toBe('ds-ready')
+  })
 })
 
 describe('EducationWorkspace · 侧栏导航', () => {
@@ -209,7 +268,7 @@ describe('EducationWorkspace · 侧栏导航', () => {
 })
 
 describe('DatasetView · 快照选择与聚合预览', () => {
-  it('选中第二份快照后展示其变量字典；「用此快照创建分析」触发导航', async () => {
+  it('选中第二份 ready 快照后写回共享 store 并展示其变量字典', async () => {
     const ds1 = makeDataset({ id: 'ds-1', name: '九月快照' })
     const ds2 = makeDataset({
       id: 'ds-2',
@@ -236,11 +295,43 @@ describe('DatasetView · 快照选择与聚合预览', () => {
     expect(cards).toHaveLength(2)
     await cards[1].trigger('click')
 
+    expect(store.currentDataset?.id).toBe('ds-2')
     expect(detail().text()).toContain('十一月快照')
     expect(detail().text()).toContain('错误类型编码')
     expect(detail().text()).toContain('MATH-09')
 
-    await wrapper.find('[data-edu-create-analysis]').trigger('click')
-    expect(wrapper.emitted('navigate')?.[0]).toEqual(['analysis'])
+    // 分析能力尚未接入：CTA 必须诚实禁用，而不是跳到“尚未开放”占位页。
+    const cta = wrapper.find('[data-edu-create-analysis]')
+    expect(cta.attributes('disabled')).toBeDefined()
+    expect(cta.text()).toContain('分析能力接入中')
+    expect(wrapper.emitted('navigate')).toBeUndefined()
+  })
+
+  it('insufficient 快照不可被选中，currentDataset 始终是 ready 快照', async () => {
+    const ready = makeDataset({ id: 'ds-ready', name: '可用快照' })
+    const bad = makeDataset({
+      id: 'ds-bad',
+      name: '不可用快照',
+      status: 'insufficient',
+      updated_at: '2026-12-02T00:00:00+00:00',
+    })
+    const pinia = freshPinia()
+    const store = useEducationStore()
+    store.datasets = [ready, bad]
+    store.loaded = true
+
+    const wrapper = mount(DatasetView, {
+      props: { projectId: 'p1', autoLoad: false },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+
+    const cards = wrapper.findAll('[data-edu-snapshot]')
+    const badCard = cards.find((card) => card.text().includes('不可用快照'))
+    expect(badCard?.attributes('disabled')).toBeDefined()
+
+    await badCard?.trigger('click')
+    expect(store.currentDataset?.id).toBe('ds-ready')
+    expect(wrapper.find('[data-edu-dataset-detail]').text()).toContain('可用快照')
   })
 })

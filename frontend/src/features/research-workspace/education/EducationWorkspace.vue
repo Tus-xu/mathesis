@@ -15,7 +15,6 @@
       <EducationSidebar
         :active="active"
         :project-name="project.current ? project.current.name : ''"
-        :datasets="education.datasets"
         @navigate="onNavigate"
       />
 
@@ -31,7 +30,6 @@
           :project-id="projectId"
           :auto-load="false"
           @navigate="onNavigate"
-          @select-dataset="onSelectDataset"
         />
         <div v-else class="rw-edu-shell__placeholder">
           <EducationEmpty
@@ -104,7 +102,6 @@ const agent = useRwAgentStore()
 const auth = useAuthStore()
 
 const active = ref<EducationSection>('overview')
-const selectedDatasetId = ref('')
 
 const projectId = computed(() => {
   const raw = route.params.projectId
@@ -155,19 +152,8 @@ watch(projectId, (pid) => {
 
 /* ───────────── Agent 上下文（只含聚合摘要） ───────────── */
 
-const latestDataset = computed<EduDataset | null>(() => {
-  if (!education.datasets.length) return null
-  return [...education.datasets].sort((a, b) =>
-    String(b.updated_at || '').localeCompare(String(a.updated_at || '')),
-  )[0]
-})
-
-const contextDataset = computed<EduDataset | null>(() => {
-  return (
-    education.datasets.find((ds) => ds.id === selectedDatasetId.value) ||
-    latestDataset.value
-  )
-})
+/** 全教育科研视图共享的当前快照；insufficient 快照永不进入 Agent 上下文。 */
+const contextDataset = computed<EduDataset | null>(() => education.currentDataset)
 
 function educationSummary(ds: EduDataset | null): string {
   const projectName = project.current?.name || '当前项目'
@@ -215,10 +201,6 @@ watch(
 
 function onNavigate(section: EducationSection): void {
   active.value = section
-}
-
-function onSelectDataset(ds: EduDataset): void {
-  selectedDatasetId.value = ds.id
 }
 
 function onSelectProject(id: string): void {

@@ -18,12 +18,12 @@
           aria-hidden="true"
         />
         <b>{{ sourceTitle }}</b>
-        <span v-if="latest" class="rw-edu-side__version">{{ latest.version }}</span>
+        <span v-if="current" class="rw-edu-side__version">{{ current.version }}</span>
       </div>
-      <p v-if="sourceReady && latest">
-        样本 {{ latest.sample_size.toLocaleString('zh-CN') }} · 知识点 {{ latest.kps_count }}
+      <p v-if="sourceReady && current">
+        样本 {{ current.sample_size.toLocaleString('zh-CN') }} · 知识点 {{ current.kps_count }}
       </p>
-      <p v-else-if="latest">样本不足，暂不作为研究依据</p>
+      <p v-else-if="current">样本不足，暂不作为研究依据</p>
       <p v-else>暂未纳入本次分析</p>
       <span class="rw-edu-side__time">{{ sourceTime }}</span>
     </section>
@@ -67,18 +67,19 @@ import {
   ServerOutline,
   TrophyOutline,
 } from '@vicons/ionicons5'
-import type { EduDataset } from '../api/types'
+import { useEducationStore } from '../stores/education'
 
 const props = withDefaults(
   defineProps<{
     active: EducationSection
     projectName?: string
-    datasets?: EduDataset[]
   }>(),
-  { projectName: '', datasets: () => [] },
+  { projectName: '' },
 )
 
 const emit = defineEmits<{ (e: 'navigate', section: EducationSection): void }>()
+
+const store = useEducationStore()
 
 const navItems: { value: EducationSection; label: string; icon: Component }[] = [
   { value: 'overview', label: '研究概览', icon: GridOutline },
@@ -87,13 +88,8 @@ const navItems: { value: EducationSection; label: string; icon: Component }[] = 
   { value: 'findings', label: '科研成果', icon: TrophyOutline },
 ]
 
-/** 最新快照（按 updated_at 倒序；后端列表顺序不做假设）。 */
-const latest = computed<EduDataset | null>(() => {
-  if (!props.datasets.length) return null
-  return [...props.datasets].sort((a, b) =>
-    String(b.updated_at || '').localeCompare(String(a.updated_at || '')),
-  )[0]
-})
+/** 与 Overview / DatasetView / Agent 上下文共享同一份 currentDataset（仅 ready 快照）。 */
+const current = computed(() => store.currentDataset)
 
 function fmtDate(value: string): string {
   if (!value) return ''
@@ -104,7 +100,7 @@ function fmtDate(value: string): string {
 }
 
 /** 只有 ready 快照才显示绿色「可用」；insufficient / 无快照保持 pending。 */
-const sourceReady = computed(() => latest.value?.status === 'ready')
+const sourceReady = computed(() => current.value?.status === 'ready')
 
 function sourceLabel(source: string): string {
   const labels: Record<string, string> = {
@@ -115,11 +111,11 @@ function sourceLabel(source: string): string {
 }
 
 const sourceTitle = computed(() =>
-  latest.value ? sourceLabel(latest.value.source) : '学生端匿名快照',
+  current.value ? sourceLabel(current.value.source) : '学生端匿名快照',
 )
 
 const sourceTime = computed(() =>
-  latest.value ? `更新于 ${fmtDate(latest.value.updated_at)}` : '等待学生端积累学习记录',
+  current.value ? `更新于 ${fmtDate(current.value.updated_at)}` : '等待学生端积累学习记录',
 )
 </script>
 

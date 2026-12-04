@@ -19,6 +19,11 @@
       <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">重试</button>
     </div>
 
+    <!-- 未成功加载前一律显示加载态；空态只在 loaded 之后出现 -->
+    <div v-else-if="!store.loaded" class="rw-edu-loading" role="status" aria-live="polite">
+      正在读取研究数据…
+    </div>
+
     <EducationEmpty
       v-else-if="store.insufficient"
       title="样本不足，先积累数据"
@@ -28,10 +33,6 @@
         <button type="button" class="rw-edu-btn rw-edu-btn--ghost" @click="reload">刷新数据</button>
       </template>
     </EducationEmpty>
-
-    <div v-else-if="store.loading && !store.loaded" class="rw-edu-loading" role="status" aria-live="polite">
-      正在读取研究数据…
-    </div>
 
     <EducationEmpty
       v-else-if="!current"
@@ -51,8 +52,13 @@
           :key="ds.id"
           type="button"
           class="rw-edu-snapshot-card"
-          :class="{ 'rw-edu-snapshot-card--active': ds.id === current.id }"
+          :class="{
+            'rw-edu-snapshot-card--active': ds.id === current.id,
+            'rw-edu-snapshot-card--disabled': ds.status !== 'ready',
+          }"
           :aria-pressed="ds.id === current.id"
+          :disabled="ds.status !== 'ready'"
+          :title="ds.status === 'ready' ? ds.name : '样本不足，不能作为研究依据'"
           data-edu-snapshot
           @click="select(ds)"
         >
@@ -189,13 +195,15 @@
         </section>
 
         <div class="rw-edu-detail__actions">
+          <!-- 分析能力尚未接入（Task 10）：禁用而不是跳到“尚未开放”占位页。 -->
           <button
             type="button"
             class="rw-edu-btn rw-edu-btn--primary"
             data-edu-create-analysis
-            @click="createAnalysis"
+            disabled
+            title="分析能力正在接入，暂不可创建分析"
           >
-            用此快照创建分析
+            分析能力接入中
           </button>
         </div>
       </div>
@@ -233,7 +241,6 @@ const emit = defineEmits<{
 }>()
 
 const store = useEducationStore()
-const selectedId = ref('')
 
 const sortedDatasets = computed(() =>
   [...store.datasets].sort((a, b) =>
@@ -241,27 +248,15 @@ const sortedDatasets = computed(() =>
   ),
 )
 
-const current = computed<EduDataset | null>(() => {
-  if (!sortedDatasets.value.length) return null
-  return sortedDatasets.value.find((ds) => ds.id === selectedId.value) || sortedDatasets.value[0]
-})
+/** 与 Overview / Sidebar / Agent 上下文共享同一份 currentDataset（仅 ready 快照）。 */
+const current = computed<EduDataset | null>(() => store.currentDataset)
 
+/** 选中快照必须写回共享 store；insufficient 快照不可成为研究依据。 */
 function select(ds: EduDataset): void {
-  selectedId.value = ds.id
+  if (ds.status !== 'ready') return
+  store.selectDataset(ds.id)
   emit('select-dataset', ds)
 }
-
-watch(
-  sortedDatasets,
-  (list) => {
-    if (!list.length) {
-      selectedId.value = ''
-      return
-    }
-    if (!list.some((ds) => ds.id === selectedId.value)) selectedId.value = list[0].id
-  },
-  { immediate: true },
-)
 
 /* ── 聚合预览 ── */
 type AggregateKey = 'kps' | 'errors' | 'gaps'
@@ -340,13 +335,7 @@ function sourceLabel(source: string): string {
   return labels[source] || `数据来源：${source || '未标注'}`
 }
 
-/* ── 创建分析 / 加载 ── */
-function createAnalysis(): void {
-  if (!current.value) return
-  emit('select-dataset', current.value)
-  emit('navigate', 'analysis')
-}
-
+/* ── 加载 ── */
 function reload(): void {
   if (props.projectId) void store.loadDatasets(props.projectId)
 }
@@ -435,6 +424,13 @@ watch(
 .rw-edu-btn--ghost {
   background: transparent;
 }
+.rw-edu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rw-edu-btn--primary:disabled:hover {
+  filter: none;
+}
 
 .rw-edu-state {
   display: flex;
@@ -501,6 +497,13 @@ watch(
   border-color: var(--rw-primary);
   background: var(--rw-primary-softer);
   box-shadow: 0 0 0 2px var(--rw-primary-soft);
+}
+.rw-edu-snapshot-card--disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+.rw-edu-snapshot-card--disabled:hover {
+  border-color: var(--rw-border);
 }
 .rw-edu-snapshot-card__top {
   display: flex;

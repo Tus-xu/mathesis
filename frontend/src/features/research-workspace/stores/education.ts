@@ -50,18 +50,46 @@ export const useEducationStore = defineStore('rw.education', () => {
   const loaded = ref(false)
   /** 当前教育科研上下文所属项目；用于切项目清理与迟到响应丢弃。 */
   const activeProjectId = ref<string | null>(null)
+  /** 用户明确选中的快照（仅 ready 快照可成为 currentDataset）。 */
+  const selectedDatasetId = ref<string | null>(null)
+
+  /** 可支撑研究的快照（`status === 'ready'`）。 */
+  const readyDatasets = computed(() => datasets.value.filter((d) => d.status === 'ready'))
 
   /**
-   * 数据是否不足以支撑任何结论。只有**成功加载**（`loaded && !error`）后，
-   * 空列表或「全部 insufficient」才为 true；不在此处补任何默认数值。
+   * **全教育科研视图共享**的当前快照。
+   *
+   * 规则：优先用户选中的 ready 快照；否则取第一份 ready 快照；没有 ready 则为 null。
+   * 绝不让 `insufficient` 快照成为统计 / Agent 上下文的数据来源 —— 否则 Overview
+   * 会拿不可用快照算统计，而 Sidebar 同时又说「不作为研究依据」。
+   */
+  const currentDataset = computed<EduDataset | null>(() => {
+    const selected = datasets.value.find((d) => d.id === selectedDatasetId.value)
+    if (selected?.status === 'ready') return selected
+    return readyDatasets.value[0] ?? null
+  })
+
+  /**
+   * 数据是否不足以支撑任何结论：只有**成功加载**（`loaded && !error`）且
+   * **没有任何 ready 快照**时为 true。混合状态（含 ready）不算样本不足。
+   * 不在此处补任何默认数值。
    */
   const insufficient = computed(
-    () =>
-      loaded.value &&
-      error.value === null &&
-      (datasets.value.length === 0 ||
-        datasets.value.every((d) => d.status === 'insufficient')),
+    () => loaded.value && error.value === null && readyDatasets.value.length === 0,
   )
+
+  /** 选中一份快照；非 ready 快照不会顶替 currentDataset（由 computed 兜底）。 */
+  function selectDataset(id: string | null) {
+    selectedDatasetId.value = id
+  }
+
+  /** 加载 / 新增后收敛选择：选中项失效时回落到第一份 ready 快照。 */
+  function normalizeSelection() {
+    const selected = datasets.value.find((d) => d.id === selectedDatasetId.value)
+    if (!selected || selected.status !== 'ready') {
+      selectedDatasetId.value = readyDatasets.value[0]?.id ?? null
+    }
+  }
 
   /** 切换到新项目：清空教育科研状态，避免 A 项目的图表出现在 B 项目里。 */
   function beginProject(projectId: string) {
@@ -71,6 +99,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     analyses.value = []
     findings.value = []
     packs.value = []
+    selectedDatasetId.value = null
     error.value = null
     loaded.value = false
   }
@@ -88,6 +117,7 @@ export const useEducationStore = defineStore('rw.education', () => {
       const items = await listDatasets(projectId)
       if (isStale(projectId)) return []
       datasets.value = items
+      normalizeSelection()
       loaded.value = true
       return items
     } catch (e) {
@@ -110,6 +140,7 @@ export const useEducationStore = defineStore('rw.education', () => {
     try {
       const created = await createDatasetApi(projectId, input)
       datasets.value = [...datasets.value, created]
+      normalizeSelection()
       loaded.value = true
       return created
     } catch (e) {
@@ -290,7 +321,11 @@ export const useEducationStore = defineStore('rw.education', () => {
     loading,
     error,
     loaded,
+    readyDatasets,
+    currentDataset,
+    selectedDatasetId,
     insufficient,
+    selectDataset,
     loadDatasets,
     createDataset,
     loadAnalyses,

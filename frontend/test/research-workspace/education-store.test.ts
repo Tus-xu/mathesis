@@ -116,6 +116,64 @@ describe('education store · 诚实空态', () => {
     expect(io.rwGet).toHaveBeenCalledWith('/projects/p1/edu/datasets')
     expect(store.datasets).toEqual([ds])
     expect(store.insufficient).toBe(false)
+    expect(store.currentDataset).toEqual(ds)
+  })
+
+  it('混合状态：最新快照 insufficient 时，currentDataset 仍取 ready 快照', async () => {
+    const newestInsufficient = makeDataset({
+      id: 'ds-new',
+      status: 'insufficient',
+      sample_size: 0,
+      updated_at: '2026-12-02T00:00:00+00:00',
+    })
+    const olderReady = makeDataset({
+      id: 'ds-ready',
+      status: 'ready',
+      sample_size: 412,
+      updated_at: '2026-11-01T00:00:00+00:00',
+    })
+    io.rwGet.mockResolvedValue({ items: [newestInsufficient, olderReady] })
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.insufficient).toBe(false)
+    expect(store.currentDataset?.id).toBe('ds-ready')
+    expect(store.currentDataset?.status).toBe('ready')
+  })
+
+  it('全部 insufficient → currentDataset=null，insufficient=true', async () => {
+    io.rwGet.mockResolvedValue({
+      items: [
+        makeDataset({ id: 'ds-a', status: 'insufficient' }),
+        makeDataset({ id: 'ds-b', status: 'insufficient' }),
+      ],
+    })
+    const store = useEducationStore()
+
+    await store.loadDatasets('p1')
+
+    expect(store.currentDataset).toBeNull()
+    expect(store.insufficient).toBe(true)
+  })
+
+  it('选中 ready 快照更新 currentDataset；选中 insufficient 不顶替 ready', async () => {
+    io.rwGet.mockResolvedValue({
+      items: [
+        makeDataset({ id: 'ds-1', status: 'ready' }),
+        makeDataset({ id: 'ds-2', status: 'ready' }),
+        makeDataset({ id: 'ds-bad', status: 'insufficient' }),
+      ],
+    })
+    const store = useEducationStore()
+    await store.loadDatasets('p1')
+
+    store.selectDataset('ds-2')
+    expect(store.currentDataset?.id).toBe('ds-2')
+
+    store.selectDataset('ds-bad')
+    expect(store.currentDataset?.status).toBe('ready')
+    expect(store.currentDataset?.id).not.toBe('ds-bad')
   })
 })
 
